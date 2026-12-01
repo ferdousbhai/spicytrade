@@ -86,7 +86,7 @@ function NotFoundPage() {
     <SitePage intro="This address doesn't match a spicytrade page. It may have moved, or the link may be mistyped." title="Page not found">
       <section>
         <h2>Where to go instead</h2>
-        <p>The watchlist is at <Link to="/watch">/watch</Link>, the daily brief at <Link to="/recommendations">/recommendations</Link>, and agent setup at <Link to="/connect">/connect</Link>.</p>
+        <p>The watchlist is at <Link to="/watch">/watch</Link>, the daily brief at <Link to="/brief">/brief</Link>, and agent setup at <Link to="/connect">/connect</Link>.</p>
       </section>
     </SitePage>
   )

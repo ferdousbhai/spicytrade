@@ -16,7 +16,7 @@ const contract = JSON.parse(bytes) as {
 }
 
 it('keeps the publication fixture identical to the producer when checked out alongside it', () => {
-  expect(contract.version).toBe(1)
+  expect(contract.version).toBe(2)
   const sibling = new URL('../../spicy-workflow/test/fixtures/brief-contract.json', import.meta.url)
   if (existsSync(sibling)) expect(readFileSync(sibling, 'utf8')).toBe(bytes)
 })

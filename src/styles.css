@@ -143,7 +143,7 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .site-prose p { max-width: 68ch; color: var(--ink-muted); font-size: 14px; line-height: 1.7; }
 .site-prose a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .site-prose .site-effective { margin: 0 0 32px; color: var(--ink-faint); font: 12px/1.4 var(--sans); }
-/* The server-rendered public pages (/options/$symbol, /briefs, /briefs/$date, /positions) inside the site frame. */
+/* The server-rendered public pages (/options/$symbol, /briefs, /briefs/$date) inside the site frame. */
 .public-page-meta { color: var(--ink-faint); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .site-prose p.public-page-meta { color: var(--ink-faint); font-size: 12px; line-height: 1.5; }
 .public-readings { margin: 16px 0; border-top: 1px solid var(--hairline); font-variant-numeric: tabular-nums; }
@@ -159,30 +159,13 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .site-prose .trade-line { display: block; }
 .site-prose .thesis p { color: inherit; font-size: inherit; line-height: inherit; }
 .site-prose .thesis a { color: var(--text); }
+.site-prose > .brief-reviewed-section { padding: 0 0 32px; }
+.site-prose .brief-reviewed p { margin: 4px 0 0; }
 .site-prose > .brief-headlines-section { padding: 0 0 32px; margin: 0 0 32px; border-bottom: 1px solid var(--hairline); }
 .site-prose .brief-headlines a { color: inherit; text-decoration: none; }
 .public-brief-archive { margin: 0 0 24px; border-top: 1px solid var(--hairline); }
 .public-brief-archive > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 8px 0; border-bottom: 1px solid var(--hairline); font-size: 14px; }
 .public-brief-archive span { color: var(--ink-muted); overflow-wrap: anywhere; }
-.public-position-count { margin-left: 4px; color: var(--ink-faint); font-weight: 400; font-variant-numeric: tabular-nums; }
-.site-prose h2[id$="-positions"] { scroll-margin-top: 24px; }
-.public-positions { margin: 12px 0 0; border-top: 1px solid var(--hairline); }
-.public-positions > li { padding: 16px 0; border-bottom: 1px solid var(--hairline); }
-.public-position-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; margin-bottom: 4px; }
-.public-position-head h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
-.public-position-head h3 span { margin-left: 8px; color: var(--ink-faint); font-size: 12px; font-weight: 400; }
-.public-position-move { color: var(--ink-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.public-position-move[data-favour="with"] { color: var(--up); }
-.public-position-move[data-favour="against"] { color: var(--down); }
-.site-prose .public-positions p { margin: 6px 0 0; overflow-wrap: anywhere; }
-.site-prose p.public-position-premise { color: var(--ink-soft); }
-.public-position-label { margin-right: 4px; color: var(--ink-faint); font-size: 12px; }
-.public-position-reasoning { margin-top: 8px; font-size: 14px; line-height: 1.7; }
-.public-position-reasoning > summary { width: fit-content; color: var(--ink-muted); font-size: 12px; cursor: pointer; }
-.public-position-reasoning > summary:hover { color: var(--text); }
-.public-position-reasoning[open] > summary { margin-bottom: 8px; }
-.public-position-reasoning .thesis { max-width: 68ch; color: var(--ink-muted); }
-.site-prose .public-position-reasoning p.public-position-label { margin: 12px 0 4px; }
 .connect-footer.public-page-disclaimer { padding: 16px 0 0; }
 .site-prose .public-page-disclaimer a { color: inherit; text-decoration: none; }
 .site-footer { min-height: 72px; padding: 24px 0; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 24px; color: var(--ink-faint); font-size: 12px; }
@@ -683,15 +666,15 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 
 /* The daily brief the spicy-workflow Workflow publishes: its trade lines and theses, one issue at a time. */
 .brief-screen { max-width: 760px; margin-inline: auto; animation: enter .5s var(--ease) both; }
-.brief-navigation { min-height: 42px; padding: 8px 16px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; }
 .brief-cover { padding: 24px 24px 16px; border-bottom: 1px solid var(--hairline); }
-.brief-date { font: 600 var(--type-secondary)/1.2 var(--sans); outline: none; }
+.brief-date { font: 600 var(--type-secondary)/1.2 var(--sans); }
 .brief-meta { margin: 8px 0 0; color: var(--ink-faint); font: 12px/1.3 var(--sans); overflow-wrap: anywhere; }
-.brief-positions { display: flex; align-items: center; gap: 4px; }
-.brief-headlines-section { padding: 24px 24px 0; }
+.brief-meta a { text-decoration: underline; text-underline-offset: 3px; }
+.brief-meta a:hover, .brief-meta a:focus-visible { color: var(--text); }
+.brief-headlines-section, .brief-reviewed-section { padding: 24px 24px 0; }
 .brief-trades { padding: 0 24px; }
 .brief-trades > .brief-card:first-child { border-top: 0; }
-.brief-headlines-section h2, .brief-trades h2, .brief-empty h2 { margin: 0 0 12px; font-size: 14px; font-weight: 700; line-height: 1.1; }
+.brief-headlines-section h2, .brief-reviewed-section h2, .brief-trades h2, .brief-empty h2 { margin: 0 0 12px; font-size: 14px; font-weight: 700; line-height: 1.1; }
 .brief-trades > h2 { margin-top: 24px; }
 .brief-headlines { border-top: 1px solid var(--hairline); }
 .brief-headlines li { border-bottom: 1px solid var(--hairline); }
@@ -704,6 +687,13 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .brief-headline-host { color: var(--ink-faint); font-size: 12px; line-height: 1.3; }
 /* A path is an address, not prose: one clipped line, with the whole URL still in the href. */
 .brief-headline-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The day's review: a name and what was decided on one line, the reason under it at the thesis's measure. */
+.brief-reviewed { border-top: 1px solid var(--hairline); }
+.brief-reviewed > li { padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.brief-reviewed h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
+.brief-reviewed h3 span { color: var(--ink-faint); font-size: 12px; font-weight: 400; }
+.brief-reviewed h3 .trade-link { color: inherit; font: inherit; }
+.brief-reviewed p { max-width: 60ch; margin: 4px 0 0; color: var(--ink-muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .brief-card { padding: 16px 0 24px; border-top: 1px solid var(--hairline); }
 .trade-line { color: var(--brand); font: 700 16px/1.2 var(--sans); }
 .trade-link { text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
@@ -727,14 +717,18 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 @media (min-width: 1120px) {
   .brief-screen { max-width: 1040px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
   .brief-screen > * { grid-column: 1 / -1; }
-  .brief-screen > .brief-trades { grid-column: 1; }
-  .brief-screen > .brief-headlines-section { grid-column: 2; align-self: start; padding-top: 24px; border-left: 1px solid var(--hairline); }
+  .brief-screen > .brief-trades, .brief-screen > .brief-reviewed-section { grid-column: 1; }
+  .brief-screen > .brief-headlines-section { grid-column: 2; grid-row: 2 / span 2; align-self: start; padding-top: 24px; border-left: 1px solid var(--hairline); }
 }
 
 .focus-recommendation .brief-card { padding: 12px 0 0; border-top: 0; }
 @media (max-width: 959px) {
   /* Small controls on a phone still take a full touch target. */
-  .connect-code-head button, .connect-issue button, .connect-issue input, .connect-tokens button, .brief-navigation button, .trade-link { min-height: var(--touch-target); }
+  .connect-code-head button, .connect-issue button, .connect-issue input, .connect-tokens button, .trade-link { min-height: var(--touch-target); }
+  /* A linked name takes the touch target, so every review's heading does and the rows stay even. */
+  .brief-reviewed > li { padding-top: 0; }
+  .brief-reviewed h3 { min-height: var(--touch-target); align-items: center; }
+  .brief-reviewed p { margin-top: 0; }
 }
 
 /* The server-rendered snapshot reading on /watch (server/watch-summary.ts), shown until the app mounts. */

@@ -1,6 +1,6 @@
 import { type DailyBrief } from '../domain/brief'
 import { issuerName, type PublicTicker } from '../domain/market'
-import { BRIEF_ARCHIVE_PATH, briefPagePath, pageTitle, POSITIONS_PATH, SITE_NAME, SITE_ORIGIN, symbolPagePath } from '../domain/site'
+import { BRIEF_ARCHIVE_PATH, briefPagePath, pageTitle, SITE_NAME, SITE_ORIGIN, symbolPagePath } from '../domain/site'
 import { formatCalendarDay } from './ny-time'
 
 /**
@@ -34,35 +34,30 @@ export function symbolPageHead(ticker: Pick<PublicTicker, 'name' | 'symbol'>) {
   })
 }
 
-/** The names a brief argued, as a phrase: `NVDA`, `NVDA and AAPL`, `NVDA, AAPL and TSLA`. */
+/** A brief's names as a phrase: `NVDA`, `NVDA and AAPL`, `NVDA, AAPL and TSLA`. */
 function namesPhrase(symbols: readonly string[]): string {
   if (symbols.length <= 1) return symbols.join('')
   return `${symbols.slice(0, -1).join(', ')} and ${symbols[symbols.length - 1]}`
 }
 
-export function briefPageHead(brief: Pick<DailyBrief, 'marketDate' | 'recommendations'>) {
+export function briefPageHead(brief: Pick<DailyBrief, 'marketDate' | 'recommendations' | 'reviewed'>) {
   const day = formatCalendarDay(brief.marketDate)
   const symbols = brief.recommendations.map((recommendation) => recommendation.symbol)
+  const reviewed = [...new Set((brief.reviewed ?? []).map((review) => review.symbol))]
+  const said = [
+    symbols.length ? `a trade line and thesis for ${namesPhrase(symbols)}` : 'no trades',
+    ...(reviewed.length ? [`why ${namesPhrase(reviewed)} ${reviewed.length === 1 ? 'was' : 'were'} reviewed and left alone`] : []),
+  ].join(', ')
   return publicPageHead({
-    description: symbols.length
-      ? `The ${SITE_NAME} daily options brief for ${day}: a trade line and thesis for ${namesPhrase(symbols)}, with the morning's headlines.`
-      : `The ${SITE_NAME} daily options brief for ${day}: no trades, with the morning's headlines.`,
+    description: `The ${SITE_NAME} daily options brief for ${day}: ${said}, with the morning's headlines.`,
     path: briefPagePath(brief.marketDate),
     title: symbols.length ? `Options brief for ${day}: ${symbols.join(', ')}` : `Options brief for ${day}`,
   })
 }
 
-export function positionsHead() {
-  return publicPageHead({
-    description: `What the ${SITE_NAME} daily options brief has open and why, and what it has closed and why.`,
-    path: POSITIONS_PATH,
-    title: 'Positions',
-  })
-}
-
 export function briefArchiveHead() {
   return publicPageHead({
-    description: `Every ${SITE_NAME} daily options brief by market date, newest first, with the names each one argued.`,
+    description: `Every ${SITE_NAME} daily options brief by market date, newest first, with the names each one traded and reviewed.`,
     path: BRIEF_ARCHIVE_PATH,
     title: 'Daily options briefs',
   })

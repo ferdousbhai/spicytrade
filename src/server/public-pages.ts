@@ -1,7 +1,7 @@
 import { upcomingCatalystsForSymbol } from '../domain/catalyst'
-import { type BriefArchiveEntry, type BriefPageData, type PositionsPageData, type SymbolPageData } from '../domain/public-page'
+import { type BriefArchiveEntry, type BriefPageData, type SymbolPageData } from '../domain/public-page'
 import { CallerVisibleError } from './caller-visible-error'
-import { listDailyBriefs, readAdjacentBriefDates, readDailyBriefOn, readLatestDailyBrief, readLatestRecommendation } from './daily-brief-store'
+import { listDailyBriefs, readAdjacentBriefDates, readDailyBriefOn } from './daily-brief-store'
 import { type AppEnv } from './env'
 import { loadStoredPublicMarketUniverse } from './public-market-universe'
 import { brokerApi, loadStoredPublicSymbol } from './tastytrade'
@@ -24,14 +24,14 @@ function database(env: AppEnv): D1Database {
 
 /** One symbol on the public snapshot, or `null` for a symbol that snapshot does not show. */
 export async function readSymbolPage(env: AppEnv, symbol: string, now = new Date()): Promise<SymbolPageData | null> {
-  const db = database(env)
+  // Nothing here reads the brief store, but a Worker without its database is this page's outage to name.
+  database(env)
   const stored = await loadStoredPublicSymbol(env, symbol)
   if (!stored) return null
   return {
     // The store keeps one row per producer; a reader is shown one row per event.
     catalysts: upcomingCatalystsForSymbol(stored.ticker.symbol, stored.catalysts, now),
     marketState: stored.marketState,
-    recommendation: await readLatestRecommendation(db, stored.ticker.symbol),
     syncedAt: stored.syncedAt,
     ticker: stored.ticker,
   }
@@ -46,16 +46,11 @@ export async function readBriefPage(env: AppEnv, marketDate: string): Promise<Br
     brief,
     newerMarketDate: adjacent.newer,
     olderMarketDate: adjacent.older,
-    symbolsWithPages: await symbolsWithPages(env, brief.recommendations.map((recommendation) => recommendation.symbol)),
+    symbolsWithPages: await symbolsWithPages(env, [
+      ...brief.recommendations.map((recommendation) => recommendation.symbol),
+      ...(brief.reviewed ?? []).map((review) => review.symbol),
+    ]),
   }
-}
-
-/** The book the latest brief carried; a brief stored before positions were sent carries none. */
-export async function readPositionsPage(env: AppEnv): Promise<PositionsPageData> {
-  const brief = await readLatestDailyBrief(database(env))
-  const positions = brief?.positions ?? null
-  const symbols = positions ? [...positions.open, ...positions.closed].map((position) => position.symbol) : []
-  return { marketDate: brief?.marketDate ?? null, positions, symbolsWithPages: await symbolsWithPages(env, symbols) }
 }
 
 /**
@@ -71,10 +66,11 @@ async function symbolsWithPages(env: AppEnv, symbols: readonly string[]): Promis
   return listed.filter((symbol) => quotes.has(symbol))
 }
 
-/** Every published brief's market date and names, newest first. */
+/** Every published brief's market date, traded names and reviewed names, newest first. */
 export async function readBriefArchive(env: AppEnv): Promise<BriefArchiveEntry[]> {
   return (await listDailyBriefs(database(env))).map((brief) => ({
     marketDate: brief.marketDate,
+    reviewed: [...new Set((brief.reviewed ?? []).map((review) => review.symbol))],
     symbols: brief.recommendations.map((recommendation) => recommendation.symbol),
   }))
 }

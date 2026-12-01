@@ -1,169 +1,79 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { CaretLeft, CaretRight } from '@phosphor-icons/react/ssr'
-
-import { Alert, AlertDescription, AlertTitle } from '#/components/ui/alert'
-import { Button } from '#/components/ui/button'
-import { Spinner } from '#/components/ui/spinner'
-import { loadPreviousDailyBrief } from '../data/brief-archive'
 import { type DailyBrief } from '../domain/brief'
 import { marketDate } from '../domain/catalyst'
-import { POSITIONS_PATH } from '../domain/site'
+import { BRIEF_ARCHIVE_PATH } from '../domain/site'
 import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
+import { BriefReviewed } from './brief-review'
 import { Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime, nyTime } from './ny-time'
-
-function BriefNavigation({ index, loading, onNewer, onOlder, olderDisabled }: {
-  index: number
-  loading: boolean
-  onNewer: () => void
-  onOlder: () => void
-  olderDisabled: boolean
-}) {
-  return (
-    <nav aria-label="Brief archive" className="brief-navigation">
-      {/* Busy rather than disabled while loading, and focusable when disabled: disabling the
-          focused button would drop keyboard focus to the page. The handler ignores a press while
-          a load is in flight. */}
-      <Button
-        aria-busy={loading}
-        disabled={olderDisabled}
-        focusableWhenDisabled
-        onClick={onOlder}
-        size="sm"
-        type="button"
-        variant="ghost"
-      >
-        {loading ? <Spinner data-icon="inline-start" /> : <CaretLeft data-icon="inline-start" />}
-        Previous
-      </Button>
-      {/* Between the two ways through the archive: the way to what the briefs add up to, the
-          book's own page, whole or at its open list or its closed one. */}
-      <span className="brief-positions">
-        <Button nativeButton={false} render={<a href={POSITIONS_PATH} />} size="sm" variant="ghost">Positions</Button>
-        <Button nativeButton={false} render={<a href={`${POSITIONS_PATH}#open-positions`} />} size="sm" variant="ghost">Open</Button>
-        <Button nativeButton={false} render={<a href={`${POSITIONS_PATH}#closed-positions`} />} size="sm" variant="ghost">Closed</Button>
-      </span>
-      <Button disabled={index === 0 || loading} focusableWhenDisabled onClick={onNewer} size="sm" type="button" variant="ghost">
-        Next<CaretRight data-icon="inline-end" />
-      </Button>
-    </nav>
-  )
-}
 
 export function publishedLabel(brief: Pick<DailyBrief, 'marketDate' | 'publishedAt'>): string {
   const published = new Date(brief.publishedAt)
   return marketDate(published) === brief.marketDate ? nyTime.format(published) : nyDateTime.format(published)
 }
 
-function BriefIssue({ brief, focusTarget, onSymbol }: {
-  brief: DailyBrief
-  focusTarget: RefObject<HTMLHeadingElement | null>
+/**
+ * The latest brief. Nothing on the site produces one: the private Workflow publishes it into the
+ * store this reads from. Earlier days are not walked here; each has its own page in the archive
+ * at `/briefs`, which is the one place the history lives.
+ *
+ * A name opens in Watch only when it is in `listed`, the market this tab holds: a brief can name
+ * a symbol the watchlist does not carry, and selecting that one would fail.
+ */
+export function BriefScreen({ latest, listed, onSymbol }: {
+  latest?: DailyBrief
+  listed: ReadonlySet<string>
   onSymbol: (symbol: string) => void
 }) {
+  if (!latest) {
+    return (
+      <div className="brief-screen">
+        <section className="brief-empty">
+          <h2>No brief yet</h2>
+          <p>The first brief lands with the next trading morning's run.</p>
+        </section>
+      </div>
+    )
+  }
   return (
-    <>
+    <div className="brief-screen">
       <header className="brief-cover">
-        {/* The archive walks by market day, so the cover names that day; the publication instant
-            is secondary, and can be later than a newer day's when an older issue is republished. */}
-        <h2 className="brief-date" ref={focusTarget} tabIndex={-1}>
-          <time dateTime={brief.marketDate}>{formatCalendarDay(brief.marketDate)}</time>
+        <h2 className="brief-date">
+          <time dateTime={latest.marketDate}>{formatCalendarDay(latest.marketDate)}</time>
         </h2>
-        {/* One quiet line under the day: when it was published, and by which model. The cover
-            already names the day, so a same-day publication shows only its time; a later
-            republication keeps its own date, since that is the point of showing it. */}
+        {/* One quiet line under the day: when it was published, by which model, and the way to
+            the days before it. The cover already names the day, so a same-day publication shows
+            only its time; a later republication keeps its own date, since that is the point of
+            showing it. */}
         <p className="brief-meta">
-          <time dateTime={brief.publishedAt} title="Published">{publishedLabel(brief)}</time>
+          <time dateTime={latest.publishedAt} title="Published">{publishedLabel(latest)}</time>
           <span aria-hidden="true"> · </span>
-          <span title="Generated by">{brief.model}</span>
+          <span title="Generated by">{latest.model}</span>
+          <span aria-hidden="true"> · </span>
+          <a href={BRIEF_ARCHIVE_PATH}>Earlier briefs</a>
         </p>
       </header>
       {/* The trade lines speak for themselves, so the section is named for assistive technology
-          only; an empty issue still says so in words. */}
+          only; a day without one still says so in words, above the review that says why. */}
       <section aria-label="Trades" className="brief-trades">
-        {brief.recommendations.length === 0 && <h2>No trades</h2>}
-        {brief.recommendations.map((recommendation, index) => (
-          <RecommendationCard key={`${recommendation.symbol}-${index}`} onSymbol={onSymbol} recommendation={recommendation} />
+        {latest.recommendations.length === 0 && <h2>No trades</h2>}
+        {latest.recommendations.map((recommendation, index) => (
+          <RecommendationCard
+            key={`${recommendation.symbol}-${index}`}
+            onSymbol={listed.has(recommendation.symbol) ? onSymbol : undefined}
+            recommendation={recommendation}
+          />
         ))}
       </section>
-      <BriefHeadlines links={brief.links} />
+      <BriefReviewed
+        name={(symbol) => (listed.has(symbol)
+          ? <button className="trade-link" onClick={() => onSymbol(symbol)} title={`Open ${symbol} in Watch`} type="button">{symbol}</button>
+          : symbol)}
+        reviewed={latest.reviewed}
+      />
+      <BriefHeadlines links={latest.links} />
       {/* Said once, at the foot of the brief. */}
       <Disclaimer className="brief-footer" />
-    </>
-  )
-}
-
-/**
- * The latest brief with the archive behind it, one issue at a time. Nothing on the site
- * produces a brief: the private Workflow publishes it into the store this reads from.
- */
-export function BriefScreen({ latest, onSymbol }: { latest?: DailyBrief; onSymbol: (symbol: string) => void }) {
-  const [history, setHistory] = useState<DailyBrief[]>(() => latest ? [latest] : [])
-  const [index, setIndex] = useState(0)
-  const [archiveEnd, setArchiveEnd] = useState(!latest)
-  const [archiveFailed, setArchiveFailed] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const current = history[index]
-  // Moving between issues replaces the page under the reader, so focus follows to the new
-  // issue's date rather than staying on a button that may now be disabled.
-  const focusTarget = useRef<HTMLHeadingElement>(null)
-  const [moved, setMoved] = useState(false)
-  useEffect(() => {
-    if (moved) focusTarget.current?.focus()
-  }, [index, moved])
-
-  const openOlder = async () => {
-    if (loading) return
-    if (history[index + 1]) {
-      setIndex(index + 1)
-      setMoved(true)
-      return
-    }
-    if (!current) return
-    setArchiveFailed(false)
-    setLoading(true)
-    try {
-      const previous = await loadPreviousDailyBrief(current.marketDate)
-      if (!previous) {
-        setArchiveEnd(true)
-        return
-      }
-      if (previous.marketDate >= current.marketDate) throw new Error('Brief archive returned an out-of-order result')
-      setHistory((loaded) => [...loaded, previous])
-      setIndex(index + 1)
-      setMoved(true)
-    } catch {
-      setArchiveFailed(true)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <div className="brief-screen">
-      {latest && (
-        <BriefNavigation
-          index={index}
-          loading={loading}
-          onNewer={() => { setArchiveFailed(false); setIndex(Math.max(0, index - 1)); setMoved(true) }}
-          onOlder={() => void openOlder()}
-          olderDisabled={archiveEnd && !history[index + 1]}
-        />
-      )}
-      {archiveFailed && (
-        <Alert className="archive-error" variant="destructive">
-          <AlertTitle>Archive unavailable</AlertTitle>
-          <AlertDescription>Previous briefs could not be loaded.</AlertDescription>
-        </Alert>
-      )}
-      {current
-        ? <BriefIssue brief={current} focusTarget={focusTarget} onSymbol={onSymbol} />
-        : (
-            <section className="brief-empty">
-              <h2>No brief yet</h2>
-              <p>The first brief lands with the next trading morning's run.</p>
-            </section>
-          )}
     </div>
   )
 }

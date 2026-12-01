@@ -4,6 +4,7 @@ import { type BriefRecommendation } from '../domain/brief'
 import { type BriefArchiveEntry, type BriefPageData } from '../domain/public-page'
 import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
+import { BriefReviewed } from './brief-review'
 import { Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime } from './ny-time'
 import { SitePage } from './site-page'
@@ -23,8 +24,8 @@ function BriefDayLink({ marketDate, label }: { label: string; marketDate: string
 }
 
 /**
- * One published brief's own page (`/briefs/$date`): the same trades, theses and headlines the
- * Recommendations view shows for that market date, as text in the document. The thesis goes
+ * One published brief's own page (`/briefs/$date`): the trades, theses, review and headlines the
+ * Brief view shows for the latest market date, as text in the document. The thesis goes
  * through the site's Markdown-subset renderer and every other model or third-party string is
  * escaped by React, exactly as on the brief screen.
  */
@@ -33,7 +34,7 @@ export function BriefPage({ page }: { page: BriefPageData }) {
   const linked = new Set(page.symbolsWithPages)
   return (
     <SitePage
-      intro="The daily options brief for this market date: one trade line and thesis per name, and the morning's headlines."
+      intro="The daily options brief for this market date: a trade line and thesis per name traded, the reason for each name reviewed and left alone, and the morning's headlines."
       title={`Options brief, ${formatCalendarDay(brief.marketDate)}`}
     >
       <section aria-label="About this brief">
@@ -46,7 +47,6 @@ export function BriefPage({ page }: { page: BriefPageData }) {
           {page.olderMarketDate ? <BriefDayLink label="Previous" marketDate={page.olderMarketDate} /> : null}
           {page.newerMarketDate ? <BriefDayLink label="Next" marketDate={page.newerMarketDate} /> : null}
           <Link to="/briefs">All briefs</Link>
-          <Link to="/positions">Positions</Link>
         </nav>
       </section>
       {brief.recommendations.length === 0 && <section><h2>No trades</h2></section>}
@@ -61,11 +61,24 @@ export function BriefPage({ page }: { page: BriefPageData }) {
           <RecommendationCard recommendation={recommendation} />
         </section>
       ))}
+      <BriefReviewed
+        name={(symbol) => (linked.has(symbol) ? <Link params={{ symbol }} to="/options/$symbol">{symbol}</Link> : symbol)}
+        reviewed={brief.reviewed}
+      />
       <BriefHeadlines links={brief.links} />
       {/* Said once, at the foot of the brief, in the words the brief screen closes on. */}
       <Disclaimer className="public-page-disclaimer" />
     </SitePage>
   )
+}
+
+/** One archive line: the names traded, then the names reviewed, or that the day had neither. */
+function archiveLine({ reviewed, symbols }: BriefArchiveEntry): string {
+  const said = [
+    ...(symbols.length ? [symbols.join(', ')] : []),
+    ...(reviewed.length ? [`Reviewed ${reviewed.join(', ')}`] : []),
+  ]
+  return said.length ? said.join(' · ') : 'No trades'
 }
 
 /** The archive index (`/briefs`): every published market date, newest first, with its names. */
@@ -84,16 +97,13 @@ export function BriefArchivePage({ briefs }: { briefs: BriefArchiveEntry[] }) {
                   <Link params={{ date: entry.marketDate }} to="/briefs/$date">
                     <time dateTime={entry.marketDate}>{formatCalendarDay(entry.marketDate)}</time>
                   </Link>
-                  <span>{entry.symbols.length ? entry.symbols.join(', ') : 'No trades'}</span>
+                  <span>{archiveLine(entry)}</span>
                 </li>
               ))}
             </ol>
           )
           : <p>No brief has been published yet.</p>}
-        <p>
-          The latest brief is also in the app under <Link to="/recommendations">Recommendations</Link>, and what it has open
-          and closed is under <Link to="/positions">Positions</Link>.
-        </p>
+        <p>The latest brief is also in the app under <Link to="/brief">Brief</Link>.</p>
       </section>
       <Disclaimer className="public-page-disclaimer" />
     </SitePage>

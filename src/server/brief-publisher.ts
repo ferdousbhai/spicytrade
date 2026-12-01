@@ -18,7 +18,7 @@ export class BriefPublisher extends WorkerEntrypoint<AppEnv> {
   async publish(submission: DailyBriefSubmission): Promise<Pick<DailyBrief, 'id' | 'publishedAt'>> {
     if (!this.env.DB) throw new Error('BriefPublisher:store-unavailable')
     const brief = await publishDailyBrief(this.env.DB, submission)
-    console.info(JSON.stringify({ event: 'DailyBriefPublished', id: brief.id, recommendations: brief.recommendations.length }))
+    console.info(JSON.stringify({ event: 'DailyBriefPublished', id: brief.id, recommendations: brief.recommendations.length, reviewed: brief.reviewed?.length ?? 0 }))
     return { id: brief.id, publishedAt: brief.publishedAt }
   }
 }

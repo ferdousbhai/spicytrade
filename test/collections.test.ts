@@ -60,8 +60,8 @@ describe('default market focus', () => {
 describe('offline snapshot boundary', () => {
   it('retires legacy snapshot storage without deleting user-authored browser state', () => {
     const rows = new Map([
-      ['spice.snapshot.v8', 'old schema'],
-      ['spice.snapshot.v9.previous-build', 'old deployment'],
+      ['spice.snapshot.v9', 'old schema'],
+      ['spice.snapshot.v10.previous-build', 'old deployment'],
       ['spice.tickers.v6', 'old split snapshot'],
       [OFFLINE_SNAPSHOT_STORAGE_KEY, 'current schema'],
       ['spice.preferences.v2', 'preferences'],

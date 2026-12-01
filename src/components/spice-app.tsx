@@ -153,7 +153,7 @@ export function SpiceApp() {
       <a className="skip-link" href="#main-content">Skip to content</a>
       <div className="app-shell">
         {/* The age belongs to the market data, so it is stated where that data is read and
-            nowhere else: on the recommendations or connect view it would describe something the
+            nowhere else: on the brief or connect view it would describe something the
             reader is not looking at. */}
         <TopBar
           lastUpdatedAt={matchRoute({ to: WATCH_PATH }) ? lastUpdatedAt : undefined}
@@ -178,7 +178,7 @@ export function SpiceApp() {
         </div>
         <nav aria-label="Primary navigation" className="bottom-nav items-center text-muted-foreground">
           <PrimaryLink icon={<Gauge />} label="Watch" to={WATCH_PATH} />
-          <PrimaryLink icon={<Newspaper />} label="Recommendations" to="/recommendations" />
+          <PrimaryLink icon={<Newspaper />} label="Brief" to="/brief" />
           <PrimaryLink icon={<Plug />} label="Connect" to="/connect" />
         </nav>
       </div>
@@ -269,20 +269,14 @@ export function WatchView() {
   )
 }
 
-export function RecommendationsView() {
-  const { brief, chooseSymbol, snapshotReady } = useWorkspace()
+export function BriefView() {
+  const { brief, chooseSymbol, snapshotReady, tickers } = useWorkspace()
   return (
     <>
       <SnapshotPending view="brief" />
       {snapshotReady && (
         <Suspense fallback={<ViewLoading />}>
-          <BriefScreen
-            // The screen holds the issue history it has walked; a newly published brief
-            // starts that history over rather than leaving the open view on the old issue.
-            key={brief ? `${brief.id}:${brief.publishedAt}` : 'none'}
-            latest={brief}
-            onSymbol={chooseSymbol}
-          />
+          <BriefScreen latest={brief} listed={new Set(tickers.map((ticker) => ticker.symbol))} onSymbol={chooseSymbol} />
         </Suspense>
       )}
     </>

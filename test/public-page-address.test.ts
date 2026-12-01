@@ -37,8 +37,8 @@ describe('public page addresses', () => {
 describe('application view titles', () => {
   it('titles each shell view by its path and nothing else', () => {
     expect(isAppViewPath('/watch') && appViewHead('/watch')).toEqual({ meta: [{ title: 'Watch | spicytrade' }] })
-    expect(isAppViewPath('/recommendations') && appViewHead('/recommendations')).toEqual({ meta: [{ title: 'Recommendations | spicytrade' }] })
+    expect(isAppViewPath('/brief') && appViewHead('/brief')).toEqual({ meta: [{ title: 'Brief | spicytrade' }] })
     expect(isAppViewPath('/connect') && appViewHead('/connect')).toEqual({ meta: [{ title: 'Connect | spicytrade' }] })
-    for (const path of ['/', '/briefs', '/watch/', 'toString', '__proto__']) expect(isAppViewPath(path)).toBe(false)
+    for (const path of ['/', '/briefs', '/recommendations', '/watch/', 'toString', '__proto__']) expect(isAppViewPath(path)).toBe(false)
   })
 })

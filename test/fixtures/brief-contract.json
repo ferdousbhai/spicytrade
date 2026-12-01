@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "cases": [
     {
       "name": "stock, options and ordered optional link previews",
@@ -49,7 +49,9 @@
             ]
           }
         ],
-        "openTickers": []
+        "openTickers": [],
+        "holds": [],
+        "reviewed": []
       },
       "submission": {
         "marketDate": "2026-10-15",
@@ -81,7 +83,8 @@
             "trade": "NVDA 1/15/27: Buy 150c Sell 170c",
             "thesis": "A call spread thesis."
           }
-        ]
+        ],
+        "reviewed": []
       }
     },
     {
@@ -92,13 +95,16 @@
         "links": [],
         "previews": {},
         "recommendations": [],
-        "openTickers": []
+        "openTickers": [],
+        "holds": [],
+        "reviewed": []
       },
       "submission": {
         "marketDate": "2026-10-15",
         "model": "fixture-model",
         "links": [],
-        "recommendations": []
+        "recommendations": [],
+        "reviewed": []
       }
     },
     {
@@ -143,7 +149,9 @@
         "openTickers": [
           "AAPL",
           "NVDA"
-        ]
+        ],
+        "holds": [],
+        "reviewed": []
       },
       "submission": {
         "marketDate": "2026-10-15",
@@ -166,120 +174,60 @@
             "trade": "Short TSLA",
             "thesis": "A short thesis."
           }
-        ]
+        ],
+        "reviewed": []
       }
     },
     {
-      "name": "positions snapshot",
+      "name": "the day's review, holds before passes, each reason on one line",
       "input": {
         "marketDate": "2026-10-15",
         "model": "fixture-model",
         "links": [],
         "previews": {},
         "recommendations": [],
-        "openTickers": [],
-        "positions": {
-          "open": [
-            {
-              "symbol": "AAPL",
-              "direction": "bullish",
-              "trade": "Buy AAPL",
-              "premise": "A one-line premise.",
-              "openedOn": "2026-10-01",
-              "model": "fixture-model",
-              "entryPrice": 201.5,
-              "hold": {
-                "date": "2026-10-15",
-                "reason": "Why it is still held."
-              },
-              "reasoning": "**Why** it was opened."
-            },
-            {
-              "symbol": "MSFT",
-              "direction": "bearish",
-              "trade": "Buy MSFT 400p 1/15/27",
-              "openedOn": "2026-09-25"
-            }
-          ],
-          "closed": [
-            {
-              "symbol": "NVDA",
-              "direction": "bullish",
-              "trade": "NVDA 1/15/27: Buy 150c Sell 170c",
-              "premise": "A premise.",
-              "openedOn": "2026-09-01",
-              "model": "fixture-model",
-              "entryPrice": 150,
-              "closedOn": "2026-10-10",
-              "reason": "What changed.",
-              "exitPrice": 141.25,
-              "reasoning": "**Why** it was opened.",
-              "closeReasoning": "**Why** it was closed.",
-              "closedBy": "fixture-model-2"
-            },
-            {
-              "symbol": "TSLA",
-              "direction": "neutral",
-              "trade": "TSLA 1/15/27: Buy 300c Buy 300p",
-              "openedOn": "2026-08-03",
-              "closedOn": "2026-08-20"
-            }
-          ]
-        }
+        "openTickers": [
+          "AAPL"
+        ],
+        "holds": [
+          {
+            "ticker": "AAPL",
+            "reason": "Why it is\nstill held."
+          }
+        ],
+        "reviewed": [
+          {
+            "ticker": "MSFT",
+            "reason": "Why it was left alone."
+          },
+          {
+            "ticker": "BRK/B",
+            "reason": "Already at its target."
+          }
+        ]
       },
       "submission": {
         "marketDate": "2026-10-15",
         "model": "fixture-model",
         "links": [],
         "recommendations": [],
-        "positions": {
-          "open": [
-            {
-              "symbol": "AAPL",
-              "direction": "bullish",
-              "trade": "Buy AAPL",
-              "premise": "A one-line premise.",
-              "openedOn": "2026-10-01",
-              "model": "fixture-model",
-              "entryPrice": 201.5,
-              "hold": {
-                "date": "2026-10-15",
-                "reason": "Why it is still held."
-              },
-              "reasoning": "**Why** it was opened."
-            },
-            {
-              "symbol": "MSFT",
-              "direction": "bearish",
-              "trade": "Buy MSFT 400p 1/15/27",
-              "openedOn": "2026-09-25"
-            }
-          ],
-          "closed": [
-            {
-              "symbol": "NVDA",
-              "direction": "bullish",
-              "trade": "NVDA 1/15/27: Buy 150c Sell 170c",
-              "premise": "A premise.",
-              "openedOn": "2026-09-01",
-              "model": "fixture-model",
-              "entryPrice": 150,
-              "closedOn": "2026-10-10",
-              "reason": "What changed.",
-              "exitPrice": 141.25,
-              "reasoning": "**Why** it was opened.",
-              "closeReasoning": "**Why** it was closed.",
-              "closedBy": "fixture-model-2"
-            },
-            {
-              "symbol": "TSLA",
-              "direction": "neutral",
-              "trade": "TSLA 1/15/27: Buy 300c Buy 300p",
-              "openedOn": "2026-08-03",
-              "closedOn": "2026-08-20"
-            }
-          ]
-        }
+        "reviewed": [
+          {
+            "symbol": "AAPL",
+            "decision": "hold",
+            "reason": "Why it is still held."
+          },
+          {
+            "symbol": "MSFT",
+            "decision": "pass",
+            "reason": "Why it was left alone."
+          },
+          {
+            "symbol": "BRK/B",
+            "decision": "pass",
+            "reason": "Already at its target."
+          }
+        ]
       }
     }
   ],
@@ -291,8 +239,8 @@
     "linkSnippet": 500,
     "recommendations": 10,
     "model": 80,
-    "positions": 50,
-    "positionText": 500
+    "reviewed": 50,
+    "reviewReason": 500
   },
   "symbols": {
     "accepted": [

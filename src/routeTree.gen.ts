@@ -15,13 +15,13 @@ import { Route as AuthorizeRouteImport } from './routes/authorize'
 import { Route as DisclosuresRouteImport } from './routes/disclosures'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
-import { Route as PositionsRouteImport } from './routes/positions'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RecommendationsRouteImport } from './routes/recommendations'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as AppBriefRouteImport } from './routes/_app.brief'
 import { Route as AppConnectRouteImport } from './routes/_app.connect'
-import { Route as AppRecommendationsRouteImport } from './routes/_app.recommendations'
 import { Route as AppWatchRouteImport } from './routes/_app.watch'
 import { Route as ApiAgentLoginsRouteImport } from './routes/api.agent-logins'
 import { Route as ApiFavoritesRouteImport } from './routes/api.favorites'
@@ -32,7 +32,6 @@ import { Route as ApiPublicCatalystsRouteImport } from './routes/api.public-cata
 import { Route as ApiPublicDailyBriefsRouteImport } from './routes/api.public-daily-briefs'
 import { Route as ApiPublicSnapshotRouteImport } from './routes/api.public-snapshot'
 import { Route as ApiPublicSymbolEvidenceRouteImport } from './routes/api.public-symbol-evidence'
-import { Route as ApiPublicSymbolRecommendationRouteImport } from './routes/api.public-symbol-recommendation'
 import { Route as ApiPublicSymbolSearchRouteImport } from './routes/api.public-symbol-search'
 import { Route as ApiPublicYearCandlesRouteImport } from './routes/api.public-year-candles'
 import { Route as ApiSnapshotRouteImport } from './routes/api.snapshot'
@@ -80,14 +79,14 @@ const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
   path: '/llms.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PositionsRoute = PositionsRouteImport.update({
-  id: '/positions',
-  path: '/positions',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecommendationsRoute = RecommendationsRouteImport.update({
+  id: '/recommendations',
+  path: '/recommendations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
@@ -105,14 +104,14 @@ const TermsRoute = TermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppBriefRoute = AppBriefRouteImport.update({
+  id: '/brief',
+  path: '/brief',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppConnectRoute = AppConnectRouteImport.update({
   id: '/connect',
   path: '/connect',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppRecommendationsRoute = AppRecommendationsRouteImport.update({
-  id: '/recommendations',
-  path: '/recommendations',
   getParentRoute: () => AppRoute,
 } as any)
 const AppWatchRoute = AppWatchRouteImport.update({
@@ -166,12 +165,6 @@ const ApiPublicSymbolEvidenceRoute = ApiPublicSymbolEvidenceRouteImport.update({
   path: '/api/public-symbol-evidence',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicSymbolRecommendationRoute =
-  ApiPublicSymbolRecommendationRouteImport.update({
-    id: '/api/public-symbol-recommendation',
-    path: '/api/public-symbol-recommendation',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const ApiPublicSymbolSearchRoute = ApiPublicSymbolSearchRouteImport.update({
   id: '/api/public-symbol-search',
   path: '/api/public-symbol-search',
@@ -267,13 +260,13 @@ export interface FileRoutesByFullPath {
   '/disclosures': typeof DisclosuresRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
-  '/positions': typeof PositionsRoute
   '/privacy': typeof PrivacyRoute
+  '/recommendations': typeof RecommendationsRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/brief': typeof AppBriefRoute
   '/connect': typeof AppConnectRoute
-  '/recommendations': typeof AppRecommendationsRoute
   '/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -284,7 +277,6 @@ export interface FileRoutesByFullPath {
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
-  '/api/public-symbol-recommendation': typeof ApiPublicSymbolRecommendationRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
@@ -308,13 +300,13 @@ export interface FileRoutesByTo {
   '/disclosures': typeof DisclosuresRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
-  '/positions': typeof PositionsRoute
   '/privacy': typeof PrivacyRoute
+  '/recommendations': typeof RecommendationsRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/brief': typeof AppBriefRoute
   '/connect': typeof AppConnectRoute
-  '/recommendations': typeof AppRecommendationsRoute
   '/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -325,7 +317,6 @@ export interface FileRoutesByTo {
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
-  '/api/public-symbol-recommendation': typeof ApiPublicSymbolRecommendationRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
@@ -352,13 +343,13 @@ export interface FileRoutesById {
   '/disclosures': typeof DisclosuresRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
-  '/positions': typeof PositionsRoute
   '/privacy': typeof PrivacyRoute
+  '/recommendations': typeof RecommendationsRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/_app/brief': typeof AppBriefRoute
   '/_app/connect': typeof AppConnectRoute
-  '/_app/recommendations': typeof AppRecommendationsRoute
   '/_app/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -369,7 +360,6 @@ export interface FileRoutesById {
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
-  '/api/public-symbol-recommendation': typeof ApiPublicSymbolRecommendationRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
@@ -396,13 +386,13 @@ export interface FileRouteTypes {
     | '/disclosures'
     | '/llms-full.txt'
     | '/llms.txt'
-    | '/positions'
     | '/privacy'
+    | '/recommendations'
     | '/robots.txt'
     | '/sitemap.xml'
     | '/terms'
+    | '/brief'
     | '/connect'
-    | '/recommendations'
     | '/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -413,7 +403,6 @@ export interface FileRouteTypes {
     | '/api/public-daily-briefs'
     | '/api/public-snapshot'
     | '/api/public-symbol-evidence'
-    | '/api/public-symbol-recommendation'
     | '/api/public-symbol-search'
     | '/api/public-year-candles'
     | '/api/snapshot'
@@ -437,13 +426,13 @@ export interface FileRouteTypes {
     | '/disclosures'
     | '/llms-full.txt'
     | '/llms.txt'
-    | '/positions'
     | '/privacy'
+    | '/recommendations'
     | '/robots.txt'
     | '/sitemap.xml'
     | '/terms'
+    | '/brief'
     | '/connect'
-    | '/recommendations'
     | '/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -454,7 +443,6 @@ export interface FileRouteTypes {
     | '/api/public-daily-briefs'
     | '/api/public-snapshot'
     | '/api/public-symbol-evidence'
-    | '/api/public-symbol-recommendation'
     | '/api/public-symbol-search'
     | '/api/public-year-candles'
     | '/api/snapshot'
@@ -480,13 +468,13 @@ export interface FileRouteTypes {
     | '/disclosures'
     | '/llms-full.txt'
     | '/llms.txt'
-    | '/positions'
     | '/privacy'
+    | '/recommendations'
     | '/robots.txt'
     | '/sitemap.xml'
     | '/terms'
+    | '/_app/brief'
     | '/_app/connect'
-    | '/_app/recommendations'
     | '/_app/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -497,7 +485,6 @@ export interface FileRouteTypes {
     | '/api/public-daily-briefs'
     | '/api/public-snapshot'
     | '/api/public-symbol-evidence'
-    | '/api/public-symbol-recommendation'
     | '/api/public-symbol-search'
     | '/api/public-year-candles'
     | '/api/snapshot'
@@ -524,8 +511,8 @@ export interface RootRouteChildren {
   DisclosuresRoute: typeof DisclosuresRoute
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
-  PositionsRoute: typeof PositionsRoute
   PrivacyRoute: typeof PrivacyRoute
+  RecommendationsRoute: typeof RecommendationsRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TermsRoute: typeof TermsRoute
@@ -538,7 +525,6 @@ export interface RootRouteChildren {
   ApiPublicDailyBriefsRoute: typeof ApiPublicDailyBriefsRoute
   ApiPublicSnapshotRoute: typeof ApiPublicSnapshotRoute
   ApiPublicSymbolEvidenceRoute: typeof ApiPublicSymbolEvidenceRoute
-  ApiPublicSymbolRecommendationRoute: typeof ApiPublicSymbolRecommendationRoute
   ApiPublicSymbolSearchRoute: typeof ApiPublicSymbolSearchRoute
   ApiPublicYearCandlesRoute: typeof ApiPublicYearCandlesRoute
   ApiSnapshotRoute: typeof ApiSnapshotRoute
@@ -599,18 +585,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LlmsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/positions': {
-      id: '/positions'
-      path: '/positions'
-      fullPath: '/positions'
-      preLoaderRoute: typeof PositionsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recommendations': {
+      id: '/recommendations'
+      path: '/recommendations'
+      fullPath: '/recommendations'
+      preLoaderRoute: typeof RecommendationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -634,18 +620,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/brief': {
+      id: '/_app/brief'
+      path: '/brief'
+      fullPath: '/brief'
+      preLoaderRoute: typeof AppBriefRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/connect': {
       id: '/_app/connect'
       path: '/connect'
       fullPath: '/connect'
       preLoaderRoute: typeof AppConnectRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/recommendations': {
-      id: '/_app/recommendations'
-      path: '/recommendations'
-      fullPath: '/recommendations'
-      preLoaderRoute: typeof AppRecommendationsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/watch': {
@@ -716,13 +702,6 @@ declare module '@tanstack/react-router' {
       path: '/api/public-symbol-evidence'
       fullPath: '/api/public-symbol-evidence'
       preLoaderRoute: typeof ApiPublicSymbolEvidenceRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public-symbol-recommendation': {
-      id: '/api/public-symbol-recommendation'
-      path: '/api/public-symbol-recommendation'
-      fullPath: '/api/public-symbol-recommendation'
-      preLoaderRoute: typeof ApiPublicSymbolRecommendationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public-symbol-search': {
@@ -848,14 +827,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppBriefRoute: typeof AppBriefRoute
   AppConnectRoute: typeof AppConnectRoute
-  AppRecommendationsRoute: typeof AppRecommendationsRoute
   AppWatchRoute: typeof AppWatchRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppBriefRoute: AppBriefRoute,
   AppConnectRoute: AppConnectRoute,
-  AppRecommendationsRoute: AppRecommendationsRoute,
   AppWatchRoute: AppWatchRoute,
 }
 
@@ -894,8 +873,8 @@ const rootRouteChildren: RootRouteChildren = {
   DisclosuresRoute: DisclosuresRoute,
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
-  PositionsRoute: PositionsRoute,
   PrivacyRoute: PrivacyRoute,
+  RecommendationsRoute: RecommendationsRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   TermsRoute: TermsRoute,
@@ -908,7 +887,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicDailyBriefsRoute: ApiPublicDailyBriefsRoute,
   ApiPublicSnapshotRoute: ApiPublicSnapshotRoute,
   ApiPublicSymbolEvidenceRoute: ApiPublicSymbolEvidenceRoute,
-  ApiPublicSymbolRecommendationRoute: ApiPublicSymbolRecommendationRoute,
   ApiPublicSymbolSearchRoute: ApiPublicSymbolSearchRoute,
   ApiPublicYearCandlesRoute: ApiPublicYearCandlesRoute,
   ApiSnapshotRoute: ApiSnapshotRoute,

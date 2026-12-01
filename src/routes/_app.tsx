@@ -4,7 +4,7 @@ import { SpiceApp } from '../components/spice-app'
 import { appViewHead, isAppViewPath, WATCH_SUMMARY_ID } from '../domain/site'
 
 /**
- * The application shell: a pathless layout over Watch, Recommendations and Connect. It owns the
+ * The application shell: a pathless layout over Watch, Brief and Connect. It owns the
  * market, favorites, viewer and live-feed state, so moving between the views swaps only the
  * outlet and never remounts or refetches what they share.
  *

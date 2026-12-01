@@ -7,10 +7,11 @@ import { EquitySymbolSchema } from './instrument'
 import { IsoDateSchema } from './iso-date'
 
 /*
- * The daily brief: a trade line and a thesis per name, and the morning's market-moving links. It
- * is produced by exactly one writer, the private spicy-workflow Workflow, and delivered through
- * `BriefPublisher`; this schema is the contract that boundary
- * holds the submission to, and the shape every reader of a stored brief gets back. It carries
+ * The daily brief: a trade line and a thesis per name traded, the reason for every name reviewed
+ * and left alone, and the morning's market-moving links. It is produced by exactly one writer,
+ * the private spicy-workflow Workflow, and delivered through `BriefPublisher`; this schema is the
+ * contract that boundary holds the submission to, and the shape every reader of a stored brief
+ * gets back. It carries
  * what the site renders and nothing the producer keeps for itself: the structured legs stay in
  * the producer's ledger, and the trade line is the producer's own rendering of them.
  *
@@ -53,12 +54,13 @@ export const BriefRecommendationSchema = z.strictObject({
 })
 
 /*
- * A headline and its snippet are text the producer lifted from a third-party page, so they are
- * untrusted plain text: rendered as escaped text, never markup, and held to one line each. An
+ * A headline and its snippet are text the producer lifted from a third-party page, and a review's
+ * reason is the model's own, so they are untrusted plain text: rendered as escaped text, never
+ * markup, and held to one line each. An
  * over-length, blank, or multi-line value is refused rather than trimmed or cut — bounding it to
  * this envelope is the producer's job, and a cut here would publish words the page never said.
  */
-const BriefLinkTextSchema = (maxLength: number) => z.string()
+const BriefTextSchema = (maxLength: number) => z.string()
   .max(maxLength)
   .regex(/\S/, 'blank')
   .regex(/^\P{Cc}*$/u, 'control character')
@@ -69,53 +71,25 @@ const BriefLinkTextSchema = (maxLength: number) => z.string()
  */
 export const BriefLinkSchema = z.strictObject({
   url: CitedSourceUrlSchema,
-  title: BriefLinkTextSchema(MAX_BRIEF_LINK_TITLE_LENGTH).optional(),
-  snippet: BriefLinkTextSchema(MAX_BRIEF_LINK_SNIPPET_LENGTH).optional(),
+  title: BriefTextSchema(MAX_BRIEF_LINK_TITLE_LENGTH).optional(),
+  snippet: BriefTextSchema(MAX_BRIEF_LINK_SNIPPET_LENGTH).optional(),
 })
 
 /*
- * The producer's book after a brief: every open position and the most recently closed, each one
- * ticker's calls folded together. Like the trade line, these are the producer's own rendering of
- * what its ledger holds; the site shows them and derives nothing but the stock's move from the
- * two prices. Every text is untrusted model text held to one line.
+ * The day's review: every name the producer looked at and did not trade, with the reason. `hold`
+ * is an open position kept for another day and `pass` a name weighed and left alone; a position
+ * opened or closed is a recommendation above, never a review. The reason is untrusted model text
+ * held to one line, and it is why a day with no trade still has something to read.
  */
-const PositionTextSchema = BriefLinkTextSchema(BRIEF_ENVELOPE.positionText)
-const PositionPriceSchema = z.number().positive().finite()
-const positionFields = {
+export const BRIEF_REVIEW_DECISIONS = ['hold', 'pass'] as const
+/** A day's research weighs a few dozen names at most; more than this is a screener dump. */
+const MAX_BRIEF_REVIEWED = BRIEF_ENVELOPE.reviewed
+/** A reason is a few sentences under the name, the same handful of lines a link's snippet gets. */
+const MAX_BRIEF_REVIEW_REASON_LENGTH = BRIEF_ENVELOPE.reviewReason
+export const BriefReviewSchema = z.strictObject({
   symbol: EquitySymbolSchema,
-  direction: z.enum(BRIEF_DIRECTIONS),
-  /** The position's latest trade line. */
-  trade: z.string().min(1).max(MAX_TRADE_LABEL_LENGTH),
-  /** The one line the position rests on. Absent on a position opened before premises were kept. */
-  premise: PositionTextSchema.optional(),
-  /** Why it was opened: the opening call's write-up. Markdown, rendered by the site's own subset renderer. */
-  reasoning: z.string().min(1).max(MAX_THESIS_LENGTH).optional(),
-  openedOn: IsoDateSchema,
-  /** The model that opened it, as the producer's runtime names it, version included. */
-  model: z.string().min(1).max(MAX_BRIEF_MODEL_LENGTH).optional(),
-  /** The underlying's price when the position was opened. */
-  entryPrice: PositionPriceSchema.optional(),
-}
-const OpenPositionSchema = z.strictObject({
-  ...positionFields,
-  /** The latest daily decision to keep it, with the reason given. */
-  hold: z.strictObject({ date: IsoDateSchema, reason: PositionTextSchema }).optional(),
-})
-const ClosedPositionSchema = z.strictObject({
-  ...positionFields,
-  closedOn: IsoDateSchema,
-  /** What changed. Absent when the position ended without an exit being argued, as on an expiry. */
-  reason: PositionTextSchema.optional(),
-  /** Why it was closed: the exit's write-up, as Markdown. */
-  closeReasoning: z.string().min(1).max(MAX_THESIS_LENGTH).optional(),
-  /** The model that closed it, which a position held across a model change does not share with its opener. */
-  closedBy: z.string().min(1).max(MAX_BRIEF_MODEL_LENGTH).optional(),
-  /** The underlying's price when the position was closed. */
-  exitPrice: PositionPriceSchema.optional(),
-})
-export const BriefPositionsSchema = z.strictObject({
-  open: z.array(OpenPositionSchema).max(BRIEF_ENVELOPE.positions),
-  closed: z.array(ClosedPositionSchema).max(BRIEF_ENVELOPE.positions),
+  decision: z.enum(BRIEF_REVIEW_DECISIONS),
+  reason: BriefTextSchema(MAX_BRIEF_REVIEW_REASON_LENGTH),
 })
 
 /** What the producer submits. The id and the instant are assigned at the publish boundary. */
@@ -125,8 +99,8 @@ export const DailyBriefSubmissionSchema = z.strictObject({
   model: z.string().min(1).max(MAX_BRIEF_MODEL_LENGTH),
   links: z.array(BriefLinkSchema).max(MAX_BRIEF_LINKS),
   recommendations: z.array(BriefRecommendationSchema).max(MAX_BRIEF_RECOMMENDATIONS),
-  /** Absent on every brief stored before positions were sent. */
-  positions: BriefPositionsSchema.optional(),
+  /** Absent on every brief stored before reviews were sent. */
+  reviewed: z.array(BriefReviewSchema).max(MAX_BRIEF_REVIEWED).optional(),
 })
 
 export const DailyBriefSchema = DailyBriefSubmissionSchema.extend({
@@ -139,38 +113,7 @@ export function dailyBriefId(marketDate: string): string {
   return `brief-${marketDate}`
 }
 
-/**
- * The newest recommendation a published brief made for one name, with the market date of that
- * brief: a thesis is argued on its morning, so it never reaches a reader without the day it was
- * argued on.
- */
-export const DatedRecommendationSchema = z.strictObject({
-  marketDate: IsoDateSchema,
-  recommendation: BriefRecommendationSchema,
-})
-
-/** `null` is a name no brief has recommended, distinct from a read that failed. */
-export const SymbolRecommendationResponseSchema = z.strictObject({
-  recommendation: DatedRecommendationSchema.nullable(),
-})
-
-export type DatedRecommendation = z.infer<typeof DatedRecommendationSchema>
 export type BriefRecommendation = z.infer<typeof BriefRecommendationSchema>
 export type DailyBriefSubmission = z.infer<typeof DailyBriefSubmissionSchema>
-/**
- * How the underlying moved between a closed position's two prices, and whether that was with or
- * against the way the position leaned. `change` is signed in the position's favour; a neutral
- * position has no favour, so its change is the stock's own. Absent without both prices.
- */
-export function positionMove(position: Pick<ClosedPosition, 'direction' | 'entryPrice' | 'exitPrice'>): { change: number; favour: 'with' | 'against' | null } | undefined {
-  if (position.entryPrice === undefined || position.exitPrice === undefined) return undefined
-  const stock = position.exitPrice / position.entryPrice - 1
-  if (position.direction === 'neutral') return { change: stock, favour: null }
-  const change = position.direction === 'bullish' ? stock : -stock
-  return { change, favour: change >= 0 ? 'with' : 'against' }
-}
-
 export type DailyBrief = z.infer<typeof DailyBriefSchema>
-export type BriefPositions = z.infer<typeof BriefPositionsSchema>
-export type OpenPosition = BriefPositions['open'][number]
-export type ClosedPosition = BriefPositions['closed'][number]
+export type BriefReview = z.infer<typeof BriefReviewSchema>

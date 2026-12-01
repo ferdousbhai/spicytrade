@@ -33,7 +33,6 @@ export function SitePage({
         </Link>
         <nav aria-label="Site">
           <Link to="/briefs">Briefs</Link>
-          <Link to="/positions">Positions</Link>
           <LegalLinks />
         </nav>
       </header>

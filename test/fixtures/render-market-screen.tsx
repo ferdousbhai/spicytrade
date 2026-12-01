@@ -36,17 +36,16 @@ export function renderMarketScreen(overrides: Partial<MarketScreenProps> & { sym
 }
 
 /** A focus-card endpoint's answer, keyed by the path the card asks. */
-type FocusCardAnswers = Partial<Record<'/api/public-symbol-evidence' | '/api/public-symbol-recommendation', () => Response>>
+type FocusCardAnswers = Partial<Record<'/api/public-symbol-evidence', () => Response>>
 
 /**
- * Answers every request the focus card makes: no evidence, no recommendation, and an empty
+ * Answers every request the focus card makes: no evidence, and an empty
  * catalyst read and search, unless `answers` replaces one. Returns the mock so a test can read
  * which paths were asked.
  */
 export function stubFocusCardFetch(answers: FocusCardAnswers = {}): ReturnType<typeof vi.fn> {
   const routes = {
     '/api/public-symbol-evidence': () => Response.json({ evidence: [] }),
-    '/api/public-symbol-recommendation': () => Response.json({ recommendation: null }),
     ...answers,
   } satisfies FocusCardAnswers
   const fetch = vi.fn(async (input: RequestInfo | URL) => {

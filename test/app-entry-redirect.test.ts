@@ -9,6 +9,7 @@ import {
 import { expect, it } from 'vitest'
 
 import { Route as EntryRoute } from '../src/routes/index'
+import { Route as RecommendationsRoute } from '../src/routes/recommendations'
 
 /**
  * `/` only forwards to Watch now. The real tree would pull in every API route, so this mounts the
@@ -37,4 +38,18 @@ it('replaces the root entry, so Back does not return to a page that only redirec
   await router.load()
   expect(history.length).toBe(1)
   expect(history.location.pathname).toBe('/watch')
+})
+
+it('forwards the Brief view\'s old address, query and fragment kept, without leaving it in history', async () => {
+  const root = createRootRoute()
+  // SAFETY: as above, the bare root stands in for the generated tree's parent.
+  const old = RecommendationsRoute.update({ getParentRoute: () => root, id: '/recommendations', path: '/recommendations' } as never)
+  const brief = createRoute({ getParentRoute: () => root, path: '/brief' })
+  const history = createMemoryHistory({ initialEntries: ['/recommendations?from=bookmark#brief-headlines-title'] })
+  const router = createRouter({ history, routeTree: root.addChildren([old, brief]) })
+  await router.load()
+  expect(router.state.location.pathname).toBe('/brief')
+  expect(router.state.location.searchStr).toBe('?from=bookmark')
+  expect(router.state.location.hash).toBe('brief-headlines-title')
+  expect(history.length).toBe(1)
 })

@@ -2,7 +2,7 @@ import { type BriefRecommendation } from '../domain/brief'
 import { ThesisMarkdown } from './thesis-markdown'
 
 /** One trade as the published brief carries it: the bold trade line and the thesis. */
-export function RecommendationCard({ onSymbol, recommendation }: { onSymbol?: (symbol: string) => void; recommendation: BriefRecommendation }) {
+export function RecommendationCard({ onSymbol, recommendation }: { onSymbol?: ((symbol: string) => void) | undefined; recommendation: BriefRecommendation }) {
   return (
     <article className="brief-card">
       {/* The trade line is the way into the market for this name: it opens the symbol in Watch.

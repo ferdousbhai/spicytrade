@@ -76,7 +76,7 @@ afterEach(() => {
 })
 
 describe('symbol page read', () => {
-  it('carries the stored ticker, its calendar and the latest recommendation with its market date', async () => {
+  it('carries the stored ticker and its calendar, and no brief\'s recommendation', async () => {
     await seedMarket()
     await publishDailyBrief(store.database, submission, new Date('2026-08-13T13:35:00.000Z'))
 
@@ -85,12 +85,11 @@ describe('symbol page read', () => {
     expect(page?.syncedAt).toBe(OBSERVED_AT.toISOString())
     expect(page?.catalysts.map((catalyst) => catalyst.id)).toEqual(['exa:NVDA:investor-event:2026-09-22'])
     expect(page?.catalysts[0]?.description).toBe('Management presents the roadmap.')
-    expect(page?.recommendation).toEqual({ marketDate: '2026-08-13', recommendation: submission.recommendations[0] })
+    expect(page).not.toHaveProperty('recommendation')
 
     const shareClass = await readSymbolPage(env, 'BRK/B', NOW)
     expect(shareClass?.ticker.symbol).toBe('BRK/B')
     expect(shareClass?.catalysts).toEqual([])
-    expect(shareClass?.recommendation).toBeNull()
   })
 
   it('answers null for a symbol the public snapshot does not show', async () => {
@@ -138,13 +137,14 @@ describe('brief page reads', () => {
         { direction: 'neutral', symbol: 'TSLA', thesis: 'Unlisted.', trade: 'TSLA 300c' },
         { direction: 'bearish', symbol: 'ZZZQ', thesis: 'Unquoted.', trade: 'ZZZQ 5p' },
       ],
+      reviewed: [{ decision: 'pass', reason: 'Too far, too fast.', symbol: 'BRK/B' }, { decision: 'pass', reason: 'Unlisted.', symbol: 'TSLA' }],
     }, new Date('2026-08-13T13:35:00.000Z'))
 
     await expect(readBriefPage(env, '2026-08-13')).resolves.toEqual({
       brief,
       newerMarketDate: null,
       olderMarketDate: '2026-08-12',
-      symbolsWithPages: ['NVDA'],
+      symbolsWithPages: ['NVDA', 'BRK/B'],
     })
     await expect(readBriefPage(env, '2026-08-12')).resolves.toMatchObject({ newerMarketDate: '2026-08-13', olderMarketDate: null, symbolsWithPages: [] })
     await expect(readBriefPage(env, '2026-08-14')).resolves.toBeNull()
@@ -154,10 +154,14 @@ describe('brief page reads', () => {
 
   it('lists every brief newest first with its names', async () => {
     await publishDailyBrief(store.database, { ...submission, marketDate: '2026-08-12', recommendations: [] }, new Date('2026-08-12T13:35:00.000Z'))
-    await publishDailyBrief(store.database, submission, new Date('2026-08-13T13:35:00.000Z'))
+    const reviewed = [
+      { decision: 'pass' as const, reason: 'Too far, too fast.', symbol: 'AMD' },
+      { decision: 'hold' as const, reason: 'Still true.', symbol: 'MU' },
+    ]
+    await publishDailyBrief(store.database, { ...submission, reviewed }, new Date('2026-08-13T13:35:00.000Z'))
     await expect(readBriefArchive(env)).resolves.toEqual([
-      { marketDate: '2026-08-13', symbols: ['NVDA'] },
-      { marketDate: '2026-08-12', symbols: [] },
+      { marketDate: '2026-08-13', reviewed: ['AMD', 'MU'], symbols: ['NVDA'] },
+      { marketDate: '2026-08-12', reviewed: [], symbols: [] },
     ])
   })
 })
@@ -177,7 +181,6 @@ describe('sitemap', () => {
     expect(locations).toEqual([
       'https://spicy.trade/watch',
       'https://spicy.trade/briefs',
-      'https://spicy.trade/positions',
       'https://spicy.trade/disclosures',
       'https://spicy.trade/terms',
       'https://spicy.trade/privacy',

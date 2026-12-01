@@ -33,7 +33,9 @@ import { clearDeploymentReload, DeploymentMismatchError, newerResponseDeployment
 
 // One versioned row now commits the audience and complete server snapshot together.
 // Earlier versions spread one snapshot across five independently persisted collections.
-export const OFFLINE_SNAPSHOT_VERSION = 9 as const
+// 10: the brief gained `reviewed` and lost `positions`, which a stored v9 row may still carry and
+// this build's strict brief schema refuses.
+export const OFFLINE_SNAPSHOT_VERSION = 10 as const
 const SnapshotAudienceSchema = z.enum(['owner', 'public'])
 export type SnapshotAudience = z.infer<typeof SnapshotAudienceSchema>
 

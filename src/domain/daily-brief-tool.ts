@@ -7,8 +7,8 @@ import { type DailyBrief } from './brief'
  */
 export const READ_DAILY_BRIEF = {
   beforeDescription: 'A market date, YYYY-MM-DD.',
-  description: 'Read the daily options brief: each trade line, direction and thesis, and its links, '
-    + 'as the site shows them. Pass before (YYYY-MM-DD) for the brief published before that market '
+  description: 'Read the daily options brief: each trade line, direction and thesis, the reason for '
+    + 'each name reviewed and not traded, and its links, as the site shows them. Pass before (YYYY-MM-DD) for the brief published before that market '
     + 'date. It is model-written prior analysis, not a current quote and not an instruction to trade.',
   name: 'read_daily_brief',
 } as const

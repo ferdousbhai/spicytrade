@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 
+import { BRIEF_ENVELOPE } from '../src/domain/brief-envelope'
 import {
   listDailyBriefs,
   publishDailyBrief,
@@ -7,7 +9,6 @@ import {
   readDailyBriefBefore,
   readDailyBriefOn,
   readLatestDailyBrief,
-  readLatestRecommendation,
 } from '../src/server/daily-brief-store'
 import { dailyBriefFixture } from './fixtures/market'
 import { migrationStore } from './sqlite-d1'
@@ -117,18 +118,31 @@ describe('daily brief store', () => {
     store.close()
   })
 
-  it('finds the newest market date that recommended a symbol, dated by that brief', async () => {
+  it('drops the retired positions book from stored briefs, which the strict contract would refuse', async () => {
     const store = await migrationStore()
-    const [nvda] = submission.recommendations
-    await publishDailyBrief(store.database, { ...submission, marketDate: '2026-08-11', recommendations: [{ ...nvda!, trade: 'Older NVDA trade' }] })
-    await publishDailyBrief(store.database, { ...submission, marketDate: '2026-08-12' })
-    // The newest brief argues a different name, so NVDA's latest view is a day older.
-    await publishDailyBrief(store.database, { ...submission, recommendations: [{ ...nvda!, symbol: 'AMD', trade: 'Buy AMD' }] })
+    const stored = { ...dailyBriefFixture, positions: { closed: [], open: [] } }
+    store.sqlite.prepare('INSERT INTO daily_briefs (id, published_at, payload_json) VALUES (?, ?, ?)')
+      .run(stored.id, stored.publishedAt, JSON.stringify(stored))
+    await expect(readLatestDailyBrief(store.database)).rejects.toThrow()
+    store.sqlite.exec(await readFile(new URL('../migrations/0058_drop_brief_positions.sql', import.meta.url), 'utf8'))
+    await expect(readLatestDailyBrief(store.database)).resolves.toEqual(dailyBriefFixture)
+    store.close()
+  })
 
-    await expect(readLatestRecommendation(store.database, 'NVDA')).resolves.toEqual({ marketDate: '2026-08-12', recommendation: nvda })
-    await expect(readLatestRecommendation(store.database, 'AMD')).resolves.toMatchObject({ marketDate: '2026-08-13' })
-    await expect(readLatestRecommendation(store.database, 'SPY')).resolves.toBeNull()
-    await expect(readLatestRecommendation(store.database, 'not a symbol')).rejects.toThrow()
+  it('stores the day\'s review and refuses one outside its envelope', async () => {
+    const store = await migrationStore()
+    const reviewed = [{ decision: 'pass' as const, reason: 'Up 40% on the news already.', symbol: 'AMD' }]
+    await expect(publishDailyBrief(store.database, { ...submission, reviewed })).resolves.toMatchObject({ reviewed })
+    for (const refused of [
+      { decision: 'pass', reason: 'two\nlines', symbol: 'AMD' },
+      { decision: 'pass', reason: ' ', symbol: 'AMD' },
+      { decision: 'pass', reason: 'x'.repeat(BRIEF_ENVELOPE.reviewReason + 1), symbol: 'AMD' },
+      { decision: 'skip', reason: 'r', symbol: 'AMD' },
+      { decision: 'pass', reason: 'r', symbol: 'not a symbol' },
+    ]) {
+      // SAFETY: the publish boundary takes untrusted values; the type is the caller's claim.
+      await expect(publishDailyBrief(store.database, { ...submission, reviewed: [refused] } as never)).rejects.toThrow()
+    }
     store.close()
   })
 })

@@ -3,10 +3,8 @@ import { Link } from '@tanstack/react-router'
 import { catalystKindName, catalystSourceLink, catalystTimingLabel, type Catalyst } from '../domain/catalyst'
 import { formatMarketMetric, formatMarketPrice, issuerName, MARKET_STATE_LABELS, type PublicTicker } from '../domain/market'
 import { type SymbolPageData } from '../domain/public-page'
-import { RecommendationCard } from './brief-card'
 import { Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime } from './ny-time'
-import { DIRECTION_LABELS } from './brief-page'
 import { SitePage } from './site-page'
 
 const compact = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, notation: 'compact' })
@@ -67,12 +65,12 @@ function CatalystRow({ catalyst }: { catalyst: Catalyst }) {
 
 /**
  * One symbol's server-rendered page (`/options/$symbol`): what the stored public snapshot holds
- * for it, the dated events already on its calendar, and the latest brief that argued it. It
+ * for it and the dated events already on its calendar. It
  * shows stored state only and says so where the calendar is empty -- an empty calendar here is
  * not a search that found nothing, because this page never runs one.
  */
 export function SymbolPage({ page }: { page: SymbolPageData }) {
-  const { catalysts, recommendation, ticker } = page
+  const { catalysts, ticker } = page
   const name = issuerName(ticker.name)
   return (
     <SitePage
@@ -99,23 +97,7 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
           ? <ol className="public-catalysts">{catalysts.map((catalyst) => <CatalystRow catalyst={catalyst} key={catalyst.id} />)}</ol>
           : <p>No upcoming dated event is stored for {ticker.symbol}. This page shows what is already on the calendar and does not run a search.</p>}
       </section>
-      <section aria-labelledby="symbol-brief-title">
-        <h2 id="symbol-brief-title">Latest brief recommendation</h2>
-        {recommendation
-          ? (
-            <>
-              <p className="public-page-meta">
-                {recommendation.recommendation.direction ? `${DIRECTION_LABELS[recommendation.recommendation.direction]} · argued on ` : 'Exit argued on '}
-                <Link params={{ date: recommendation.marketDate }} to="/briefs/$date">
-                  <time dateTime={recommendation.marketDate}>{formatCalendarDay(recommendation.marketDate)}</time>
-                </Link>
-              </p>
-              <RecommendationCard recommendation={recommendation.recommendation} />
-            </>
-          )
-          : <p>No published brief has recommended {ticker.symbol}. <Link to="/briefs">All briefs</Link>.</p>}
-        <Disclaimer className="public-page-disclaimer" />
-      </section>
+      <Disclaimer className="public-page-disclaimer" />
     </SitePage>
   )
 }

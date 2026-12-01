@@ -1,4 +1,4 @@
-import { type BriefPositions, type DailyBrief, type DatedRecommendation } from './brief'
+import { type DailyBrief } from './brief'
 import { type Catalyst } from './catalyst'
 import { EquitySymbolSchema } from './instrument'
 import { IsoDateSchema } from './iso-date'
@@ -17,8 +17,6 @@ export type SymbolPageData = {
   /** Upcoming dated events already on the calendar, one row per event, nearest first. */
   catalysts: Catalyst[]
   marketState: MarketState
-  /** `null` is a name no published brief has recommended. */
-  recommendation: DatedRecommendation | null
   /** The store's instant for this symbol's oldest reading, the same bound a snapshot reports. */
   syncedAt: string
   ticker: PublicTicker
@@ -36,21 +34,11 @@ export type BriefPageData = {
   symbolsWithPages: string[]
 }
 
-/**
- * The book as the latest brief that carried one left it, with the market date of that brief.
- * `positions` is `null` until a brief has carried one, which is a page with nothing to list yet,
- * not a missing page.
- */
-export type PositionsPageData = {
-  marketDate: string | null
-  positions: BriefPositions | null
-  /** Which of the positions' names have a symbol page today; only these are linked. */
-  symbolsWithPages: string[]
-}
-
-/** One line of the archive index: a published market date and the names that brief argued. */
+/** One line of the archive index: a published market date, the names traded and the names reviewed. */
 export type BriefArchiveEntry = {
   marketDate: string
+  /** Each name once, in the brief's order; empty on a brief stored before reviews were sent. */
+  reviewed: string[]
   symbols: string[]
 }
 

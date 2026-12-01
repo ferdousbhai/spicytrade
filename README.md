@@ -10,7 +10,7 @@ Live at [spicy.trade](https://spicy.trade/watch).
 
 - **Watch** ([/watch](https://spicy.trade/watch)): a public market table for a tracked watchlist of US equities and ETFs, with quotes, implied-volatility metrics (IV rank and percentile, term structure), liquidity and a catalyst calendar, plus one symbol's detail. It needs no account.
 - **Favorites**: signed-in members pin their own symbols.
-- **Daily brief** ([/recommendations](https://spicy.trade/recommendations)): an options brief with an archive. It is written automatically by an AI model in a separate private workflow and is not personal advice.
+- **Daily brief** ([/brief](https://spicy.trade/brief)): an options brief with an [archive](https://spicy.trade/briefs). Most days it opens nothing, and says which names it reviewed and why it left each alone. It is written automatically by an AI model in a separate private workflow and is not personal advice.
 - **MCP tools** at `https://spicy.trade/mcp`: any agent can connect with no credential for the public tier (snapshot quotes, catalysts, research reads and the brief). A signed-in member's agent also gets account reads and guarded order placement through their own tastytrade connection.
 - **Local `spicytrade` CLI**: the command your agent runs in its own shell on your machine (`spicytrade tools`, `spicytrade call`). It keeps your broker credential in the OS keyring and exchanges it for a short-lived token per request. Nothing is registered with the agent; a skill file in the folder you connect from tells it the command is there.
 

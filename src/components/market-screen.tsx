@@ -18,7 +18,7 @@ import {
 import { equitySymbolFromModelText } from '../domain/instrument'
 import { RecommendationCard } from './brief-card'
 import { cn } from '#/lib/utils'
-import { type DailyBrief, type DatedRecommendation } from '../domain/brief'
+import { type BriefRecommendation, type DailyBrief } from '../domain/brief'
 import { latestSessionCandles, REGULAR_SESSION_MS, type CandlePoint } from '../domain/candle'
 import {
   CATALYST_KIND_NAMES,
@@ -49,7 +49,6 @@ import { sourceHost } from '../domain/https-url'
 import { useCatalystSearch } from '../data/catalyst-refresh'
 import { usePublicCatalysts } from '../data/public-catalysts'
 import { loadSymbolEvidence } from '../data/symbol-evidence'
-import { loadSymbolRecommendation } from '../data/symbol-recommendation'
 import { useSymbolRead } from '../data/symbol-read'
 import { Disclaimer } from './disclaimer'
 import { useYearCandles } from '../data/year-candles'
@@ -488,37 +487,23 @@ function CatalystRunway({
   )
 }
 
-/** One recommendation under the date of the brief that argued it, closed by the disclaimer. */
-function RecommendationSection({ dated }: { dated: DatedRecommendation }) {
+/**
+ * The trade the standing brief argues for this name, under that brief's date. Only the standing
+ * brief is read: an older morning's call is in the brief archive, on the page of the day it was
+ * argued, and is not carried forward here as if it still stood.
+ */
+function RecommendationSection({ marketDate, recommendation }: { marketDate: string; recommendation: BriefRecommendation }) {
   return (
     <section aria-labelledby="focus-recommendation-title" className="focus-recommendation">
       <header className="focus-eyebrow">
         <h3 id="focus-recommendation-title">
-          Recommendation <time dateTime={dated.marketDate}>{formatCalendarDay(dated.marketDate)}</time>
+          Recommendation <time dateTime={marketDate}>{formatCalendarDay(marketDate)}</time>
         </h3>
       </header>
-      <RecommendationCard recommendation={dated.recommendation} />
+      <RecommendationCard recommendation={recommendation} />
       <Disclaimer className="focus-disclaimer" />
     </section>
   )
-}
-
-/**
- * The newest recommendation the archive holds for a name the standing brief does not argue. A
- * thesis from an earlier morning is still the latest argued view of it, and the date in its heading
- * keeps it from passing for today's. A name no brief has recommended renders nothing, and a failed
- * read says so in one muted line.
- */
-function ArchivedRecommendation({ symbol }: { symbol: string }) {
-  const read = useSymbolRead(symbol, loadSymbolRecommendation)
-  if (read.status === 'failed') {
-    return (
-      <section className="focus-recommendation" aria-label="Recommendation">
-        <p className="evidence-unavailable">Recommendation unavailable</p>
-      </section>
-    )
-  }
-  return read.status === 'ready' && read.value ? <RecommendationSection dated={read.value} /> : null
 }
 
 /**
@@ -957,11 +942,7 @@ export function MarketScreen({
               in styles.css). One column stacks it above the numbers; the wide layout puts the
               numbers in a band beside the instrument instead. */}
           <div className="focus-flow">
-            {/* The standing brief is the newest in the archive (the screen mounts only with the
-                snapshot that carries it), so a name it argues needs no archive read. */}
-            {brief && briefRecommendation
-              ? <RecommendationSection dated={{ marketDate: brief.marketDate, recommendation: briefRecommendation }} />
-              : <ArchivedRecommendation symbol={selected.symbol} />}
+            {brief && briefRecommendation && <RecommendationSection marketDate={brief.marketDate} recommendation={briefRecommendation} />}
             <CatalystRunway
               catalysts={visibleCatalysts}
               confirmedEmpty={catalystSearch.confirmedEmpty}

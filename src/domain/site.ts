@@ -31,9 +31,6 @@ export const WATCH_SUMMARY_ID = 'watch-summary'
 /** The archive of published daily briefs, one server-rendered page per market date under it. */
 export const BRIEF_ARCHIVE_PATH = '/briefs'
 
-/** The brief's book: every open position and the ones it has closed. */
-export const POSITIONS_PATH = '/positions'
-
 /** One published brief's own address, keyed by its market date (`YYYY-MM-DD`). */
 export function briefPagePath(marketDate: string): string {
   return `${BRIEF_ARCHIVE_PATH}/${marketDate}`
@@ -57,7 +54,7 @@ export function pageTitle(page: string): string {
  * and the shell's `head` titles the document the server sends (`routes/_app.tsx` says why the
  * view's own cannot).
  */
-const APP_VIEW_NAMES = { '/connect': 'Connect', '/recommendations': 'Recommendations', '/watch': 'Watch' } as const
+const APP_VIEW_NAMES = { '/brief': 'Brief', '/connect': 'Connect', '/watch': 'Watch' } as const
 export type AppViewPath = keyof typeof APP_VIEW_NAMES
 
 export function isAppViewPath(path: string): path is AppViewPath {

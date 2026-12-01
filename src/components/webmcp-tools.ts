@@ -34,7 +34,7 @@ export type WebMcpWorkspace = {
   togglePinned: (symbol: string, lookup?: PublicSymbolLookup) => void
 }
 
-const APP_VIEWS = ['/watch', '/recommendations', '/connect'] as const
+const APP_VIEWS = ['/watch', '/brief', '/connect'] as const
 export type AppView = (typeof APP_VIEWS)[number]
 
 /** The intraday sparkline is drawing data, and large; an agent reads the numbers beside it. */
@@ -79,7 +79,7 @@ export function useWebMcpTools(workspace: WebMcpWorkspace) {
       {
         annotations: { readOnlyHint: true },
         description: 'Open one of the app\'s views: /watch (market table and the selected symbol), '
-          + '/recommendations (the daily options brief), or /connect (connecting an agent to the MCP server).',
+          + '/brief (the daily options brief), or /connect (connecting an agent to the MCP server).',
         execute: async (input) => {
           const { view } = ViewInput.parse(input)
           current().openView(view)
