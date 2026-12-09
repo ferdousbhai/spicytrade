@@ -8,9 +8,5 @@ dist
 .dev.vars
 .tanstack
 .wrangler
-work/
-ops/**/runs/
 *.out
-
-.firecrawl/
 .cloudflare
