@@ -2,9 +2,11 @@ import {
   McpServer,
   OAuthError,
   bearerAuthChallengeResponse,
+  createMcpHandler,
   fromJsonSchema,
+  localhostAllowedOrigins,
+  originValidationResponse,
 } from '@modelcontextprotocol/server'
-import { createMcpHandler } from 'agents/mcp/server'
 import { type AgentTool } from '../domain/agent-tool'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { z } from 'zod'
@@ -310,12 +312,11 @@ export async function resolveMcpCaller(request: Request, env: AppEnv): Promise<M
 }
 
 /**
- * The slice of the platform context this module touches. The stateless MCP handler reads only
- * `props`, which carries OAuth material this server does not use; `waitUntil` is this module's
- * own, for scheduling the attention-driven search after a tool answers. Naming the slice lets a
- * test hand in a plain object instead of imitating the whole platform type.
+ * The slice of the platform context this module touches: `waitUntil`, for scheduling the
+ * attention-driven search after a tool answers. The MCP handler itself takes no context. Naming
+ * the slice lets a test hand in a plain object instead of imitating the whole platform type.
  */
-export type McpExecutionContext = Pick<ExecutionContext, 'props' | 'waitUntil'>
+export type McpExecutionContext = Pick<ExecutionContext, 'waitUntil'>
 
 /**
  * The member a verified credential names, or undefined when no such user exists. A signed token
@@ -330,23 +331,25 @@ async function callerForUser(database: D1Database, userId: string): Promise<McpC
   return { owner: isOwnerEmail(row.email), signedIn: true, userId }
 }
 
-function serveMcp(
+async function serveMcp(
   request: Request,
   env: AppEnv,
   ctx: McpExecutionContext,
   caller: McpCaller,
 ): Promise<Response> {
+  // The SDK's handler checks no Origin itself. A request from a browser page is refused with a 403
+  // unless the page is on localhost: the transport's defence against a page that rebinds its own
+  // name to this server. Agents and the CLI send no Origin and pass. A rebound page still sends
+  // its own Origin, so the Host header needs no check of its own.
+  const rejected = originValidationResponse(request, localhostAllowedOrigins())
+  if (rejected) return rejected
   const credential = brokerCredentialFromHeaders(request.headers)
-  // SAFETY: the handler reads only `props` from the context (verified against its dist) and this
-  // module calls only `waitUntil`, both of which McpExecutionContext carries; the platform type's
-  // other members are never touched.
   return createMcpHandler(() => createSpiceMcpServer(env, caller, credential, (task) => ctx.waitUntil(task)), {
-    route: MCP_PATH,
-    // Out-of-band failures — a rejected request, an error raised after the response is under
-    // way — are otherwise dropped without a trace. Named, never bodied: the argument may carry
+    // Out-of-band failures (a rejected request, an error raised after the response is under
+    // way) are otherwise dropped without a trace. Named, never bodied: the argument may carry
     // provider or caller content, so only the error's own name is recorded.
     onerror: (error: Error) => console.error('McpHandlerError', errorName(error)),
-  })(request, env, ctx as ExecutionContext)
+  }).fetch(request)
 }
 
 /**

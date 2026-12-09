@@ -8,7 +8,7 @@ import { handleMcpRequest, type McpExecutionContext } from '../src/server/mcp'
 import { issueMcpToken } from '../src/server/mcp-tokens'
 import { migrationStore, seedMember } from './sqlite-d1'
 
-export const executionContext: McpExecutionContext = { props: undefined, waitUntil: () => undefined }
+export const executionContext: McpExecutionContext = { waitUntil: () => undefined }
 
 type JsonRpcFrame = { id: number; jsonrpc: '2.0'; method: string; params?: Record<string, JsonValue> }
 

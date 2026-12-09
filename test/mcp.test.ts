@@ -555,6 +555,34 @@ describe('misdirected MCP clients', () => {
   })
 })
 
+describe('browser origins', () => {
+  it('refuses a page on another site, even one presenting a valid token', async () => {
+    const { env, store, token } = await harness('member@example.com')
+    try {
+      for (const presented of [undefined, token]) {
+        const request = mcpRequest(TOOLS_LIST, presented)
+        request.headers.set('Origin', 'https://rebound.example')
+        const response = await handleMcpRequest(request, env, executionContext)
+        expect(response.status).toBe(403)
+      }
+    } finally {
+      store.close()
+    }
+  })
+
+  it('serves a page on localhost, such as an inspector on the member\'s machine', async () => {
+    const { env, store } = await ownerHarness()
+    try {
+      const request = mcpRequest(TOOLS_LIST)
+      request.headers.set('Origin', 'http://localhost:6274')
+      const response = await handleMcpRequest(request, env, executionContext)
+      expect(response.status).toBe(200)
+    } finally {
+      store.close()
+    }
+  })
+})
+
 describe('MCP surface budget', () => {
   /*
    * In Claude Code the tool list and the folded instructions are in every model call, not just
