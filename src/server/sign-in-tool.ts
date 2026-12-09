@@ -1,4 +1,3 @@
-import { Type } from 'typebox'
 import { z } from 'zod'
 
 import { type AgentTool } from '../domain/agent-tool'
@@ -58,6 +57,8 @@ export async function callsSignIn(request: Request): Promise<boolean> {
   return frames.some((frame) => SignInCallSchema.safeParse(frame).success)
 }
 
+const SignInParameters = z.strictObject({})
+
 /**
  * The registered tool. Its `execute` runs only if a call reached the MCP server without passing
  * through `handleMcpRequest`'s check, which no route does; it then says how to sign in rather
@@ -73,6 +74,6 @@ export function createSignInTool(): AgentTool {
       }],
     }),
     name: SIGN_IN_TOOL_NAME,
-    parameters: Type.Object({}, { additionalProperties: false }),
+    parameters: SignInParameters,
   }
 }

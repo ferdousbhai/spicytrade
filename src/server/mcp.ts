@@ -7,10 +7,9 @@ import {
 import { createMcpHandler } from 'agents/mcp/server'
 import { type AgentTool } from '../domain/agent-tool'
 import { EquitySymbolSchema } from '../domain/instrument'
-import { type TSchema } from 'typebox'
 import { z } from 'zod'
 
-import { CancelOrderParameters, CancelOrderSchema, OrderPlacementParameters } from './agent-contracts'
+import { CancelOrderSchema, OrderPlacementSchema } from './agent-contracts'
 import { textResult, toolErrorResult } from './agent-tool-result'
 import { cancelBrokerageOrder, placeBrokerageOrder } from './order-placement'
 import { createBrokerageReconciliationTool } from './brokerage-reconciliation'
@@ -32,6 +31,7 @@ import {
   tradeIdeaPrompt,
 } from './doctrine'
 import { toolAnnotations } from './mcp-annotations'
+import { toolInputSchema } from './tool-input-schema'
 import { authenticateMcpToken, isMintedMcpToken, presentedBearer } from './mcp-tokens'
 import { getAuthRuntime, isOwnerEmail } from './auth'
 import { verifyMcpAccessToken } from './mcp-token-verify'
@@ -82,7 +82,7 @@ function createSpiceMcpServer(
     { instructions: spiceMcpInstructions(caller.signedIn) },
   )
 
-  const tools: AgentTool<TSchema>[] = [
+  const tools: AgentTool[] = [
     // Price history is the only historical read there is: quotes, metrics, chains and Greeks
     // are all "right now". Without it a connected agent cannot answer how a name has moved,
     // where it sits against its own range, or anything a study describes -- so it was left
@@ -131,8 +131,9 @@ function createSpiceMcpServer(
       {
         annotations: toolAnnotations(tool.name),
         description: tool.description,
-        // TypeBox parameter schemas are plain JSON Schema, which is what MCP advertises.
-        inputSchema: fromJsonSchema(tool.parameters),
+        // Published as JSON Schema, which is what MCP advertises and what the SDK validates
+        // every call against before dispatch.
+        inputSchema: fromJsonSchema(toolInputSchema(tool.parameters)),
       },
       // A throw is answered here, as a result with `isError`, rather than left to the SDK: the
       // SDK would send the error's message verbatim, and only a message this repository wrote
@@ -213,7 +214,7 @@ function createOrderTools(
   env: AppEnv,
   credential: BrokerCredential | undefined,
   waitUntil: (task: Promise<unknown>) => void,
-): AgentTool<TSchema>[] {
+): AgentTool[] {
   return [
     {
       description: PLACE_BROKERAGE_ORDER_DESCRIPTION,
@@ -227,7 +228,9 @@ function createOrderTools(
         return textResult(await placeBrokerageOrder(env, params as never, credential, waitUntil))
       },
       name: 'place_brokerage_order',
-      parameters: OrderPlacementParameters,
+      // The model and security boundary share one order contract; Zod refinements run again
+      // before storage.
+      parameters: OrderPlacementSchema,
     },
     {
       description: 'Cancel one working order on the connected brokerage account. An ambiguous '
@@ -241,7 +244,7 @@ function createOrderTools(
         return textResult(await cancelBrokerageOrder(env, orderId, credential))
       },
       name: 'cancel_brokerage_order',
-      parameters: CancelOrderParameters,
+      parameters: CancelOrderSchema,
     },
   ]
 }

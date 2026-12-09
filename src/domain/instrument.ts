@@ -1,4 +1,3 @@
-import { Type } from 'typebox'
 import { z } from 'zod'
 
 /**
@@ -36,14 +35,19 @@ const EQUITY_SYMBOL_BODY = equitySymbolBody('[A-Z0-9]')
  * convention here, and both halves change together in this one place.
  */
 export const MODEL_TEXT_EQUITY_SYMBOL_PATTERN = `^\\$?${equitySymbolBody('[A-Za-z0-9]')}$`
-export const ModelTextEquitySymbolType = Type.String({ pattern: MODEL_TEXT_EQUITY_SYMBOL_PATTERN })
+export const ModelTextEquitySymbolType = z.string().regex(new RegExp(MODEL_TEXT_EQUITY_SYMBOL_PATTERN))
 
 /** Root, the one slash, and the share class: derived from the pattern's bounds, never restated. */
 export const MAX_EQUITY_SYMBOL_LENGTH = MAX_SYMBOL_ROOT + '/'.length + MAX_SHARE_CLASS
 
 export const EQUITY_SYMBOL_PATTERN = `^${EQUITY_SYMBOL_BODY}$`
 export const EQUITY_SYMBOL_REGEX = new RegExp(EQUITY_SYMBOL_PATTERN)
-export const EquitySymbolType = Type.String({ pattern: EQUITY_SYMBOL_PATTERN })
+/**
+ * The symbol a tool parameter declares: the pattern alone, so the schema an agent is shown is
+ * exactly what the call must already be. `EquitySymbolSchema` is the reading one, which trims
+ * and upper-cases what it is given before matching.
+ */
+export const EquitySymbolType = z.string().regex(EQUITY_SYMBOL_REGEX)
 export const EquitySymbolSchema = z.string().trim().toUpperCase().regex(EQUITY_SYMBOL_REGEX)
 
 /**

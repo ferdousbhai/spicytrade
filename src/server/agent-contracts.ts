@@ -4,7 +4,6 @@ import { BROKER_ORDER_ID } from '../domain/broker'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { ISO_DATE_REGEX } from '../domain/iso-date'
 import { type JsonValue } from '../domain/json-payload'
-import { zodTypeBoxSchema } from './zod-typebox'
 import { CallerVisibleError } from './caller-visible-error'
 
 import {
@@ -75,8 +74,6 @@ const ReplaceOrderActionSchema = z.object({
 /** Cancelling one working order: the broker's own order id and nothing else. */
 export const CancelOrderSchema = z.strictObject({ orderId: OrderIdSchema })
 
-export const CancelOrderParameters = zodTypeBoxSchema(CancelOrderSchema)
-
 /**
  * A single-leg open or close must name the price effect its direction implies. Shared so the
  * fresh-order union and the full placement union enforce it identically.
@@ -117,9 +114,6 @@ export const OrderPlacementSchema = z.discriminatedUnion('kind', [
   VerticalSpreadActionSchema,
   ReplaceOrderActionSchema,
 ]).superRefine(requireDirectionalPriceEffect)
-
-/** The model and security boundary share one order contract; Zod refinements run again before storage. */
-export const OrderPlacementParameters = zodTypeBoxSchema(OrderPlacementSchema)
 
 /**
  * The refusal for an order that fails the contract at the trust boundary.
@@ -166,8 +160,6 @@ export const WatchlistActionSchema = z.discriminatedUnion('kind', [
   AddWatchlistSymbolsSchema,
   RemoveWatchlistSymbolsSchema,
 ])
-
-export const WatchlistActionParameters = zodTypeBoxSchema(WatchlistActionSchema)
 
 export type FreshOrderPlacement = z.infer<typeof FreshOrderPlacementSchema>
 export type OrderPlacement = z.infer<typeof OrderPlacementSchema>

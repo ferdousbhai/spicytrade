@@ -1,6 +1,5 @@
 import { type AgentTool } from '../domain/agent-tool'
-import { Type } from 'typebox'
-import { Compile } from 'typebox/compile'
+import { z } from 'zod'
 
 import { equitySymbolFromModelText, ModelTextEquitySymbolType } from '../domain/instrument'
 import { type JsonValue } from '../domain/json-payload'
@@ -31,32 +30,19 @@ import { CallerVisibleError } from './caller-visible-error'
  * same shape: quote what the page says, or cite the page that says it.
  */
 
-const EvidenceParameters = Type.Object({
-  byline: Type.Optional(Type.String({
-    description: 'A handle to sign the card with, shown publicly. Never a real name.',
-    maxLength: MAX_EVIDENCE_BYLINE_LENGTH,
-    minLength: 1,
-  })),
-  note: Type.Optional(Type.String({
-    description: 'One line on why the quote matters. Yours, not the page\'s.',
-    maxLength: MAX_EVIDENCE_NOTE_LENGTH,
-    minLength: 1,
-  })),
-  quote: Type.String({
-    description: 'The passage, word for word as the page has it.',
-    maxLength: MAX_EVIDENCE_QUOTE_LENGTH,
-    minLength: 1,
-  }),
-  sourceTitle: Type.String({ maxLength: MAX_CITED_SOURCE_TITLE_LENGTH, minLength: 1 }),
-  sourceUrl: Type.String({
-    description: 'The exact https address the quote was read from.',
-    maxLength: MAX_CITED_SOURCE_URL_LENGTH,
-    minLength: 1,
-  }),
+const EvidenceParameters = z.strictObject({
+  byline: z.string().min(1).max(MAX_EVIDENCE_BYLINE_LENGTH)
+    .describe('A handle to sign the card with, shown publicly. Never a real name.')
+    .optional(),
+  note: z.string().min(1).max(MAX_EVIDENCE_NOTE_LENGTH)
+    .describe('One line on why the quote matters. Yours, not the page\'s.')
+    .optional(),
+  quote: z.string().min(1).max(MAX_EVIDENCE_QUOTE_LENGTH).describe('The passage, word for word as the page has it.'),
+  sourceTitle: z.string().min(1).max(MAX_CITED_SOURCE_TITLE_LENGTH),
+  sourceUrl: z.string().min(1).max(MAX_CITED_SOURCE_URL_LENGTH)
+    .describe('The exact https address the quote was read from.'),
   symbol: ModelTextEquitySymbolType,
-}, { additionalProperties: false })
-
-const EvidenceValidator = Compile(EvidenceParameters)
+})
 
 type EvidenceRecording =
   | { id: string; status: 'recorded'; symbol: string }
@@ -77,7 +63,7 @@ export async function recordSymbolEvidence(
   if (!recordedByUserId) throw new CallerVisibleError('SymbolEvidence:unidentified-caller')
   const now = requestedNow ?? new Date()
   // Re-parsed at the trust boundary whatever the transport already checked.
-  const evidence = EvidenceValidator.Parse(untrustedEvidence)
+  const evidence = EvidenceParameters.parse(untrustedEvidence)
 
   const symbol = equitySymbolFromModelText(evidence.symbol)
   if (symbol === undefined) return { rejected: ['symbol: not a ticker symbol'], status: 'rejected' }

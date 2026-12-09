@@ -1,5 +1,3 @@
-import { type TSchema, Type } from 'typebox'
-
 import { z } from 'zod'
 
 import { PublicTickerSchema } from '../domain/market'
@@ -34,12 +32,12 @@ import { tickerSymbolsArgument } from './ticker-arguments'
  * or spelling. Quotes take the signed-in quote budget; metrics reuse the signed-in parameters; the
  * search takes the signed-in query schema, which also keeps a query the route would empty out.
  */
-const PublicQuoteParameters = Type.Object({
-  symbols: Type.Array(ModelTextEquitySymbolType, { maxItems: MAX_QUOTE_INSTRUMENTS, minItems: 1 }),
-}, { additionalProperties: false })
+const PublicQuoteParameters = z.strictObject({
+  symbols: z.array(ModelTextEquitySymbolType).min(1).max(MAX_QUOTE_INSTRUMENTS),
+})
 
 /** The shared query schema, advertised so an agent is never offered a query the route would refuse. */
-const PublicSearchParameters = Type.Object({ query: SymbolSearchQueryType }, { additionalProperties: false })
+const PublicSearchParameters = z.strictObject({ query: SymbolSearchQueryType })
 
 /**
  * The public search route answered something other than a match or a clean miss. `status` is
@@ -129,7 +127,7 @@ function unavailableNote(missing: readonly string[]): string | undefined {
 }
 
 /** `schedule` runs the snapshot refresh past the tool's answer, exactly as the website's route does. */
-export function createPublicMarketReadTools(env: AppEnv, schedule: BackgroundScheduler): AgentTool<TSchema>[] {
+export function createPublicMarketReadTools(env: AppEnv, schedule: BackgroundScheduler): AgentTool[] {
   return [
     {
       description: 'Price and daily move for tracked symbols, from the public snapshot refreshed '

@@ -7,6 +7,7 @@ import {
   readExactOptionGreeks,
 } from '../src/server/option-greeks-tool'
 import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
+import { toolInputSchema } from '../src/server/tool-input-schema'
 import { stubBroker } from './broker-stub'
 
 const mocks = stubBroker()
@@ -98,7 +99,7 @@ describe('exact option Greeks tool', () => {
   })
 
   it('does not expose or accept raw streamer-symbol inputs', async () => {
-    expect(JSON.stringify(ExactOptionGreeksReadParameters)).not.toContain('streamer')
+    expect(JSON.stringify(toolInputSchema(ExactOptionGreeksReadParameters))).not.toContain('streamer')
     const { env } = environment([observation('.NVDA260814C250', 0.5)])
     const smuggledStreamerSymbol = { ...contracts[0], streamerSymbol: '.ATTACKER' }
     await expect(readExactOptionGreeks(env, { contracts: [smuggledStreamerSymbol] })).rejects.toThrow()

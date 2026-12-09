@@ -606,8 +606,8 @@ describe('MCP surface budget', () => {
       // and reads to a model as permission for a nine-quadrillion source index.
       expect(schemas).not.toContain(String(Number.MAX_SAFE_INTEGER))
 
-      // A closed set of strings is an `enum`. The `anyOf` of `const` branches TypeBox emits for
-      // a literal union means the same thing at three times the characters, on every model call.
+      // A closed set of strings is an `enum`. The `anyOf` of `const` branches a union of literals
+      // emits means the same thing at three times the characters, on every model call.
       const history = tools.find((tool) => tool.name === 'read_account_history')
       expect(JSON.stringify(history)).toContain('"enum":["transactions","orders"]')
       const snapshot = tools.find((tool) => tool.name === 'read_account_snapshot')

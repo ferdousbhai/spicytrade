@@ -84,6 +84,15 @@ describe('recording catalysts a member researched', () => {
     expect(store.sqlite.prepare('SELECT COUNT(*) AS rows FROM catalysts').get()).toEqual({ rows: 0 })
   })
 
+  it('names a date that is not on the calendar as that event\'s rejection', async () => {
+    const submitted = recording()
+    submitted.catalysts[0]!.date = '2026-09-31'
+
+    const result = await recordResearchCatalysts(recordingEnv(), submitted, NOW)
+
+    expect(result).toEqual({ rejected: ['catalyst 1: Use a real YYYY-MM-DD date'], status: 'rejected' })
+  })
+
   it('refuses a citation to a page it never read', async () => {
     const submitted = recording()
     submitted.catalysts[0]!.sourceIndex = 3

@@ -1,12 +1,11 @@
 import { type AgentTool } from '../domain/agent-tool'
-import { Type } from 'typebox'
 import { z } from 'zod'
 
 import { CATALYST_HORIZON_DAYS, CatalystSchema, distinctCatalysts, marketDate, type Catalyst } from '../domain/catalyst'
 import { EquitySymbolSchema, ModelTextEquitySymbolType } from '../domain/instrument'
 import { tickerSymbolsArgument } from './ticker-arguments'
 import { dailyBriefReadResult, READ_DAILY_BRIEF, type DailyBriefReadResult } from '../domain/daily-brief-tool'
-import { addDays, ISO_DATE_PATTERN, isValidIsoDate } from '../domain/iso-date'
+import { addDays, IsoDateType, isValidIsoDate } from '../domain/iso-date'
 import { type AppEnv } from './env'
 import { textResult } from './agent-tool-result'
 import { MAX_MARKET_SYMBOLS } from './brokerage-read-contracts'
@@ -37,17 +36,12 @@ const MAX_CATALYSTS = 60
 /** A calendar row with its event's place in the read, which decides the cut and nothing else. */
 const RankedCatalystSchema = CatalystSchema.extend({ nearest: z.number().int().positive() })
 
-const CatalystReadParameters = Type.Object({
-  horizonDays: Type.Optional(Type.Integer({
-    description: `Calendar days ahead; default and maximum ${CATALYST_HORIZON_DAYS}.`,
-    maximum: CATALYST_HORIZON_DAYS,
-    minimum: 1,
-  })),
-  symbols: Type.Array(ModelTextEquitySymbolType, {
-    maxItems: MAX_CATALYST_SYMBOLS,
-    minItems: 1,
-  }),
-}, { additionalProperties: false })
+const CatalystReadParameters = z.strictObject({
+  horizonDays: z.number().int().min(1).max(CATALYST_HORIZON_DAYS)
+    .describe(`Calendar days ahead; default and maximum ${CATALYST_HORIZON_DAYS}.`)
+    .optional(),
+  symbols: z.array(ModelTextEquitySymbolType).min(1).max(MAX_CATALYST_SYMBOLS),
+})
 
 /**
  * What the agent is handed is a projection of the stored row, not the row: a catalyst `id` is
@@ -96,9 +90,9 @@ type CatalystReadResult = {
   truncated: boolean
 }
 
-const BriefReadParameters = Type.Object({
-  before: Type.Optional(Type.String({ description: READ_DAILY_BRIEF.beforeDescription, pattern: ISO_DATE_PATTERN })),
-}, { additionalProperties: false })
+const BriefReadParameters = z.strictObject({
+  before: IsoDateType.describe(READ_DAILY_BRIEF.beforeDescription).optional(),
+})
 
 /** The standing brief, or with `before` the archive neighbour the site's previous-brief link opens. */
 async function readDailyBriefState(env: AppEnv, before?: string): Promise<DailyBriefReadResult> {

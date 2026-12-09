@@ -1,4 +1,4 @@
-import { type Static, Type } from 'typebox'
+import { z } from 'zod'
 
 import { EquityOptionTupleSchema } from '../domain/equity-option'
 import { ModelTextEquitySymbolType } from '../domain/instrument'
@@ -11,7 +11,6 @@ import {
   type BrokerWorkingOrder,
 } from '../domain/broker'
 import { IsoDateType } from '../domain/iso-date'
-import { StringEnum } from '../domain/string-enum'
 import { MAX_QUERY_LENGTH } from './symbol-search'
 import { CallerVisibleError } from './caller-visible-error'
 
@@ -55,16 +54,18 @@ export const UNDERLYING_SYMBOL = /^\/?[A-Z0-9.][A-Z0-9./]{0,30}$/
 export const ACCOUNT_SNAPSHOT_PARTS = ['balances', 'positions', 'orders'] as const
 export type AccountSnapshotPart = (typeof ACCOUNT_SNAPSHOT_PARTS)[number]
 
-export const AccountSnapshotReadParameters = Type.Object({
-  include: Type.Optional(Type.Array(StringEnum(ACCOUNT_SNAPSHOT_PARTS), {
-    description: 'Subset of the snapshot.',
-    maxItems: ACCOUNT_SNAPSHOT_PARTS.length,
-    minItems: 1,
-    uniqueItems: true,
-  })),
-}, { additionalProperties: false })
+export const AccountSnapshotReadParameters = z.strictObject({
+  include: z.array(z.enum(ACCOUNT_SNAPSHOT_PARTS))
+    .min(1)
+    .max(ACCOUNT_SNAPSHOT_PARTS.length)
+    .refine((parts) => new Set(parts).size === parts.length, 'Name each part once.')
+    // Zod has no uniqueness check of its own to publish, so the refinement above is stated to
+    // the caller as the JSON Schema keyword the SDK validates every call against.
+    .meta({ description: 'Subset of the snapshot.', uniqueItems: true })
+    .optional(),
+})
 
-export type AccountSnapshotReadInput = Static<typeof AccountSnapshotReadParameters>
+export type AccountSnapshotReadInput = z.infer<typeof AccountSnapshotReadParameters>
 
 export type AccountSnapshotReadResult = {
   asOf: string
@@ -74,37 +75,27 @@ export type AccountSnapshotReadResult = {
   source: BrokerId
 }
 
-export const AccountHistoryReadParameters = Type.Object({
-  days: Type.Optional(Type.Integer({
-    description: `Calendar-day lookback. Defaults to ${DEFAULT_TRANSACTION_HISTORY_DAYS} for transactions `
-      + `and ${DEFAULT_ORDER_HISTORY_DAYS} for orders.`,
-    minimum: 0,
-  })),
-  limit: Type.Optional(Type.Integer({
-    description: `Maximum rows to return. Defaults to ${DEFAULT_HISTORY_ITEMS}.`,
-    maximum: MAX_HISTORY_ITEMS,
-    minimum: 1,
-  })),
-  pageOffset: Type.Optional(Type.Integer({
-    description: 'Zero-based broker page offset. Defaults to 0.',
-    minimum: 0,
-  })),
-  transactionType: Type.Optional(StringEnum(
-    ['Trade', 'Money Movement'],
-    { description: 'Transactions only: optionally restrict to trades or cash movements.' },
-  )),
-  type: StringEnum(['transactions', 'orders']),
+export const AccountHistoryReadParameters = z.strictObject({
+  days: z.number().int().min(0)
+    .describe(`Calendar-day lookback. Defaults to ${DEFAULT_TRANSACTION_HISTORY_DAYS} for transactions `
+      + `and ${DEFAULT_ORDER_HISTORY_DAYS} for orders.`)
+    .optional(),
+  limit: z.number().int().min(1).max(MAX_HISTORY_ITEMS)
+    .describe(`Maximum rows to return. Defaults to ${DEFAULT_HISTORY_ITEMS}.`)
+    .optional(),
+  pageOffset: z.number().int().min(0).describe('Zero-based broker page offset. Defaults to 0.').optional(),
+  transactionType: z.enum(['Trade', 'Money Movement'])
+    .describe('Transactions only: optionally restrict to trades or cash movements.')
+    .optional(),
+  type: z.enum(['transactions', 'orders']),
   // The pattern is the one bound; a separate maxLength would restate its width and could drift.
-  underlyingSymbol: Type.Optional(Type.String({ pattern: UNDERLYING_SYMBOL.source })),
-}, { additionalProperties: false })
+  underlyingSymbol: z.string().regex(UNDERLYING_SYMBOL).optional(),
+})
 
-export const MarketMetricsReadParameters = Type.Object({
-  symbols: Type.Array(ModelTextEquitySymbolType, {
-    description: 'Ticker symbols; a leading $ cashtag is read as the bare symbol.',
-    maxItems: MAX_MARKET_SYMBOLS,
-    minItems: 1,
-  }),
-}, { additionalProperties: false })
+export const MarketMetricsReadParameters = z.strictObject({
+  symbols: z.array(ModelTextEquitySymbolType).min(1).max(MAX_MARKET_SYMBOLS)
+    .describe('Ticker symbols; a leading $ cashtag is read as the bare symbol.'),
+})
 
 /**
  * The one search query rule, shared by both `search_symbols` tiers and by the signed-in runtime
@@ -120,12 +111,8 @@ export const MarketMetricsReadParameters = Type.Object({
 const SYMBOL_SEARCH_QUERY_PATTERN = '^(?!\\s*\\.{1,2}\\s*$)(?=.*[^\\s%_])[\\x20-\\x7E]+$'
 const SYMBOL_SEARCH_QUERY = new RegExp(SYMBOL_SEARCH_QUERY_PATTERN)
 
-export const SymbolSearchQueryType = Type.String({
-  description: 'Ticker or company-name fragment.',
-  maxLength: MAX_QUERY_LENGTH,
-  minLength: 1,
-  pattern: SYMBOL_SEARCH_QUERY_PATTERN,
-})
+export const SymbolSearchQueryType = z.string().min(1).max(MAX_QUERY_LENGTH).regex(SYMBOL_SEARCH_QUERY)
+  .describe('Ticker or company-name fragment.')
 
 /** A query `SymbolSearchQueryType` refuses: the caller's to fix, at either tier, never an outage. */
 export class SymbolSearchQueryError extends CallerVisibleError {
@@ -140,40 +127,29 @@ export function isSymbolSearchQuery(query: string): boolean {
   return query.length >= 1 && query.length <= MAX_QUERY_LENGTH && SYMBOL_SEARCH_QUERY.test(query)
 }
 
-export const SymbolSearchParameters = Type.Object({
-  limit: Type.Optional(Type.Integer({
-    description: `Maximum results to return. Defaults to ${DEFAULT_SEARCH_RESULTS}.`,
-    maximum: MAX_SEARCH_RESULTS,
-    minimum: 1,
-  })),
+export const SymbolSearchParameters = z.strictObject({
+  limit: z.number().int().min(1).max(MAX_SEARCH_RESULTS)
+    .describe(`Maximum results to return. Defaults to ${DEFAULT_SEARCH_RESULTS}.`)
+    .optional(),
   query: SymbolSearchQueryType,
-}, { additionalProperties: false })
+})
 
-export const OptionContractFindParameters = Type.Object({
-  expiry: Type.Optional(IsoDateType),
-  nearStrike: Type.Optional(Type.Number({
-    description: 'Target strike; returns the nearest listed contracts.',
-    exclusiveMinimum: 0,
-  })),
-  optionType: Type.Optional(StringEnum(['C', 'P'])),
-  strike: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+export const OptionContractFindParameters = z.strictObject({
+  expiry: IsoDateType.optional(),
+  nearStrike: z.number().positive().describe('Target strike; returns the nearest listed contracts.').optional(),
+  optionType: z.enum(['C', 'P']).optional(),
+  strike: z.number().positive().optional(),
   underlying: ModelTextEquitySymbolType,
-}, { additionalProperties: false })
+})
 
-export const InstrumentQuoteReadParameters = Type.Object({
-  contracts: Type.Optional(Type.Array(EquityOptionTupleSchema, {
-    maxItems: MAX_QUOTE_INSTRUMENTS,
-    minItems: 1,
-  })),
-  symbols: Type.Optional(Type.Array(ModelTextEquitySymbolType, {
-    maxItems: MAX_QUOTE_INSTRUMENTS,
-    minItems: 1,
-  })),
-}, { additionalProperties: false })
+export const InstrumentQuoteReadParameters = z.strictObject({
+  contracts: z.array(EquityOptionTupleSchema).min(1).max(MAX_QUOTE_INSTRUMENTS).optional(),
+  symbols: z.array(ModelTextEquitySymbolType).min(1).max(MAX_QUOTE_INSTRUMENTS).optional(),
+})
 
-export type AccountHistoryReadInput = Static<typeof AccountHistoryReadParameters>
-export type InstrumentQuoteReadInput = Static<typeof InstrumentQuoteReadParameters>
-export type OptionContractFindInput = Static<typeof OptionContractFindParameters>
+export type AccountHistoryReadInput = z.infer<typeof AccountHistoryReadParameters>
+export type InstrumentQuoteReadInput = z.infer<typeof InstrumentQuoteReadParameters>
+export type OptionContractFindInput = z.infer<typeof OptionContractFindParameters>
 
 export type AccountHistoryReadResult = {
   asOf: string

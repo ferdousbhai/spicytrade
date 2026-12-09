@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { type ChartResultArray } from 'yahoo-finance2/modules/chart'
+import { z } from 'zod'
 
 import { addDays } from '../src/domain/iso-date'
 import { type JsonObject } from '../src/domain/json-payload'
@@ -24,8 +25,12 @@ import {
   readPriceHistory,
 } from '../src/server/market-research-tools'
 import { normalizeStudies } from '../src/server/technical-studies'
+import { toolInputSchema } from '../src/server/tool-input-schema'
 
 const now = new Date('2026-08-14T12:00:00.000Z')
+
+/** The one part of the published price-history schema the defaults test reads. */
+const PublishedStudiesSchema = z.object({ properties: z.object({ studies: z.object({ description: z.string() }) }) })
 
 function historyRows(count: number, start = '2026-07-01'): PriceHistoryRow[] {
   const first = new Date(`${start}T00:00:00.000Z`)
@@ -301,7 +306,7 @@ describe('market research tools', () => {
     })
     // The advertised `maximum` and the runtime bound are the same number, so a period the schema
     // accepts can never be one the reader refuses -- and nothing wider is advertised.
-    const advertised = [...JSON.stringify(PriceHistoryReadParameters).matchAll(/"maximum":(\d+)/g)]
+    const advertised = [...JSON.stringify(toolInputSchema(PriceHistoryReadParameters)).matchAll(/"maximum":(\d+)/g)]
       .map((match) => Number(match[1]))
     expect(advertised.length).toBeGreaterThan(0)
     expect(Math.max(...advertised)).toBe(MAX_PRICE_HISTORY_RETURNED_ROWS)
@@ -442,7 +447,7 @@ describe('price study defaults', () => {
         slowPeriod: DEFAULT_MACD_SLOW_PERIOD,
       },
     ])
-    const description = JSON.stringify(PriceHistoryReadParameters.properties.studies)
+    const description = JSON.stringify(PublishedStudiesSchema.parse(toolInputSchema(PriceHistoryReadParameters)).properties.studies)
     expect(description).toContain(`period ${DEFAULT_STUDY_PERIOD}`)
     expect(description).toContain(
       `MACD ${DEFAULT_MACD_FAST_PERIOD}/${DEFAULT_MACD_SLOW_PERIOD}/${DEFAULT_MACD_SIGNAL_PERIOD}`,

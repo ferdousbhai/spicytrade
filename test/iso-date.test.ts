@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { Compile } from 'typebox/compile'
 
 import { IsoDateType, isValidIsoDate, textMentionsIsoDate, textMentionsDateWithinHorizon } from '../src/domain/iso-date'
 
@@ -21,9 +20,7 @@ describe('ISO date contract', () => {
   })
 
   it('advertises the wire shape while semantic validation checks the calendar', () => {
-    const validator = Compile(IsoDateType)
-
-    expect(validator.Check('2026-02-30')).toBe(true)
+    expect(IsoDateType.safeParse('2026-02-30').success).toBe(true)
     expect(isValidIsoDate('2026-02-30')).toBe(false)
   })
 })

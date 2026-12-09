@@ -9,7 +9,7 @@ import {
   MAX_EQUITY_SYMBOL_LENGTH,
   MODEL_TEXT_EQUITY_SYMBOL_PATTERN,
 } from '../src/domain/instrument'
-import { WatchlistActionParameters } from '../src/server/agent-contracts'
+import { WatchlistActionSchema } from '../src/server/agent-contracts'
 import {
   AccountHistoryReadParameters,
   InstrumentQuoteReadParameters,
@@ -19,6 +19,7 @@ import {
 } from '../src/server/brokerage-read-contracts'
 import { PriceHistoryReadParameters } from '../src/server/market-research-contracts'
 import { ExactOptionGreeksReadParameters } from '../src/server/option-greeks-tool'
+import { toolInputSchema } from '../src/server/tool-input-schema'
 import { WatchlistReadParameters } from '../src/server/watchlist-tool'
 
 type SchemaNode = {
@@ -56,9 +57,9 @@ describe('equity symbol rule', () => {
   it('advertises the strict symbol shape, and the model-text one only where text is the source', () => {
     const patterns = [
       AccountHistoryReadParameters, InstrumentQuoteReadParameters, MarketMetricsReadParameters,
-      OptionContractFindParameters, SymbolSearchParameters, WatchlistActionParameters,
+      OptionContractFindParameters, SymbolSearchParameters, WatchlistActionSchema,
       ExactOptionGreeksReadParameters, PriceHistoryReadParameters, WatchlistReadParameters,
-    ].flatMap((contract) => advertisedPatterns(SchemaNodeSchema.parse(contract)))
+    ].flatMap((contract) => advertisedPatterns(SchemaNodeSchema.parse(toolInputSchema(contract))))
 
     const equityPatterns = patterns.filter((pattern) => {
       const rule = new RegExp(pattern)

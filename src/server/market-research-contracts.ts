@@ -1,8 +1,7 @@
-import { type Static, Type } from 'typebox'
+import { z } from 'zod'
 
 import { EquitySymbolType } from '../domain/instrument'
-import { ISO_DATE_PATTERN } from '../domain/iso-date'
-import { StringEnum } from '../domain/string-enum'
+import { IsoDateType } from '../domain/iso-date'
 
 /**
  * Provider rows are the allocation boundary; returned rows and study count are
@@ -73,61 +72,56 @@ export const DEFAULT_MACD_SIGNAL_PERIOD = 9
 export const MIN_STUDY_PERIOD = 2
 export const MIN_MACD_SLOW_PERIOD = MIN_STUDY_PERIOD + 1
 
-const ScalarStudyParameters = Type.Object({
-  kind: StringEnum(['SMA', 'EMA', 'RSI']),
-  period: Type.Optional(Type.Integer({ maximum: MAX_PRICE_STUDY_PERIOD, minimum: MIN_STUDY_PERIOD })),
-}, { additionalProperties: false })
+const StudyPeriod = z.number().int().min(MIN_STUDY_PERIOD).max(MAX_PRICE_STUDY_PERIOD)
 
-const BollingerStudyParameters = Type.Object({
-  kind: StringEnum(['BBANDS']),
-  period: Type.Optional(Type.Integer({ maximum: MAX_PRICE_STUDY_PERIOD, minimum: MIN_STUDY_PERIOD })),
-  standardDeviations: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
-}, { additionalProperties: false })
+const ScalarStudyParameters = z.strictObject({
+  kind: z.enum(['SMA', 'EMA', 'RSI']),
+  period: StudyPeriod.optional(),
+})
 
-const MacdStudyParameters = Type.Object({
-  fastPeriod: Type.Optional(Type.Integer({ maximum: MAX_PRICE_STUDY_PERIOD, minimum: MIN_STUDY_PERIOD })),
-  kind: StringEnum(['MACD']),
-  signalPeriod: Type.Optional(Type.Integer({ maximum: MAX_PRICE_STUDY_PERIOD, minimum: MIN_STUDY_PERIOD })),
-  slowPeriod: Type.Optional(Type.Integer({ maximum: MAX_PRICE_STUDY_PERIOD, minimum: MIN_MACD_SLOW_PERIOD })),
-}, { additionalProperties: false })
+const BollingerStudyParameters = z.strictObject({
+  kind: z.enum(['BBANDS']),
+  period: StudyPeriod.optional(),
+  standardDeviations: z.number().positive().optional(),
+})
 
-const PriceStudyParameters = Type.Union([
+const MacdStudyParameters = z.strictObject({
+  fastPeriod: StudyPeriod.optional(),
+  kind: z.enum(['MACD']),
+  signalPeriod: StudyPeriod.optional(),
+  slowPeriod: z.number().int().min(MIN_MACD_SLOW_PERIOD).max(MAX_PRICE_STUDY_PERIOD).optional(),
+})
+
+const PriceStudyParameters = z.union([
   ScalarStudyParameters,
   BollingerStudyParameters,
   MacdStudyParameters,
 ])
 
-export const PriceHistoryReadParameters = Type.Object({
-  endDate: Type.Optional(Type.String({
-    description: 'Inclusive end date in YYYY-MM-DD form. Defaults to today.',
-    pattern: ISO_DATE_PATTERN,
-  })),
-  interval: Type.Optional(StringEnum(['1d', '1wk', '1mo'], { description: 'Daily by default.' })),
-  limit: Type.Optional(Type.Integer({
-    description: `Most recent rows to return. Defaults to ${DEFAULT_PRICE_HISTORY_ROWS}.`,
-    maximum: MAX_PRICE_HISTORY_RETURNED_ROWS,
-    minimum: 1,
-  })),
-  startDate: Type.Optional(Type.String({
-    description: 'Start date in YYYY-MM-DD form. Defaults to one year before endDate. '
-      + `The inclusive range spans at most ${MAX_PRICE_HISTORY_SPAN_DAYS} calendar days, whatever the interval.`,
-    pattern: ISO_DATE_PATTERN,
-  })),
-  studies: Type.Optional(Type.Array(PriceStudyParameters, {
+export const PriceHistoryReadParameters = z.strictObject({
+  endDate: IsoDateType.describe('Inclusive end date in YYYY-MM-DD form. Defaults to today.').optional(),
+  interval: z.enum(['1d', '1wk', '1mo']).describe('Daily by default.').optional(),
+  limit: z.number().int().min(1).max(MAX_PRICE_HISTORY_RETURNED_ROWS)
+    .describe(`Most recent rows to return. Defaults to ${DEFAULT_PRICE_HISTORY_ROWS}.`)
+    .optional(),
+  startDate: IsoDateType
+    .describe('Start date in YYYY-MM-DD form. Defaults to one year before endDate. '
+      + `The inclusive range spans at most ${MAX_PRICE_HISTORY_SPAN_DAYS} calendar days, whatever the interval.`)
+    .optional(),
+  studies: z.array(PriceStudyParameters).max(MAX_PRICE_STUDIES)
     // The kinds are already literals in the schema, but they arrive as an `anyOf` of three
     // object branches and a model reading the flattened description misses them -- a first call
     // guesses `"sma"` or a bare string, and pays a round trip to be told. Naming them in prose
     // costs a line and buys the call.
-    description: 'Optional studies from adjusted closes; kind is SMA, EMA, RSI, BBANDS or MACD, uppercase. '
+    .describe('Optional studies from adjusted closes; kind is SMA, EMA, RSI, BBANDS or MACD, uppercase. '
       + `Defaults: period ${DEFAULT_STUDY_PERIOD}; MACD ${DEFAULT_MACD_FAST_PERIOD}/${DEFAULT_MACD_SLOW_PERIOD}/`
-      + `${DEFAULT_MACD_SIGNAL_PERIOD}; Bollinger deviations ${DEFAULT_BOLLINGER_DEVIATIONS}.`,
-    maxItems: MAX_PRICE_STUDIES,
-  })),
+      + `${DEFAULT_MACD_SIGNAL_PERIOD}; Bollinger deviations ${DEFAULT_BOLLINGER_DEVIATIONS}.`)
+    .optional(),
   symbol: EquitySymbolType,
-}, { additionalProperties: false })
+})
 
-export type StudyInput = Static<typeof PriceStudyParameters>
-export type PriceHistoryReadInput = Static<typeof PriceHistoryReadParameters>
+export type StudyInput = z.infer<typeof PriceStudyParameters>
+export type PriceHistoryReadInput = z.infer<typeof PriceHistoryReadParameters>
 
 export type PriceHistoryRow = {
   adjustedClose: number

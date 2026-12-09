@@ -7,7 +7,6 @@ import { createNonce } from './server/security-headers'
 import { mcpEndpointRedirect } from './server/mcp-endpoint-redirect'
 import { limitRequest } from './server/request-limits'
 import { injectWatchSummary, isWatchDocument, readPublicSnapshotForDocument } from './server/watch-summary'
-import { configureTypeboxRuntime } from './server/typebox-runtime'
 import { MCP_PATH } from './domain/site'
 import { errorName, toError } from './domain/failure'
 
@@ -22,8 +21,6 @@ import { errorName, toError } from './domain/failure'
 const mcpSurface = () => import('./server/mcp')
 // Same reasoning: only a `/watch` document reads the snapshot on the server, through the broker client.
 const publicSnapshotCache = () => import('./server/public-snapshot-cache')
-
-configureTypeboxRuntime()
 
 export { BriefPublisher } from './server/brief-publisher'
 export { BrokerGate } from './server/broker-gate'

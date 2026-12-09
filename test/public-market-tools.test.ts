@@ -1,6 +1,5 @@
 import { migrationStore, type SqliteD1Store } from './sqlite-d1'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Value } from 'typebox/value'
 
 import { PublicMarketSnapshotSchema } from '../src/domain/market'
 import {
@@ -9,6 +8,7 @@ import {
   selectPublicQuoteRows,
 } from '../src/server/public-market-tools'
 import { MAX_QUERY_LENGTH } from '../src/server/symbol-search'
+import { toolInputSchema } from '../src/server/tool-input-schema'
 import {
   InstrumentQuoteReadParameters,
   MarketMetricsReadParameters,
@@ -84,18 +84,18 @@ describe('anonymous quote and metric parameters', () => {
   it('accepts exactly what the signed-in tool of the same name accepts', () => {
     const quotes = parametersOf('read_instrument_quotes')
     for (const count of [MAX_QUOTE_INSTRUMENTS, MAX_QUOTE_INSTRUMENTS + 1]) {
-      expect(Value.Check(quotes, { symbols: symbols(count) }))
-        .toBe(Value.Check(InstrumentQuoteReadParameters, { symbols: symbols(count) }))
+      expect(quotes.safeParse({ symbols: symbols(count) }).success)
+        .toBe(InstrumentQuoteReadParameters.safeParse({ symbols: symbols(count) }).success)
     }
-    expect(Value.Check(quotes, { symbols: symbols(MAX_QUOTE_INSTRUMENTS) })).toBe(true)
-    expect(Value.Check(quotes, { symbols: symbols(MAX_QUOTE_INSTRUMENTS + 1) })).toBe(false)
+    expect(quotes.safeParse({ symbols: symbols(MAX_QUOTE_INSTRUMENTS) }).success).toBe(true)
+    expect(quotes.safeParse({ symbols: symbols(MAX_QUOTE_INSTRUMENTS + 1) }).success).toBe(false)
 
     const metrics = parametersOf('read_market_metrics')
     for (const count of [MAX_MARKET_SYMBOLS, MAX_MARKET_SYMBOLS + 1]) {
-      expect(Value.Check(metrics, { symbols: symbols(count) }))
-        .toBe(Value.Check(MarketMetricsReadParameters, { symbols: symbols(count) }))
+      expect(metrics.safeParse({ symbols: symbols(count) }).success)
+        .toBe(MarketMetricsReadParameters.safeParse({ symbols: symbols(count) }).success)
     }
-    expect(Value.Check(metrics, { symbols: ['$nvda'] })).toBe(true)
+    expect(metrics.safeParse({ symbols: ['$nvda'] }).success).toBe(true)
   })
 })
 
@@ -125,7 +125,7 @@ describe('anonymous symbol search', () => {
   }
 
   it('advertises the search route\'s own query bound', () => {
-    expect(searchTool().parameters).toMatchObject({ properties: { query: { maxLength: MAX_QUERY_LENGTH } } })
+    expect(toolInputSchema(searchTool().parameters)).toMatchObject({ properties: { query: { maxLength: MAX_QUERY_LENGTH } } })
   })
 
   it('reports a clean miss as a result', async () => {
@@ -137,10 +137,10 @@ describe('anonymous symbol search', () => {
   it('accepts exactly the queries the signed-in search_symbols accepts', () => {
     const anonymous = searchTool().parameters
     for (const query of ['NVDA', '$sofi', 'SoFi Technologies', '_a', '%%', '_ %', '   ', 'Soci\u00e9t\u00e9', 'A'.repeat(MAX_QUERY_LENGTH + 1)]) {
-      expect(Value.Check(anonymous, { query })).toBe(Value.Check(SymbolSearchParameters, { query }))
+      expect(anonymous.safeParse({ query }).success).toBe(SymbolSearchParameters.safeParse({ query }).success)
     }
     // Nothing the route would empty out, and nothing outside printable ASCII, is advertised.
-    for (const query of ['%%', '_ %', '   ', 'Soci\u00e9t\u00e9']) expect(Value.Check(anonymous, { query })).toBe(false)
+    for (const query of ['%%', '_ %', '   ', 'Soci\u00e9t\u00e9']) expect(anonymous.safeParse({ query }).success).toBe(false)
   })
 
   it('refuses a query the route refuses rather than reporting an outage', async () => {

@@ -1,9 +1,9 @@
 import { type AgentTool } from '../domain/agent-tool'
-import { Type } from 'typebox'
+import { z } from 'zod'
 
-import { EQUITY_SYMBOL_PATTERN, EquitySymbolType } from '../domain/instrument'
+import { EquitySymbolType } from '../domain/instrument'
 import { MAX_WATCHLIST_SYMBOLS } from '../domain/watchlist'
-import { WatchlistActionParameters, WatchlistActionSchema } from './agent-contracts'
+import { WatchlistActionSchema } from './agent-contracts'
 import { executeWatchlistAction } from './watchlist-actions'
 import { textResult } from './agent-tool-result'
 import { type AppEnv } from './env'
@@ -38,15 +38,12 @@ type WatchlistReadResult =
     status: 'ok'
   }
 
-export const WatchlistReadParameters = Type.Object({
-  symbol: Type.Optional(Type.String({
-    description: 'Omit for the index; provide for retained provenance.',
-    pattern: EQUITY_SYMBOL_PATTERN,
-  })),
-}, { additionalProperties: false })
+export const WatchlistReadParameters = z.strictObject({
+  symbol: EquitySymbolType.describe('Omit for the index; provide for retained provenance.').optional(),
+})
 
 /** The index alone: no parameter a caller could use to ask for provenance. */
-const WatchlistIndexParameters = Type.Object({}, { additionalProperties: false })
+const WatchlistIndexParameters = z.strictObject({})
 
 // Symbols only, alphabetized, which reveals nothing about which source put a name there or how
 // strongly. Provenance and instrument type are the detail mode's.
@@ -93,9 +90,9 @@ export function createWatchlistIndexTool(env: AppEnv): AgentTool<typeof Watchlis
   }
 }
 
-const RememberSymbolsParameters = Type.Object({
-  symbols: Type.Array(EquitySymbolType, { maxItems: MAX_WATCHLIST_SYMBOLS, minItems: 1 }),
-}, { additionalProperties: false })
+const RememberSymbolsParameters = z.strictObject({
+  symbols: z.array(EquitySymbolType).min(1).max(MAX_WATCHLIST_SYMBOLS),
+})
 
 /**
  * Additive only, and available to any member. The internal watchlist is shared — it drives the
@@ -127,13 +124,13 @@ export function createRememberSymbolsTool(
  */
 export function createWatchlistManageTool(
   env: AppEnv,
-): AgentTool<typeof WatchlistActionParameters> {
+): AgentTool<typeof WatchlistActionSchema> {
   return {
     description: 'Add or remove symbols on the shared internal watchlist.',
     execute: async (params) => textResult(
       await executeWatchlistAction(env, WatchlistActionSchema.parse(params)),
     ),
     name: 'manage_watchlist',
-    parameters: WatchlistActionParameters,
+    parameters: WatchlistActionSchema,
   }
 }

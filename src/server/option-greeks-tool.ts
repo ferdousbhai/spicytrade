@@ -1,6 +1,5 @@
 import { type AgentTool } from '../domain/agent-tool'
-import { type Static, Type } from 'typebox'
-import { Compile } from 'typebox/compile'
+import { z } from 'zod'
 
 import {
   distinctTuples,
@@ -20,16 +19,11 @@ import { textResult } from './agent-tool-result'
 import { resolveEquityOptionTuples } from './option-contract'
 import { CallerVisibleError } from './caller-visible-error'
 
-export const ExactOptionGreeksReadParameters = Type.Object({
-  contracts: Type.Array(EquityOptionTupleSchema, {
-    maxItems: MAX_OPTION_GREEKS_CONTRACTS,
-    minItems: 1,
-  }),
-}, { additionalProperties: false })
+export const ExactOptionGreeksReadParameters = z.strictObject({
+  contracts: z.array(EquityOptionTupleSchema).min(1).max(MAX_OPTION_GREEKS_CONTRACTS),
+})
 
-const ExactOptionGreeksReadValidator = Compile(ExactOptionGreeksReadParameters)
-
-type ExactOptionGreeksReadInput = Static<typeof ExactOptionGreeksReadParameters>
+type ExactOptionGreeksReadInput = z.infer<typeof ExactOptionGreeksReadParameters>
 
 type ExactOptionGreeksReadResult = {
   asOf: string
@@ -43,7 +37,7 @@ export async function readExactOptionGreeks(
   env: AppEnv,
   input: ExactOptionGreeksReadInput,
 ): Promise<ExactOptionGreeksReadResult> {
-  const parsed = ExactOptionGreeksReadValidator.Parse(input)
+  const parsed = ExactOptionGreeksReadParameters.parse(input)
   if (parsed.contracts.some((contract) => !isValidIsoDate(contract.expiry))) {
     throw new CallerVisibleError('Option expiry is invalid.')
   }

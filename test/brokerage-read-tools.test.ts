@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Value } from 'typebox/value'
 
 import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
 import { brokerCredential, stubBroker } from './broker-stub'
@@ -16,6 +15,7 @@ import {
 import { FIND_OPTION_CONTRACTS_MODES, SPICE_GUIDE } from '../src/server/doctrine'
 import { createPublicMarketReadTools } from '../src/server/public-market-tools'
 import { MAX_QUERY_LENGTH } from '../src/server/symbol-search'
+import { toolInputSchema } from '../src/server/tool-input-schema'
 import {
   AccountHistoryReadParameters,
   DEFAULT_HISTORY_ITEMS,
@@ -285,7 +285,7 @@ describe('brokerage read tools', () => {
       `/accounts/PRIVATE123/transactions?page-offset=0&per-page=${DEFAULT_HISTORY_ITEMS}&sort=Desc&start-date=${startDate(DEFAULT_TRANSACTION_HISTORY_DAYS)}`,
       `/accounts/PRIVATE123/orders?page-offset=0&per-page=${DEFAULT_HISTORY_ITEMS}&sort=Desc&start-date=${startDate(DEFAULT_ORDER_HISTORY_DAYS)}`,
     ])
-    expect(AccountHistoryReadParameters).toMatchObject({ properties: {
+    expect(toolInputSchema(AccountHistoryReadParameters)).toMatchObject({ properties: {
       days: {
         description: `Calendar-day lookback. Defaults to ${DEFAULT_TRANSACTION_HISTORY_DAYS} for transactions and ${DEFAULT_ORDER_HISTORY_DAYS} for orders.`,
       },
@@ -445,15 +445,15 @@ describe('brokerage read tools', () => {
     })) } })
     await expect(searchSymbols({}, 'A')).resolves.toMatchObject({ truncated: true })
     await expect(searchSymbols({}, 'A').then((result) => result.results.length)).resolves.toBe(DEFAULT_SEARCH_RESULTS)
-    expect(createSymbolSearchTool({}).parameters)
+    expect(toolInputSchema(createSymbolSearchTool({}).parameters))
       .toMatchObject({ properties: { limit: { description: `Maximum results to return. Defaults to ${DEFAULT_SEARCH_RESULTS}.` } } })
   })
 
   it('bounds the query exactly as the anonymous search_symbols does', async () => {
     // Same tool name at both tiers, so the same size must be admitted at both.
     const anonymous = createPublicMarketReadTools({}, () => undefined).find((tool) => tool.name === 'search_symbols')
-    expect(anonymous?.parameters).toMatchObject({ properties: { query: { maxLength: MAX_QUERY_LENGTH } } })
-    expect(createSymbolSearchTool({}).parameters)
+    expect(toolInputSchema(anonymous!.parameters)).toMatchObject({ properties: { query: { maxLength: MAX_QUERY_LENGTH } } })
+    expect(toolInputSchema(createSymbolSearchTool({}).parameters))
       .toMatchObject({ properties: { query: { maxLength: MAX_QUERY_LENGTH } } })
     await expect(searchSymbols({}, 'A'.repeat(MAX_QUERY_LENGTH + 1), 1, now))
       .rejects.toThrow('Symbol search query is invalid.')
@@ -470,13 +470,13 @@ describe('brokerage read tools', () => {
     const anonymous = createPublicMarketReadTools({}, () => undefined).find((tool) => tool.name === 'search_symbols')
     for (const query of ['.', '..', ' .. ']) {
       await expect(searchSymbols({}, query, 1, now)).rejects.toThrow('Symbol search query is invalid.')
-      expect(Value.Check(createSymbolSearchTool({}).parameters, { query })).toBe(false)
-      expect(Value.Check(anonymous!.parameters, { query })).toBe(false)
+      expect(createSymbolSearchTool({}).parameters.safeParse({ query }).success).toBe(false)
+      expect(anonymous!.parameters.safeParse({ query }).success).toBe(false)
     }
     expect(tastytrade.tastyRequest).not.toHaveBeenCalled()
     // A dot inside a real query is not a path segment of its own.
     for (const query of ['...', 'BRK.B', '.A']) {
-      expect(Value.Check(createSymbolSearchTool({}).parameters, { query })).toBe(true)
+      expect(createSymbolSearchTool({}).parameters.safeParse({ query }).success).toBe(true)
     }
   })
 

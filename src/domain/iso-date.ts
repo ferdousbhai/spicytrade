@@ -1,9 +1,9 @@
-import { Type } from 'typebox'
 import { z } from 'zod'
 
 export const ISO_DATE_PATTERN = '^\\d{4}-\\d{2}-\\d{2}$'
 export const ISO_DATE_REGEX = new RegExp(ISO_DATE_PATTERN)
-export const IsoDateType = Type.String({ pattern: ISO_DATE_PATTERN })
+/** The wire shape a tool parameter advertises; `IsoDateSchema` also checks the calendar. */
+export const IsoDateType = z.string().regex(ISO_DATE_REGEX)
 
 export function addDays(date: string, days: number): string {
   const [year, month, day] = date.split('-').map(Number)

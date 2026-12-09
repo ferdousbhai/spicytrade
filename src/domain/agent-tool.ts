@@ -1,4 +1,4 @@
-import { type Static, type TSchema } from 'typebox'
+import { type z } from 'zod'
 
 /**
  * The tool shape every spicytrade tool factory produces and the MCP surface consumes.
@@ -30,14 +30,20 @@ export interface AgentToolResult {
  * serialise one caller's calls against another's, so such a flag would promise what nothing
  * enforces: a write that must not interleave is made safe in its own store statement instead.
  */
-export interface AgentTool<TParameters extends TSchema = TSchema> {
+export interface AgentTool<TParameters extends z.ZodType = z.ZodType> {
   description: string
   name: string
+  /**
+   * The tool's input contract. The MCP surface publishes it as JSON Schema
+   * (`toolInputSchema`), and the SDK validates every call against that published schema
+   * before `execute` runs, so `execute` receives the call's arguments as sent: the schema's
+   * input type, never a parse result.
+   */
   parameters: TParameters
   /**
    * Throw on failure rather than encoding an error in `content`. The MCP boundary decides what
    * of a throw the caller sees (`toolErrorResult`): a `CallerVisibleError` passes its message,
    * anything else reaches the caller as its error name alone.
    */
-  execute: (params: Static<TParameters>) => Promise<AgentToolResult>
+  execute: (params: z.input<TParameters>) => Promise<AgentToolResult>
 }

@@ -1,6 +1,5 @@
 import { type AgentTool } from '../domain/agent-tool'
-import { Type } from 'typebox'
-import { Compile } from 'typebox/compile'
+import { z } from 'zod'
 
 import { type JsonValue } from '../domain/json-payload'
 import { textResult } from './agent-tool-result'
@@ -9,7 +8,6 @@ import { type AppEnv } from './env'
 import { MAX_CITED_SOURCE_URL_LENGTH } from '../domain/https-url'
 import { bindCatalystCandidates, ResearchCatalystCandidateSchema } from './research-catalyst-output'
 import { retainCitedPages } from './research-page-retention'
-import { zodTypeBoxSchema } from './zod-typebox'
 import { CallerVisibleError } from './caller-visible-error'
 
 /**
@@ -17,11 +15,15 @@ import { CallerVisibleError } from './caller-visible-error'
  * indexes into. A source is an address and nothing more, because the server reads the page
  * itself and binds the date to that text; a title or summary from the agent would be a claim
  * about the page that nothing here checks.
+ *
+ * A candidate arrives with its date as plain text: whether the date is a real one is
+ * `bindCatalystCandidates`'s check, which refuses it as that one candidate's named rejection the
+ * agent can fix, rather than failing the whole call on a parse.
  */
-const CatalystSubmissionSchema = zodTypeBoxSchema(ResearchCatalystCandidateSchema)
-const CitedSource = Type.Object({
-  sourceUrl: Type.String({ minLength: 1, maxLength: MAX_CITED_SOURCE_URL_LENGTH }),
-}, { additionalProperties: false })
+const SubmittedCatalyst = ResearchCatalystCandidateSchema.extend({ date: z.string() })
+const CitedSource = z.strictObject({
+  sourceUrl: z.string().min(1).max(MAX_CITED_SOURCE_URL_LENGTH),
+})
 
 /*
  * The gap this fills: catalyst coverage is bought by reader attention, one search per symbol per
@@ -47,19 +49,12 @@ const CitedSource = Type.Object({
  */
 const MAX_RECORDED_CATALYSTS = 20
 
-const CatalystRecordParameters = Type.Object({
-  catalysts: Type.Array(CatalystSubmissionSchema, {
-    description: 'Dated events, each naming the source it was read from by index.',
-    maxItems: MAX_RECORDED_CATALYSTS,
-    minItems: 1,
-  }),
-  sources: Type.Array(CitedSource, {
-    description: 'The pages the events were read from. The server reads each one itself.',
-    minItems: 1,
-  }),
-}, { additionalProperties: false })
-
-const RecordValidator = Compile(CatalystRecordParameters)
+const CatalystRecordParameters = z.strictObject({
+  catalysts: z.array(SubmittedCatalyst).min(1).max(MAX_RECORDED_CATALYSTS)
+    .describe('Dated events, each naming the source it was read from by index.'),
+  sources: z.array(CitedSource).min(1)
+    .describe('The pages the events were read from. The server reads each one itself.'),
+})
 
 type CatalystRecording =
   | { catalystCount: number; status: 'recorded'; symbols: string[] }
@@ -77,7 +72,7 @@ export async function recordResearchCatalysts(
   if (!env.DB) throw new CallerVisibleError('CatalystStoreUnavailable')
   const now = requestedNow ?? new Date()
   // Re-parsed at the trust boundary whatever the transport already checked.
-  const recording = RecordValidator.Parse(untrustedRecording)
+  const recording = CatalystRecordParameters.parse(untrustedRecording)
 
   const { rejected, retained } = await retainCitedPages(
     browser,

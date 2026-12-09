@@ -1,5 +1,5 @@
 import { type AgentTool } from '../domain/agent-tool'
-import { Type } from 'typebox'
+import { z } from 'zod'
 
 import { echoesOrderPayload, type OrderPayload } from './order-payload'
 import { BROKER_CLOCK_SKEW_MS } from './order-market'
@@ -155,7 +155,7 @@ type ReconciliationResult = {
   status: 'none' | 'executed' | 'failed' | 'unresolved'
 }
 
-const ReconcileParameters = Type.Object({}, { additionalProperties: false })
+const ReconcileParameters = z.strictObject({})
 // A recent absence is not proof that an ambiguous broker mutation failed; wait before allowing a
 // deterministic absence result. tastytrade documents no order-history propagation window, so this
 // is the owner's risk policy rather than a provider figure: a duplicate order is the costly error,
