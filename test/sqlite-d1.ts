@@ -28,7 +28,8 @@ function prepared(statement: StatementSync, values: unknown[] = []): BoundStatem
   }
   return {
     ...unsupportedStatement(),
-    __run: run,
+    // D1's batch answers a query with its rows, as `all()` would, and a write with its count.
+    __run: async () => statement.columns().length > 0 ? d1Result(statement.all(...inputs)) : run(),
     all: async <T>() => {
       // SAFETY: this test adapter mirrors D1: each caller owns the row type supplied to `all<T>()`.
       return d1Result(statement.all(...inputs) as T[])
