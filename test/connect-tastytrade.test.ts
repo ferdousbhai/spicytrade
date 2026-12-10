@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { chmod, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { type IncomingMessage, type Server } from 'node:http'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { fakeSecretTool } from './fake-secret-tool.ts'
+import { fakeSecretTool, isolatedTestPath } from './fake-secret-tool.ts'
 import { closeLoopback, listenLoopback } from './loopback.ts'
 
 /*
@@ -54,6 +54,7 @@ async function fakeTools(entries: Record<string, string>): Promise<string> {
   await writeFile(join(directory, 'xdg-open'), `#!/usr/bin/env bash\necho "$1" > '${directory}/opened'\n`)
   await writeFile(join(directory, 'open'), `#!/usr/bin/env bash\necho "$1" > '${directory}/opened'\n`)
   for (const tool of ['xdg-open', 'open']) await chmod(join(directory, tool), 0o755)
+  await isolatedTestPath(directory)
   return directory
 }
 
@@ -105,7 +106,7 @@ function startCli(tools: string, workerPort: number) {
     env: {
       ...inherited,
       HOME: homeOf(tools),
-      PATH: `${tools}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PATH: `${tools}:${process.execPath.slice(0, process.execPath.lastIndexOf('/'))}:${join(tools, 'sysbin')}`,
       SPICYTRADE_MCP_URL: `http://127.0.0.1:${workerPort}/mcp`,
       SPICYTRADE_WORKSPACE: workspaceOf(tools),
     },

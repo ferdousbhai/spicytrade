@@ -5,11 +5,17 @@ import { SPICE_DEPLOYMENT_ID_HEADER, PUBLIC_RESPONSE_MAX_AGE_SECONDS } from '../
 import { hasStoragePurge, STORAGE_PURGE_COOKIE, STORAGE_PURGE_GENERATION } from '../domain/storage-purge'
 import { errorName, toError } from '../domain/failure'
 import {
-  getAuthenticatedIdentity,
+  hasSessionCookie,
   isOwnerEmail,
   type AuthenticatedIdentity,
-} from './auth'
+} from './auth-constants'
 import { type AppEnv } from './env'
+
+async function readSessionIdentity(request: Request, env: AppEnv): Promise<AuthenticatedIdentity | null> {
+  if (!hasSessionCookie(request)) return null
+  const { getAuthenticatedIdentity } = await import('./auth')
+  return getAuthenticatedIdentity(request, env)
+}
 
 // The edge copy is shared by every reader, so it may hold twice what one browser keeps.
 export const PUBLIC_RESPONSE_CACHE_CONTROL = `public, max-age=${PUBLIC_RESPONSE_MAX_AGE_SECONDS}, s-maxage=${2 * PUBLIC_RESPONSE_MAX_AGE_SECONDS}`
@@ -99,7 +105,7 @@ export async function authenticateRequest(
   request: Request,
   env: AppEnv,
   write = false,
-  readIdentity: IdentityReader = getAuthenticatedIdentity,
+  readIdentity: IdentityReader = readSessionIdentity,
 ): Promise<AuthenticationResult> {
   let identity: AuthenticatedIdentity | null
   try {
@@ -127,7 +133,7 @@ export async function authenticateRequest(
 export async function authorizePersonalRequest(
   request: Request,
   env: AppEnv,
-  readIdentity: IdentityReader = getAuthenticatedIdentity,
+  readIdentity: IdentityReader = readSessionIdentity,
 ): Promise<Response | undefined> {
   const authenticated = await authenticateRequest(request, env, false, readIdentity)
   if ('response' in authenticated) return authenticated.response

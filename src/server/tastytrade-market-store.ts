@@ -187,6 +187,15 @@ type StoredMarketRecords = {
   quotes: Map<string, TastytradeMarketQuoteRecord>
 }
 
+const STORED_METRIC_COLUMNS = `symbol, iv_index_percent, iv_rank_percent, iv_percentile_percent,
+  iv_index_5_day_change_points, historical_volatility_30_day_percent,
+  iv_hv_30_day_difference_points, front_expiration, front_iv_percent,
+  back_expiration, back_iv_percent, liquidity_rating, market_cap,
+  earnings_date, provider_updated_at, observed_at`
+
+const STORED_QUOTE_COLUMNS = `symbol, price, previous_close, volume, year_low, year_high,
+  provider_updated_at, observed_at`
+
 /**
  * Read back what `persistTastytradeMarketSnapshot` wrote. A row that no longer parses is
  * skipped rather than fatal: the caller decides whether the remaining coverage is enough,
@@ -199,6 +208,8 @@ export async function readStoredMarketRecords(
   if (!env.DB) throw new CallerVisibleError('TastytradeMarketStore:unavailable')
   const metrics = new Map<string, TastytradeMarketMetricRecord>()
   const quotes = new Map<string, TastytradeMarketQuoteRecord>()
+  const chunks = d1InListChunks(symbols)
+  if (!chunks.length) return { metrics, quotes }
   let observedAt: string | undefined
   let latestObservedAt: string | undefined
   let skipped = 0
@@ -206,14 +217,18 @@ export async function readStoredMarketRecords(
     if (observedAt === undefined || value < observedAt) observedAt = value
     if (latestObservedAt === undefined || value > latestObservedAt) latestObservedAt = value
   }
-  for (const chunk of d1InListChunks(symbols)) {
+  const statements: D1PreparedStatement[] = []
+  for (const chunk of chunks) {
     const placeholders = d1RowPlaceholders(chunk.length)
-    const [metricResult, quoteResult] = await Promise.all([
-      env.DB.prepare(`SELECT * FROM tastytrade_market_metrics WHERE symbol IN ${placeholders}`)
-        .bind(...chunk).all(),
-      env.DB.prepare(`SELECT * FROM tastytrade_market_quotes WHERE symbol IN ${placeholders}`)
-        .bind(...chunk).all(),
-    ])
+    statements.push(
+      env.DB.prepare(`SELECT ${STORED_METRIC_COLUMNS} FROM tastytrade_market_metrics WHERE symbol IN ${placeholders}`).bind(...chunk),
+      env.DB.prepare(`SELECT ${STORED_QUOTE_COLUMNS} FROM tastytrade_market_quotes WHERE symbol IN ${placeholders}`).bind(...chunk),
+    )
+  }
+  const results = await env.DB.batch(statements)
+  for (let index = 0; index < results.length; index += 2) {
+    const metricResult = results[index]!
+    const quoteResult = results[index + 1]!
     for (const result of metricResult.results) {
       const row = StoredMetricRowSchema.safeParse(result)
       if (!row.success) {
@@ -243,6 +258,30 @@ export async function readStoredMarketRecords(
   }
   if (skipped) console.warn('MarketStoreRowsSkipped', skipped)
   return { latestObservedAt, metrics, observedAt, quotes }
+}
+
+/** Valid stored quote symbols without scanning the metrics table, for symbol-page link checks. */
+export async function readStoredQuotedSymbols(
+  env: AppEnv,
+  symbols: readonly string[],
+): Promise<Set<string>> {
+  if (!env.DB) throw new CallerVisibleError('TastytradeMarketStore:unavailable')
+  const quoted = new Set<string>()
+  const chunks = d1InListChunks(symbols)
+  if (!chunks.length) return quoted
+  const statements = chunks.map((chunk) =>
+    env.DB!.prepare(`SELECT ${STORED_QUOTE_COLUMNS} FROM tastytrade_market_quotes WHERE symbol IN ${d1RowPlaceholders(chunk.length)}`)
+      .bind(...chunk))
+  const results = statements.length === 1
+    ? [await statements[0]!.all()]
+    : await env.DB.batch(statements)
+  for (const batchResult of results) {
+    for (const result of batchResult.results) {
+      const row = StoredQuoteRowSchema.safeParse(result)
+      if (row.success) quoted.add(row.data.symbol)
+    }
+  }
+  return quoted
 }
 
 /**

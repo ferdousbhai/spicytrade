@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { CatalystRefreshSchema } from '../domain/catalyst'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { errorName, toError } from '../domain/failure'
-import { refreshCatalystsForSymbol } from '../server/catalyst-refresh'
 import { jsonNoStore } from '../server/http'
 import { appEnv } from '../server/worker-env'
 
@@ -24,6 +23,7 @@ export const Route = createFileRoute('/api/public-catalyst-refresh')({
         if (!parsed.success) return jsonNoStore({ error: 'Name one symbol' }, { status: 400 })
         if (!appEnv.DB) return jsonNoStore({ error: 'Catalyst research is unavailable' }, { status: 503 })
         try {
+          const { refreshCatalystsForSymbol } = await import('../server/catalyst-refresh')
           const refresh = await refreshCatalystsForSymbol(appEnv, parsed.data.symbol)
           return jsonNoStore(CatalystRefreshSchema.parse(refresh))
         } catch (error) {

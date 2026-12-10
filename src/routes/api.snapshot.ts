@@ -2,8 +2,6 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { appEnv } from '../server/worker-env'
 import { authorizePersonalRequest, jsonNoStore, jsonPrivateRevalidate } from '../server/http'
-import { snapshotEtag } from '../server/public-snapshot-cache'
-import { brokerApi } from '../server/tastytrade'
 import { errorName, toError } from '../domain/failure'
 
 /**
@@ -19,6 +17,10 @@ export const Route = createFileRoute('/api/snapshot')({
         if (unauthorized) return unauthorized
         const live = new URL(request.url).searchParams.get('live') === '1'
         try {
+          const [{ brokerApi }, { snapshotEtag }] = await Promise.all([
+            import('../server/tastytrade'),
+            import('../server/public-snapshot-cache'),
+          ])
           const snapshot = (live ? undefined : await brokerApi().loadStoredMarketSnapshot(appEnv))
             ?? await brokerApi().loadMarketSnapshot(appEnv)
           return jsonPrivateRevalidate(

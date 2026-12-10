@@ -1,6 +1,5 @@
 import { type AgentTool } from '../domain/agent-tool'
-import createYahooFinance from 'yahoo-finance2/createYahooFinance'
-import chart, { type ChartResultArray } from 'yahoo-finance2/modules/chart'
+import type { ChartResultArray } from 'yahoo-finance2/modules/chart'
 
 import { marketDate } from '../domain/catalyst'
 import { EquitySymbolSchema } from '../domain/instrument'
@@ -28,19 +27,47 @@ import { boundedYahooFetch } from './yahoo-finance-transport'
 import { boundedInteger, CallerVisibleError } from './caller-visible-error'
 
 
-/**
- * Yahoo is intentionally a credential-free, delayed secondary context source.
- * It never supplies executable quotes or contracts; tastytrade remains the order
- * boundary, and every result below carries provider, delay, and adjustment labels.
- */
-const ResearchYahooFinance = createYahooFinance({ modules: { chart } })
-
 type ResearchYahooClient = {
   chart(symbol: string, options: {
     interval: '1d'
     period1: string
     period2: string
   }): Promise<ChartResultArray>
+}
+
+let cachedYahooClient: Promise<ResearchYahooClient> | undefined
+
+/**
+ * Yahoo is intentionally a credential-free, delayed secondary context source.
+ * It never supplies executable quotes or contracts; tastytrade remains the order
+ * boundary, and every result below carries provider, delay, and adjustment labels.
+ *
+ * Loaded lazily on the first `read_price_history` call so other MCP requests do not
+ * parse yahoo-finance2, tough-cookie, and tldts on cold start.
+ */
+async function buildYahooClient(): Promise<ResearchYahooClient> {
+  try {
+    const [{ default: createYahooFinance }, { default: chart }] = await Promise.all([
+      import('yahoo-finance2/createYahooFinance'),
+      import('yahoo-finance2/modules/chart'),
+    ])
+    const ResearchYahooFinance = createYahooFinance({ modules: { chart } })
+    return new ResearchYahooFinance({
+      fetch: boundedYahooFetch(),
+      queue: { concurrency: 2 },
+      suppressNotices: ['yahooSurvey'],
+      validation: { logErrors: false, logOptionsErrors: false },
+      versionCheck: false,
+    })
+  } catch (error) {
+    cachedYahooClient = undefined
+    throw error
+  }
+}
+
+function loadYahooClient(): Promise<ResearchYahooClient> {
+  cachedYahooClient ??= buildYahooClient()
+  return cachedYahooClient
 }
 
 function finite(value: number | null | undefined): number | undefined {
@@ -63,13 +90,9 @@ function yahooSymbol(symbol: string): string {
 }
 
 function createYahooClient(): ResearchYahooClient {
-  return new ResearchYahooFinance({
-    fetch: boundedYahooFetch(),
-    queue: { concurrency: 2 },
-    suppressNotices: ['yahooSurvey'],
-    validation: { logErrors: false, logOptionsErrors: false },
-    versionCheck: false,
-  })
+  return {
+    chart: async (symbol, options) => (await loadYahooClient()).chart(symbol, options),
+  }
 }
 
 const NO_SESSIONS_IN_WINDOW = 'Price history window contains no trading sessions.'

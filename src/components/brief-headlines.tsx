@@ -1,6 +1,6 @@
-import { ArrowUpRight } from '@phosphor-icons/react/ssr'
+import { ArrowUpRight } from './icons'
 
-import { type DailyBrief } from '../domain/brief'
+import type { DailyBrief } from '../domain/brief'
 
 /** The morning's cited links, shared by the brief screen and a brief's own server-rendered page. */
 export function BriefHeadlines({ links }: { links: DailyBrief['links'] }) {

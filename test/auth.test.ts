@@ -1,7 +1,8 @@
 import { readdir } from 'node:fs/promises'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { authClient } from '../src/data/auth-client'
 import {
   MCP_CONSENT_PAGE,
   MCP_LOGIN_PAGE,
@@ -9,6 +10,7 @@ import {
   getAuthenticatedIdentity,
   isOwnerEmail,
   mcpResourceIdentifier,
+  parseTrustedProfileImage,
 } from '../src/server/auth'
 import { migrationStore, type SqliteD1Store } from './sqlite-d1'
 
@@ -127,5 +129,33 @@ describe('authorization pages', () => {
     // `authorize.consent.tsx`. Either spelling counts as the route existing.
     const base = page.replace(/^\//, '').replaceAll('/', '.')
     expect(routes.filter((file) => file === `${base}.tsx` || file === `${base}.index.tsx`)).not.toEqual([])
+  })
+})
+
+describe('Google profile image', () => {
+  it('passes an https URL through unchanged and drops missing, non-https, or unparseable values', () => {
+    const image = 'https://lh3.googleusercontent.com/a/ACg8ocJ=s96-c'
+    expect(parseTrustedProfileImage(image)).toBe(image)
+    for (const bad of [undefined, null, '', 'http://lh3.googleusercontent.com/a/x', 'javascript:alert(1)', 'data:image/png;base64,AAAA', 'lh3.googleusercontent.com/a/x']) {
+      expect(parseTrustedProfileImage(bad)).toBeUndefined()
+    }
+  })
+})
+
+describe('browser auth client', () => {
+  it('navigates only to safe redirect URLs on social sign-in and surfaces errors', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('window', { location: { assign } })
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ redirect: true, url: 'https://accounts.google.com/o/oauth2/auth' })))
+    await expect(authClient.signIn.social({ callbackURL: '/watch', provider: 'google' })).resolves.toEqual({ error: null })
+    expect(assign).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/auth')
+
+    assign.mockClear()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ redirect: true, url: 'javascript:alert(1)' })))
+    await expect(authClient.signIn.social({ callbackURL: '/watch', provider: 'google' })).resolves.toEqual({ error: null })
+    expect(assign).not.toHaveBeenCalled()
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: 'Sign-out failed' }, { status: 500 })))
+    await expect(authClient.signOut()).resolves.toEqual({ error: { message: 'Sign-out failed' } })
   })
 })

@@ -1,89 +1,146 @@
-"use client"
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react'
 
-import { Menu as MenuPrimitive } from "@base-ui/react/menu"
+import { cn } from '#/lib/utils.ts'
 
-import { cn } from "#/lib/utils.ts"
-
-function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
-  return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+type DropdownMenuContextValue = {
+  open: boolean
+  setOpen: (next: boolean) => void
 }
 
-function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
-  return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
-}
+const DropdownMenuContext = createContext<DropdownMenuContextValue | null>(null)
 
-function DropdownMenuContent({
-  align = "end",
-  alignOffset = 0,
-  className,
-  side = "bottom",
-  sideOffset = 6,
-  ...props
-}: MenuPrimitive.Popup.Props &
-  Pick<
-    MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
-  >) {
+function DropdownMenu({
+  children,
+  onOpenChange,
+}: {
+  children: ReactNode
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [open, setOpenState] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  const setOpen = (next: boolean) => {
+    setOpenState(next)
+    onOpenChange?.(next)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenState(false)
+        onOpenChange?.(false)
+      }
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Node && rootRef.current?.contains(target)) return
+      setOpenState(false)
+      onOpenChange?.(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [onOpenChange, open])
+
   return (
-    <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner
-        align={align}
-        alignOffset={alignOffset}
-        className="isolate z-50 outline-none"
-        side={side}
-        sideOffset={sideOffset}
-      >
-        <MenuPrimitive.Popup
-          data-slot="dropdown-menu-content"
-          className={cn(
-            "z-50 min-w-40 origin-(--transform-origin) overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-            className
-          )}
-          {...props}
-        />
-      </MenuPrimitive.Positioner>
-    </MenuPrimitive.Portal>
+    <DropdownMenuContext.Provider value={{ open, setOpen }}>
+      <div className="relative inline-flex" data-slot="dropdown-menu" ref={rootRef}>
+        {children}
+      </div>
+    </DropdownMenuContext.Provider>
   )
 }
 
-function DropdownMenuLabel({
-  className,
-  ...props
-}: MenuPrimitive.GroupLabel.Props) {
+function DropdownMenuTrigger({ onClick, ...props }: ComponentProps<'button'>) {
+  const context = useContext(DropdownMenuContext)
   return (
-    <MenuPrimitive.GroupLabel
-      data-slot="dropdown-menu-label"
-      className={cn("px-2 py-1.5 text-xs text-muted-foreground", className)}
+    <button
+      aria-expanded={context?.open ?? false}
+      aria-haspopup="menu"
+      data-slot="dropdown-menu-trigger"
+      onClick={(event) => {
+        context?.setOpen(!context.open)
+        onClick?.(event)
+      }}
+      type="button"
       {...props}
     />
   )
 }
 
-function DropdownMenuGroup({ ...props }: MenuPrimitive.Group.Props) {
-  return <MenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />
-}
-
-function DropdownMenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
+function DropdownMenuContent({ className, ...props }: ComponentProps<'div'>) {
+  const context = useContext(DropdownMenuContext)
+  if (!context?.open) return null
   return (
-    <MenuPrimitive.Item
-      data-slot="dropdown-menu-item"
+    <div
       className={cn(
-        "relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent data-highlighted:text-accent-foreground",
-        className
+        'ui-popover-enter absolute right-0 top-full z-50 mt-1.5 min-w-40 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-none',
+        className,
       )}
+      data-slot="dropdown-menu-content"
+      role="menu"
       {...props}
     />
   )
 }
 
-function DropdownMenuSeparator({
-  className,
-  ...props
-}: MenuPrimitive.Separator.Props) {
+function DropdownMenuGroup(props: ComponentProps<'div'>) {
+  return <div data-slot="dropdown-menu-group" role="group" {...props} />
+}
+
+function DropdownMenuLabel({ className, ...props }: ComponentProps<'div'>) {
   return (
-    <MenuPrimitive.Separator
+    <div
+      className={cn('px-2 py-1.5 text-xs text-muted-foreground', className)}
+      data-slot="dropdown-menu-label"
+      {...props}
+    />
+  )
+}
+
+function DropdownMenuItem({
+  className,
+  closeOnClick = true,
+  onClick,
+  ...props
+}: ComponentProps<'button'> & { closeOnClick?: boolean }) {
+  const context = useContext(DropdownMenuContext)
+  return (
+    <button
+      className={cn(
+        'relative flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-hidden select-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground disabled:pointer-events-none disabled:opacity-50',
+        className,
+      )}
+      data-slot="dropdown-menu-item"
+      onClick={(event) => {
+        onClick?.(event)
+        if (closeOnClick) context?.setOpen(false)
+      }}
+      role="menuitem"
+      type="button"
+      {...props}
+    />
+  )
+}
+
+function DropdownMenuSeparator({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      className={cn('-mx-1 my-1 h-px bg-border', className)}
       data-slot="dropdown-menu-separator"
-      className={cn("-mx-1 my-1 h-px bg-border", className)}
+      role="separator"
       {...props}
     />
   )

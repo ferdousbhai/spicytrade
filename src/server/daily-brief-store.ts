@@ -68,11 +68,14 @@ export async function readAdjacentBriefDates(
   marketDate: string,
 ): Promise<{ newer: string | null; older: string | null }> {
   const id = dailyBriefId(IsoDateSchema.parse(marketDate))
-  const [older, newer] = await Promise.all([
-    db.prepare('SELECT id FROM daily_briefs WHERE id < ? ORDER BY id DESC LIMIT 1').bind(id).first<{ id: string }>(),
-    db.prepare('SELECT id FROM daily_briefs WHERE id > ? ORDER BY id ASC LIMIT 1').bind(id).first<{ id: string }>(),
+  const [olderResult, newerResult] = await db.batch<{ id: string }>([
+    db.prepare('SELECT id FROM daily_briefs WHERE id < ? ORDER BY id DESC LIMIT 1').bind(id),
+    db.prepare('SELECT id FROM daily_briefs WHERE id > ? ORDER BY id ASC LIMIT 1').bind(id),
   ])
-  return { newer: marketDateOfStoredId(newer), older: marketDateOfStoredId(older) }
+  return {
+    newer: marketDateOfStoredId(newerResult?.results[0] ?? null),
+    older: marketDateOfStoredId(olderResult?.results[0] ?? null),
+  }
 }
 
 /**

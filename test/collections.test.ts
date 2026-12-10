@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { localStorageOrMemory } from '../src/data/browser-storage'
 import {
   applyLiveMarketEvent,
   selectTicker,
@@ -404,5 +405,22 @@ describe('a refresh that no longer carries a reading', () => {
     await hydrateCollections({ ...snapshot, tickers: [owned] }, 'owner')
     expect(tickerCollection.get('NVDA')?.yearHigh).toBeUndefined()
     expect(tickerCollection.get('NVDA')).toMatchObject({ price: original.price })
+  })
+})
+
+describe('browser collection storage', () => {
+  it('falls back to memory when the browser blocks local storage access', () => {
+    class BlockedStorageHost {
+      get localStorage(): Storage {
+        throw new DOMException('Storage is blocked', 'SecurityError')
+      }
+    }
+    const storage = localStorageOrMemory(new BlockedStorageHost())
+
+    storage.setItem('snapshot', 'saved')
+
+    expect(storage.getItem('snapshot')).toBe('saved')
+    expect(storage.key(0)).toBe('snapshot')
+    expect(storage.length).toBe(1)
   })
 })

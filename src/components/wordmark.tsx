@@ -11,7 +11,7 @@ export function BrandMark() {
   const [lead, accent] = WORDMARK
   return (
     <>
-      <img alt="" className="brand-pepper" src="/spice-mark.svg" />
+      <img alt="" className="brand-pepper" height={34} src="/spice-mark.svg" width={34} />
       <span>{lead}<em>{accent}</em></span>
     </>
   )

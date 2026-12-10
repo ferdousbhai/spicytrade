@@ -35,12 +35,17 @@ export async function readYearAgoCloses(
 ): Promise<Map<string, number>> {
   const anchors = new Map<string, number>()
   let skipped = 0
-  // One bound parameter per symbol, so a long watchlist is read in statement-sized chunks.
-  for (const chunk of d1InListChunks(symbols)) {
-    const { results } = await db.prepare(
+  const statements = d1InListChunks(symbols).map((chunk) =>
+    db.prepare(
       `SELECT symbol, year_ago_close FROM year_candles
         WHERE symbol IN ${d1RowPlaceholders(chunk.length)} AND year_ago_close IS NOT NULL`,
-    ).bind(...chunk).all()
+    ).bind(...chunk))
+  if (!statements.length) return anchors
+  // One bound parameter per symbol, so a long watchlist is read in one batch of statement-sized chunks.
+  const batchResults = statements.length === 1
+    ? [await statements[0]!.all()]
+    : await db.batch(statements)
+  for (const { results } of batchResults) {
     for (const result of results) {
       const row = StoredYearAnchorRowSchema.safeParse(result)
       if (row.success && row.data.year_ago_close > 0) anchors.set(row.data.symbol, row.data.year_ago_close)

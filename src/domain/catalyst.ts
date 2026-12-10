@@ -1,8 +1,16 @@
 import { z } from 'zod'
 
 import { EquitySymbolSchema } from './instrument'
-import { CitedSourceUrlSchema, HttpsSourceUrlSchema, sourceHost } from './https-url'
+import { CitedSourceUrlSchema, HttpsSourceUrlSchema } from './https-url'
 import { IsoDateSchema } from './iso-date'
+import {
+  CATALYST_KIND_DISPLAY_NAMES,
+  catalystKindName,
+  catalystSourceLink,
+  catalystTimingLabel,
+} from './display-format'
+
+export { catalystKindName, catalystSourceLink, catalystTimingLabel }
 
 /**
  * How far ahead a catalyst may be scheduled and still be worth carrying. Every research producer
@@ -229,11 +237,6 @@ export function upcomingCatalystsForSymbol(
   ))
 }
 
-/** A row from the broker's earnings feed, which reports earnings and nothing else. */
-function isBrokerCatalyst(catalyst: Catalyst): boolean {
-  return catalyst.id.startsWith('tastytrade:')
-}
-
 export function catalystLabel(catalyst: Catalyst, now: Date): string {
   const days = daysUntilCatalyst(catalyst, now)
   const event = ({
@@ -244,44 +247,12 @@ export function catalystLabel(catalyst: Catalyst, now: Date): string {
   return `${event} ${days}D`
 }
 
-const KIND_NAMES = {
-  earnings: 'earnings',
-  regulatory: 'regulatory',
-  clinical: 'clinical',
-  'investor-event': 'investor day',
-  'product-event': 'product launch',
-  conference: 'conference',
-  shareholder: 'shareholder vote',
-} satisfies Record<Catalyst['kind'], string>
-
-/**
- * What a reader can open, if anything. A row's id names the producer that wrote it, and the
- * broker's earnings feed cites the API specification that documents the field — a page no
- * reader has any use for — so those rows carry no link at all. Everything else shows the
- * host it was read from: the producer's own name is an implementation detail of ours, not
- * something a reader is looking at when they check where a date came from.
- */
-export function catalystSourceLink(catalyst: Catalyst): { host: string; url: string } | undefined {
-  if (!catalyst.sourceUrl || isBrokerCatalyst(catalyst)) return undefined
-  return { host: sourceHost(catalyst.sourceUrl), url: catalyst.sourceUrl }
-}
-
-export function catalystKindName(kind: Catalyst['kind']): string {
-  return KIND_NAMES[kind]
-}
-
 export const CATALYST_KIND_NAMES: readonly string[] = CatalystKindSchema.options
   .slice()
   .sort((left, right) => KIND_PRIORITY[left] - KIND_PRIORITY[right])
-  .map((kind) => KIND_NAMES[kind])
+  .map((kind) => CATALYST_KIND_DISPLAY_NAMES[kind])
 
 export function catalystCountdown(catalyst: Catalyst, now: Date): string {
   const days = daysUntilCatalyst(catalyst, now)
   return days <= 0 ? 'TODAY' : `${days}D`
-}
-
-export function catalystTimingLabel(timing: Catalyst['timing']): string | undefined {
-  return ({
-    'pre-market': 'Pre-market', intraday: 'Intraday', 'after-hours': 'After hours', unknown: undefined,
-  } satisfies Record<Catalyst['timing'], string | undefined>)[timing]
 }

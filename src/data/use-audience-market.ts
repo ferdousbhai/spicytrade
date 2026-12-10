@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { QueryClient, QueryObserver } from '@tanstack/query-core'
-import { useLiveQuery } from '@tanstack/react-db'
 
 import { PUBLIC_RESPONSE_MAX_AGE_SECONDS } from '../domain/deployment'
 import { toError } from '../domain/failure'
@@ -16,6 +14,7 @@ import {
   tickerCollection,
   type SnapshotAudience,
 } from './collections'
+import { useCollection } from './reactive-store'
 
 /** A visible tab refetches on the public snapshot's max-age, so a new observation lands. */
 export const SNAPSHOT_REFETCH_MS = PUBLIC_RESPONSE_MAX_AGE_SECONDS * 1_000
@@ -24,22 +23,69 @@ export const SNAPSHOT_REFETCH_MS = PUBLIC_RESPONSE_MAX_AGE_SECONDS * 1_000
 const SNAPSHOT_RETRY_LIMIT = 1
 const SNAPSHOT_RETRY_DELAY_MS = 1_000
 
-export function snapshotSyncQueryOptions(audience: SnapshotAudience) {
-  return {
-    queryFn: ({ signal }: { signal?: AbortSignal }) => syncFromCloud(audience, signal),
-    queryKey: ['spice-snapshot', audience] as const,
-    // Visibility, not window focus: a sitting tab on a second screen is still open.
-    refetchInterval: () => document.visibilityState === 'hidden' ? false : SNAPSHOT_REFETCH_MS,
-    refetchIntervalInBackground: true,
-    refetchOnMount: 'always' as const,
-    refetchOnReconnect: 'always' as const,
-    refetchOnWindowFocus: 'always' as const,
-    // One more attempt before the reader is told the market is unavailable: a single dropped
-    // request on a cold start should not put an error screen up. A newer deployment is not a
-    // transient failure, so it is never retried.
-    retry: (failureCount: number, error: Error) => failureCount < SNAPSHOT_RETRY_LIMIT && !(error instanceof DeploymentMismatchError),
-    retryDelay: SNAPSHOT_RETRY_DELAY_MS,
-    staleTime: 0,
+type SnapshotPollResult = {
+  error: Error | undefined
+  isFetched: boolean
+}
+
+/**
+ * Drives periodic, focus, visibility, and reconnect syncs for one mounted audience without pulling
+ * a general query-cache runtime into the bundle.
+ */
+export function startSnapshotPoller(
+  sync: (signal: AbortSignal) => Promise<void>,
+  onResult: (result: SnapshotPollResult) => void,
+): () => void {
+  let stopped = false
+  let inFlight = false
+  let controller: AbortController | undefined
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+  const run = async (attempt = 0): Promise<void> => {
+    if (stopped || inFlight) return
+    inFlight = true
+    controller = new AbortController()
+    const signal = controller.signal
+    try {
+      await sync(signal)
+      if (!stopped && !signal.aborted) onResult({ error: undefined, isFetched: true })
+    } catch (cause) {
+      if (stopped || signal.aborted) return
+      const error = toError(cause) ?? new Error('Snapshot sync failed')
+      if (attempt < SNAPSHOT_RETRY_LIMIT && !(error instanceof DeploymentMismatchError)) {
+        inFlight = false
+        retryTimer = setTimeout(() => { void run(attempt + 1) }, SNAPSHOT_RETRY_DELAY_MS)
+        return
+      }
+      onResult({ error, isFetched: true })
+    } finally {
+      inFlight = false
+    }
+  }
+
+  void run()
+
+  // Visibility, not window focus: a sitting tab on a second screen is still open.
+  const interval = setInterval(() => {
+    if (globalThis.document?.visibilityState !== 'hidden') void run()
+  }, SNAPSHOT_REFETCH_MS)
+
+  const onRefetch = () => {
+    if (globalThis.document?.visibilityState !== 'hidden') void run()
+  }
+
+  globalThis.window?.addEventListener('focus', onRefetch)
+  globalThis.window?.addEventListener('online', onRefetch)
+  globalThis.document?.addEventListener('visibilitychange', onRefetch)
+
+  return () => {
+    stopped = true
+    clearInterval(interval)
+    if (retryTimer !== undefined) clearTimeout(retryTimer)
+    controller?.abort()
+    globalThis.window?.removeEventListener('focus', onRefetch)
+    globalThis.window?.removeEventListener('online', onRefetch)
+    globalThis.document?.removeEventListener('visibilitychange', onRefetch)
   }
 }
 
@@ -62,11 +108,11 @@ export function audienceMarketView(
 }
 
 export function applySnapshotQueryResult(
-  result: { error: unknown; isFetched: boolean },
+  result: { error: Error | undefined; isFetched: boolean },
   setWarning: (warning: string | undefined) => void,
 ): void {
   if (!result.isFetched) return
-  const failure = toError(result.error)
+  const failure = result.error
   if (failure instanceof DeploymentMismatchError) {
     // The snapshot has already been hydrated when it could be read, so a reload that is
     // declined costs the reader nothing and is not worth a banner -- nor is one an earlier,
@@ -112,9 +158,9 @@ export function latestSelectionReporter(
  * spares the owner a full public sync they never see.
  */
 export function useAudienceMarket(audience: SnapshotAudience | undefined) {
-  const tickerQuery = useLiveQuery({ query: (query) => query.from({ ticker: tickerCollection }) })
-  const snapshotQuery = useLiveQuery({ query: (query) => query.from({ snapshot: offlineSnapshotCollection }) })
-  const preferenceQuery = useLiveQuery({ query: (query) => query.from({ preference: preferenceCollection }) })
+  const tickerQuery = useCollection(tickerCollection)
+  const snapshotQuery = useCollection(offlineSnapshotCollection)
+  const preferenceQuery = useCollection(preferenceCollection)
   const [bootstrappedAudience, setBootstrappedAudience] = useState<SnapshotAudience>()
   const [warning, setWarning] = useState<string>()
   // A selection that could not be saved is not stale market data, so it keeps its own state
@@ -123,10 +169,10 @@ export function useAudienceMarket(audience: SnapshotAudience | undefined) {
   const [selectionReporter] = useState(() => latestSelectionReporter(setSelectionError))
   const { snapshot, tickers } = audienceMarketView(
     audience ?? 'public',
-    snapshotQuery.data ?? [],
-    tickerQuery.data ?? [],
+    snapshotQuery.data,
+    tickerQuery.data,
   )
-  const preference = (preferenceQuery.data ?? [])[0]
+  const preference = preferenceQuery.data[0]
 
   // A visitor's own cached market has no bearing on who they turn out to be, so it is drawn
   // while the session check runs. An owner's cache waits for the answer.
@@ -138,8 +184,7 @@ export function useAudienceMarket(audience: SnapshotAudience | undefined) {
   useEffect(() => {
     if (!audience) return
     let cancelled = false
-    let unsubscribe = () => {}
-    let queryClient: QueryClient | undefined
+    let stopPoller = () => {}
 
     void (async () => {
       // Local storage is only one bootstrap source. A corrupt or unavailable offline
@@ -150,26 +195,19 @@ export function useAudienceMarket(audience: SnapshotAudience | undefined) {
         if (!cancelled) setWarning('Saved market data could not be restored. Trying the network instead.')
       }
       if (cancelled) return
-      // One client per hook instance: query-core focus/reconnect/interval is what pushes a
-      // new snapshot into the local collection while this tab stays open.
-      queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      // Focus and reconnect reach a query only through a mounted client. Unmounted, the
-      // `refetchOnWindowFocus` and `refetchOnReconnect` below were inert, and a tab brought back
-      // after a deploy waited out the interval before it could learn it was running old code.
-      queryClient.mount()
-      const observer = new QueryObserver(queryClient, snapshotSyncQueryOptions(audience))
-      unsubscribe = observer.subscribe((result) => {
-        if (cancelled) return
-        applySnapshotQueryResult(result, setWarning)
-        if (result.isFetched) setBootstrappedAudience(audience)
-      })
+      stopPoller = startSnapshotPoller(
+        async (signal) => { await syncFromCloud(audience, signal) },
+        (result) => {
+          if (cancelled) return
+          applySnapshotQueryResult(result, setWarning)
+          if (result.isFetched) setBootstrappedAudience(audience)
+        },
+      )
     })()
 
     return () => {
       cancelled = true
-      unsubscribe()
-      queryClient?.unmount()
-      queryClient?.clear()
+      stopPoller()
     }
   }, [audience])
 

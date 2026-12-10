@@ -1,6 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { SpiceApp } from '../components/spice-app'
+import { BrandMark } from '../components/wordmark'
+import { PUBLIC_SNAPSHOT_URL } from '../deployment'
 import { appViewHead, isAppViewPath, WATCH_SUMMARY_ID } from '../domain/site'
 
 /**
@@ -8,13 +10,13 @@ import { appViewHead, isAppViewPath, WATCH_SUMMARY_ID } from '../domain/site'
  * market, favorites, viewer and live-feed state, so moving between the views swaps only the
  * outlet and never remounts or refetches what they share.
  *
- * TanStack DB's browser-backed collections intentionally make this app shell client-rendered;
+ * Browser-backed reactive stores intentionally make this app shell client-rendered;
  * API routes and scheduled Workers remain server-rendered. The views inherit that from here.
  */
 export const Route = createFileRoute('/_app')({
   ssr: false,
   component: SpiceApp,
-  pendingComponent: WatchSummarySlot,
+  pendingComponent: AppShellPlaceholder,
   /*
    * On the server the router stops collecting heads at the first client-rendered match, which is
    * this layout, so a view's own `head` never reached the document it is served in and every
@@ -24,16 +26,41 @@ export const Route = createFileRoute('/_app')({
    */
   head: ({ matches }) => {
     const view = matches.at(-1)?.fullPath
-    return view !== undefined && isAppViewPath(view) ? appViewHead(view) : {}
+    // Starts the public boot read alongside the app shell bundle, without preloading it on
+    // static legal or server-rendered pages. `syncFromCloud` only reuses this preload while
+    // both sides stay a plain CORS fetch, so keep `crossOrigin` here and request headers off
+    // the initial public read there.
+    const links = [{
+      as: 'fetch' as const,
+      crossOrigin: 'anonymous' as const,
+      href: PUBLIC_SNAPSHOT_URL,
+      rel: 'preload',
+    }]
+    return view !== undefined && isAppViewPath(view) ? { ...appViewHead(view), links } : { links }
   },
 })
 
 /**
- * What the server renders in place of the client-only shell. Empty here; on `/watch` the Worker
- * fills it with a plain reading of the public snapshot (`server/watch-summary.ts`) so the
- * document is not blank without JavaScript. The browser keeps that markup through hydration --
- * the HTML string is not diffed -- and the app replaces the slot once it mounts.
+ * What the server renders in place of the client-only shell. Matching the top bar's geometry lets
+ * every app view paint its header immediately without layout shift when the live shell hydrates;
+ * on `/watch` the Worker also fills `#watch-summary` with a plain reading of the public snapshot
+ * (`server/watch-summary.ts`) so the document is readable without JavaScript.
  */
-function WatchSummarySlot() {
-  return <div dangerouslySetInnerHTML={{ __html: '' }} id={WATCH_SUMMARY_ID} suppressHydrationWarning />
+function AppShellPlaceholder() {
+  return (
+    <div className="app-viewport">
+      <div className="app-shell">
+        <header className="top-bar">
+          <a className="brand" href="/watch">
+            <BrandMark />
+          </a>
+        </header>
+        <div className="text-sm">
+          <main id="main-content" className="main-content">
+            <div dangerouslySetInnerHTML={{ __html: '' }} id={WATCH_SUMMARY_ID} suppressHydrationWarning />
+          </main>
+        </div>
+      </div>
+    </div>
+  )
 }

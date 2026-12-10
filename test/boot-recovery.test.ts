@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 
 import { BOOT_RECOVERY_COOKIE, bootRecoveryScript } from '../src/boot-recovery'
-import { STORAGE_PURGE_COOKIE } from '../src/domain/storage-purge'
+import { hasStoragePurge, STORAGE_PURGE_COOKIE } from '../src/domain/storage-purge'
 
 const DELAY_MS = 10_000
 const COOLDOWN_MS = 600_000
@@ -161,5 +161,18 @@ describe('boot recovery guard', () => {
     await page.elapse(DELAY_MS)
 
     expect(page.reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('storage purge receipt', () => {
+  it('reads the receipt among other cookies and accepts only the current generation', () => {
+    expect(hasStoragePurge(`a=1;${STORAGE_PURGE_COOKIE}=1 ; b=2`)).toBe(true)
+    expect(hasStoragePurge(`better-auth.session=x; ${STORAGE_PURGE_COOKIE}=1`)).toBe(true)
+    expect(hasStoragePurge(null)).toBe(false)
+    expect(hasStoragePurge('')).toBe(false)
+    expect(hasStoragePurge(`${STORAGE_PURGE_COOKIE}=0`)).toBe(false)
+    expect(hasStoragePurge(`${STORAGE_PURGE_COOKIE}`)).toBe(false)
+    expect(hasStoragePurge(`x${STORAGE_PURGE_COOKIE}=1`)).toBe(false)
+    expect(hasStoragePurge(`${STORAGE_PURGE_COOKIE}=1`, '2')).toBe(false)
   })
 })

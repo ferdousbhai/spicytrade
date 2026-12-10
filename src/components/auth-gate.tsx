@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { Alert, AlertDescription, AlertTitle } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
 import { Spinner } from '#/components/ui/spinner'
-import { authClient } from '../data/auth-client'
 import { toError } from '../domain/failure'
 import { BrandMark } from './wordmark'
 
@@ -115,6 +114,7 @@ export function GoogleSignInButton(
     setSubmitting(true)
     setSignInError(undefined)
     try {
+      const { authClient } = await import('../data/auth-client')
       const result = await authClient.signIn.social({ provider: 'google', callbackURL })
       if (result.error) throw new Error(result.error.message ?? 'Google sign-in failed')
     } catch (signInFailure) {

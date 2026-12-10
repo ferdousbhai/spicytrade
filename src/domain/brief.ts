@@ -32,12 +32,12 @@ const MAX_BRIEF_LINKS = BRIEF_ENVELOPE.links
  * A headline is the link's text on the brief: one line on a desktop and at most a few wrapped
  * lines at phone width. Longer than this is a page's body, not its headline.
  */
-export const MAX_BRIEF_LINK_TITLE_LENGTH = BRIEF_ENVELOPE.linkTitle
+const MAX_BRIEF_LINK_TITLE_LENGTH = BRIEF_ENVELOPE.linkTitle
 /**
  * A snippet is the short paragraph under a headline that says why it moved: a few sentences, a
  * handful of lines at phone width. Longer is an excerpt of the article rather than its summary.
  */
-export const MAX_BRIEF_LINK_SNIPPET_LENGTH = BRIEF_ENVELOPE.linkSnippet
+const MAX_BRIEF_LINK_SNIPPET_LENGTH = BRIEF_ENVELOPE.linkSnippet
 /** High conviction only: a brief that argues more names than this is a screener dump. */
 const MAX_BRIEF_RECOMMENDATIONS = BRIEF_ENVELOPE.recommendations
 /** A model id as its runtime names it, one line on the cover beside the date. */
@@ -81,12 +81,12 @@ export const BriefLinkSchema = z.strictObject({
  * opened or closed is a recommendation above, never a review. The reason is untrusted model text
  * held to one line, and it is why a day with no trade still has something to read.
  */
-export const BRIEF_REVIEW_DECISIONS = ['hold', 'pass'] as const
+const BRIEF_REVIEW_DECISIONS = ['hold', 'pass'] as const
 /** A day's research weighs a few dozen names at most; more than this is a screener dump. */
 const MAX_BRIEF_REVIEWED = BRIEF_ENVELOPE.reviewed
 /** A reason is a few sentences under the name, the same handful of lines a link's snippet gets. */
 const MAX_BRIEF_REVIEW_REASON_LENGTH = BRIEF_ENVELOPE.reviewReason
-export const BriefReviewSchema = z.strictObject({
+const BriefReviewSchema = z.strictObject({
   symbol: EquitySymbolSchema,
   decision: z.enum(BRIEF_REVIEW_DECISIONS),
   reason: BriefTextSchema(MAX_BRIEF_REVIEW_REASON_LENGTH),

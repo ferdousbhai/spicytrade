@@ -1,8 +1,17 @@
 import { Link } from '@tanstack/react-router'
 
-import { catalystKindName, catalystSourceLink, catalystTimingLabel, type Catalyst } from '../domain/catalyst'
-import { formatMarketMetric, formatMarketPrice, issuerName, MARKET_STATE_LABELS, type PublicTicker } from '../domain/market'
-import { type SymbolPageData } from '../domain/public-page'
+import type { Catalyst } from '../domain/catalyst'
+import {
+  catalystKindName,
+  catalystSourceLink,
+  catalystTimingLabel,
+  formatMarketMetric,
+  formatMarketPrice,
+  MARKET_STATE_LABELS,
+} from '../domain/display-format'
+import { issuerName } from '../domain/issuer-name'
+import type { PublicTicker } from '../domain/market'
+import type { SymbolPageData } from '../domain/public-page'
 import { Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime } from './ny-time'
 import { SitePage } from './site-page'

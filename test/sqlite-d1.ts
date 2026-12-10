@@ -8,7 +8,7 @@ import { d1Result, unsupportedDatabase, unsupportedStatement } from './fake-d1'
 
 const D1_LIKE_PATTERN_MAX_BYTES = 50
 
-type BoundStatement = D1PreparedStatement & { __run: () => Promise<D1Result> }
+type BoundStatement = D1PreparedStatement & { __runSync: () => D1Result }
 
 type SqlInput = null | number | bigint | string
 
@@ -22,14 +22,16 @@ function sqlInputs(values: readonly unknown[]): SqlInput[] {
 
 function prepared(statement: StatementSync, values: unknown[] = []): BoundStatement {
   const inputs = sqlInputs(values)
-  const run = async () => {
+  const runSync = <T>(): D1Result<T> => {
     const result = statement.run(...inputs)
-    return d1Result([], Number(result.changes))
+    return d1Result<T>([], Number(result.changes))
   }
   return {
     ...unsupportedStatement(),
     // D1's batch answers a query with its rows, as `all()` would, and a write with its count.
-    __run: async () => statement.columns().length > 0 ? d1Result(statement.all(...inputs)) : run(),
+    // Synchronous execution keeps concurrent `Promise.all([db.batch(...), db.batch(...)])` calls
+    // from interleaving transactions on the single in-memory SQLite connection.
+    __runSync: () => statement.columns().length > 0 ? d1Result(statement.all(...inputs)) : runSync(),
     all: async <T>() => {
       // SAFETY: this test adapter mirrors D1: each caller owns the row type supplied to `all<T>()`.
       return d1Result(statement.all(...inputs) as T[])
@@ -41,7 +43,7 @@ function prepared(statement: StatementSync, values: unknown[] = []): BoundStatem
       // SAFETY: this test adapter mirrors D1: each caller owns the selected `first<T>()` contract.
       return (column ? row[column] : row) as T
     },
-    run,
+    run: async () => runSync(),
   }
 }
 
@@ -61,10 +63,10 @@ function sqliteD1(sql: readonly string[]) {
       sqlite.exec('BEGIN IMMEDIATE')
       try {
         for (const candidate of statements) {
-          // SAFETY: this database produces every statement through `prepared`, which attaches `__run`.
+          // SAFETY: this database produces every statement through `prepared`, which attaches `__runSync`.
           const statement = candidate as BoundStatement
-          // SAFETY: `__run` has the same result envelope as D1; batch callers own their generic row type.
-          results.push(await statement.__run() as D1Result<T>)
+          // SAFETY: `__runSync` has the same result envelope as D1; batch callers own their generic row type.
+          results.push(statement.__runSync() as D1Result<T>)
         }
         sqlite.exec('COMMIT')
       } catch (cause) {

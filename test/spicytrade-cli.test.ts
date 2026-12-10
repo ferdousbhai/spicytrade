@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { fakeSecretTool } from './fake-secret-tool.ts'
+import { fakeSecretTool, isolatedTestPath } from './fake-secret-tool.ts'
 import { closeLoopback, listenLoopback } from './loopback.ts'
 
 /*
@@ -29,8 +29,6 @@ const CLI = 'ops/spicytrade/spicytrade.mjs'
  * since neither PATH nor the temporary home leads to it.
  */
 const SPICYTRADE = resolve(CLI)
-/** The PATH every run gets: the fakes, this test's own node, and the system directories. */
-const TEST_PATH = (bin: string) => `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`
 
 /** A signed-in computer with tastytrade connected through spicytrade's app. */
 const CONNECTED = { 'spicytrade/mcp-token': OLD_TOKEN, 'tastytrade/app-refresh-token': APP_REFRESH_TOKEN }
@@ -143,6 +141,7 @@ function toolCalls(calls: WorkerCall[]) {
 type Machine = {
   bin: string
   home: string
+  path: string
   state: string
   workspace: string
 }
@@ -164,7 +163,8 @@ async function fakeMachine(keyring: Record<string, string>, agents: Agent[] = []
   await writeFile(join(bin, 'xdg-open'), `#!/usr/bin/env bash\necho "$1" > '${state}/opened'\n`)
   for (const agent of agents) await writeFile(join(bin, agent), `#!/usr/bin/env bash\necho "${agent} $*" >> '${state}/${AGENT_RUNS}'\n`)
   for (const tool of ['xdg-open', ...agents]) await chmod(join(bin, tool), 0o755)
-  const machine = { bin, home, state, workspace }
+  const path = await isolatedTestPath(bin)
+  const machine = { bin, home, path, state, workspace }
   machines.push(machine)
   return machine
 }
@@ -190,7 +190,7 @@ function run(
   const environment = {
     ...inherited,
     HOME: machine.home,
-    PATH: TEST_PATH(machine.bin),
+    PATH: machine.path,
     SPICYTRADE_MCP_URL: `http://127.0.0.1:${workerPort}/mcp`,
     SPICYTRADE_WORKSPACE: machine.workspace,
     ...env,
@@ -632,7 +632,7 @@ describe('the skill that tells an agent about spicytrade', () => {
       expect(await readdir(machine.state)).not.toContain(AGENT_RUNS)
     }
     // The fakes do record a run, so the check above -- made after every test in this file -- could fail.
-    expect(spawnSync(join(machine.bin, 'claude'), ['--version'], { env: { PATH: TEST_PATH(machine.bin) } }).status).toBe(0)
+    expect(spawnSync(join(machine.bin, 'claude'), ['--version'], { env: { PATH: machine.path } }).status).toBe(0)
     expect(await readFile(join(machine.state, AGENT_RUNS), 'utf8')).toBe('claude --version\n')
     await rm(join(machine.state, AGENT_RUNS))
   }, 120_000)
@@ -1041,7 +1041,7 @@ exit 1
 `)
     await chmod(join(machine.bin, 'curl'), 0o755)
     const child = spawn('bash', ['public/install.sh', '--connector-only'], {
-      env: { ...process.env, HOME: machine.home, XDG_DATA_HOME: join(machine.home, '.local', 'share'), PATH: TEST_PATH(machine.bin) },
+      env: { ...process.env, HOME: machine.home, XDG_DATA_HOME: join(machine.home, '.local', 'share'), PATH: machine.path },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     children.push(child)

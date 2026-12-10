@@ -1,6 +1,5 @@
 import { memo, useCallback, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpRight, CaretRight, MagnifyingGlass, Star, X } from '@phosphor-icons/react/ssr'
-import { matchSorter } from 'match-sorter'
+import { ArrowDown, ArrowUp, ArrowUpRight, CaretRight, MagnifyingGlass, Star, X } from './icons'
 
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader } from '#/components/ui/card'
@@ -799,6 +798,39 @@ function SortControl({
   )
 }
 
+function isSubsequence(haystack: string, needle: string): boolean {
+  let cursor = 0
+  for (let index = 0; index < haystack.length && cursor < needle.length; index += 1) {
+    if (haystack[index] === needle[cursor]) cursor += 1
+  }
+  return cursor === needle.length
+}
+
+function matchRank(field: string, needle: string): number {
+  if (field === needle) return 5
+  if (field.startsWith(needle)) return 4
+  if (field.includes(` ${needle}`) || field.includes(`-${needle}`) || field.includes(`/${needle}`)) return 3
+  if (field.includes(needle)) return 2
+  return isSubsequence(field, needle) ? 1 : 0
+}
+
+/** Rank loaded tickers against a search query: exact symbol first, then prefix, word, contains, fuzzy. */
+function rankMatchedTickers(tickers: readonly Ticker[], query: string): Ticker[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return [...tickers]
+  const scored: Array<{ index: number; rank: number; ticker: Ticker }> = []
+  for (let index = 0; index < tickers.length; index += 1) {
+    const ticker = tickers[index]!
+    const symbolRank = matchRank(ticker.symbol.toLowerCase(), needle)
+    const nameRank = matchRank(ticker.name.toLowerCase(), needle)
+    // Prefer a symbol hit over an equal-tier name hit (e.g. exact symbol META over name prefix).
+    const rank = Math.max(symbolRank * 2, nameRank * 2 - 1)
+    if (rank > 0) scored.push({ index, rank, ticker })
+  }
+  scored.sort((left, right) => right.rank - left.rank || left.index - right.index)
+  return scored.map((entry) => entry.ticker)
+}
+
 export function MarketScreen({
   activeWatchlist,
   catalysts,
@@ -810,13 +842,13 @@ export function MarketScreen({
   tickers,
 }: {
   activeWatchlist: Watchlist
-  catalysts: Catalyst[]
+  catalysts: readonly Catalyst[]
   onSelectTicker: (symbol: string, lookup?: PublicSymbolLookup) => void
   onTogglePinned: (symbol: string, lookup?: PublicSymbolLookup) => void
   pinnedSymbols: readonly string[]
   brief?: DailyBrief
   selected: Ticker
-  tickers: Ticker[]
+  tickers: readonly Ticker[]
 }) {
   const marketDay = marketDate()
   // Every catalyst label here is day-granular, so the screen's clock advances only with the
@@ -840,7 +872,7 @@ export function MarketScreen({
   }, [tickers])
   const trimmedQuery = equitySymbolFromModelText(query) ?? query.trim()
   const matched = useMemo(() => trimmedQuery
-    ? matchSorter(tickers, trimmedQuery, { keys: ['symbol', 'name'] })
+    ? rankMatchedTickers(tickers, trimmedQuery)
     : activeWatchlist.symbols.flatMap((symbol) => {
         const ticker = tickersBySymbol.get(symbol)
         return ticker ? [ticker] : []
@@ -849,17 +881,19 @@ export function MarketScreen({
   const unlisted = Boolean(trimmedQuery) && !tickersBySymbol.has(trimmedQuery)
   const search = useSymbolSearch(trimmedQuery, unlisted)
   const lookup = search.status === 'found' ? search.lookup : undefined
-  const found = lookup && tickerFromPublic(lookup.ticker)
-  const universe = found && !matched.some((ticker) => ticker.symbol === found.symbol)
-    ? [found, ...matched]
-    : matched
+  const found = useMemo(() => lookup && tickerFromPublic(lookup.ticker), [lookup])
   const relevance = Boolean(trimmedQuery) && !searchSort
   // Favorites always lead, under every sort and search; the metric or relevance orders within
   // each group. Keeping the reader's own picks on top is the point of favoriting.
-  const watchTickers = [...universe].sort((left, right) =>
-    Number(pinned.has(right.symbol)) - Number(pinned.has(left.symbol))
-    || (relevance ? 0 : compareBySort(left, right, sort)
-      || left.symbol.localeCompare(right.symbol)))
+  const watchTickers = useMemo(() => {
+    const universe = found && !matched.some((ticker) => ticker.symbol === found.symbol)
+      ? [found, ...matched]
+      : matched
+    return [...universe].sort((left, right) =>
+      Number(pinned.has(right.symbol)) - Number(pinned.has(left.symbol))
+      || (relevance ? 0 : compareBySort(left, right, sort)
+        || left.symbol.localeCompare(right.symbol)))
+  }, [found, matched, pinned, relevance, sort])
   const selectResult = useCallback((symbol: string) => {
     onSelectTicker(symbol, lookup?.ticker.symbol === symbol ? lookup : undefined)
   }, [onSelectTicker, lookup])
@@ -890,7 +924,7 @@ export function MarketScreen({
     const merged = new Map([...partial, ...focusedRead.catalysts].map((row) => [row.id, row]))
     return [...merged.values()]
   }, [catalysts, catalystSearch.catalysts, focusedRead.catalysts, focusedRead.symbol, looked])
-  const nextCatalysts = nextCatalystsBySymbol(visibleCatalysts, now)
+  const nextCatalysts = useMemo(() => nextCatalystsBySymbol(visibleCatalysts, now), [now, visibleCatalysts])
   // Choosing a sort, from a header or the phone's control, leaves search relevance behind.
   const applySort = (next: Sort) => {
     setSort(next)
@@ -899,7 +933,7 @@ export function MarketScreen({
   const toggleSort = (column: SortColumn) => applySort(sort.key === column.key
     ? { direction: sort.direction === 'asc' ? 'desc' : 'asc', key: column.key }
     : { direction: column.defaultDirection, key: column.key })
-  const pinnedTickers = tickers.filter((ticker) => pinned.has(ticker.symbol))
+  const pinnedTickers = useMemo(() => tickers.filter((ticker) => pinned.has(ticker.symbol)), [pinned, tickers])
   const selectedVerdict = volatilityVerdict(selected)
   const selectedCopy = verdictCopy[selectedVerdict]
   const selectedAsset = assetLabel(selected)

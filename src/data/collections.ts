@@ -1,4 +1,3 @@
-import { createCollection, localOnlyCollectionOptions, localStorageCollectionOptions } from '@tanstack/react-db'
 import { z } from 'zod'
 
 import { EquitySymbolSchema } from '../domain/instrument'
@@ -30,6 +29,7 @@ import { MAX_LIVE_STREAM_SYMBOLS } from '../domain/watchlist'
 import { OWNER_SNAPSHOT_URL, PUBLIC_SNAPSHOT_URL } from '../deployment'
 import { browserStorage, type EnumerableStorage } from './browser-storage'
 import { clearDeploymentReload, DeploymentMismatchError, newerResponseDeployment } from './deployment'
+import { createReactiveCollection, type PersistedMutation } from './reactive-store'
 
 // One versioned row now commits the audience and complete server snapshot together.
 // Earlier versions spread one snapshot across five independently persisted collections.
@@ -98,44 +98,28 @@ const OfflineSnapshotSchema = z.object({
   snapshot: MarketSnapshotSchema,
 })
 
-export const offlineSnapshotCollection = createCollection(
-  localStorageCollectionOptions({
-    id: 'spice-offline-snapshot',
-    storageKey: OFFLINE_SNAPSHOT_STORAGE_KEY,
-    storage: browserStorage,
-    schema: OfflineSnapshotSchema,
-    getKey: (record) => record.id,
-    startSync: true,
-    // Module-level state for the page's lifetime: never garbage-collected, so always loaded.
-    gcTime: 0,
-  }),
-)
+export const offlineSnapshotCollection = createReactiveCollection({
+  getKey: (record) => record.id,
+  schema: OfflineSnapshotSchema,
+  storage: browserStorage,
+  storageKey: OFFLINE_SNAPSHOT_STORAGE_KEY,
+})
 
 /**
  * The persisted snapshot makes startup cache-first. DXLink ticks stay in this in-memory overlay so
  * mobile browsers are not forced through a synchronous localStorage write for every market event.
  */
-export const tickerCollection = createCollection(
-  localOnlyCollectionOptions<typeof TickerSchema, string>({
-    id: 'spice-live-tickers',
-    schema: TickerSchema,
-    getKey: (ticker) => ticker.symbol,
-  }),
-)
+export const tickerCollection = createReactiveCollection({
+  getKey: (ticker) => ticker.symbol,
+  schema: TickerSchema,
+})
 
-export const preferenceCollection = createCollection(
-  localStorageCollectionOptions({
-    id: 'spice-preferences',
-    storageKey: 'spice.preferences.v2',
-    storage: browserStorage,
-    schema: PreferenceSchema,
-    getKey: (preference) => preference.id,
-    startSync: true,
-    gcTime: 0,
-  }),
-)
-
-type PersistedMutation = { isPersisted: { promise: Promise<unknown> } }
+export const preferenceCollection = createReactiveCollection({
+  getKey: (preference) => preference.id,
+  schema: PreferenceSchema,
+  storage: browserStorage,
+  storageKey: 'spice.preferences.v2',
+})
 
 export function selectLiveMarketSymbols(
   selectedSymbol: string | undefined,

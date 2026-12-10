@@ -2,9 +2,8 @@ import { HeadContent, Link, Scripts, createRootRoute, useRouter } from '@tanstac
 import { useEffect, useState } from 'react'
 
 import { SitePage } from '#/components/site-page'
-import { TooltipProvider } from '#/components/ui/tooltip'
 import { bootRecoveryScript } from '../boot-recovery'
-import { PUBLIC_SNAPSHOT_URL } from '../deployment'
+import geistLatinFont from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import appCss from '../styles.css?url'
 import { SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN } from '../domain/site'
 
@@ -49,13 +48,11 @@ export const Route = createRootRoute({
       { name: 'twitter:image', content: `${SITE_ORIGIN}/spice-mark-512.png` },
     ],
     links: [
-      // Starts the public boot read alongside the bundle. `syncFromCloud` only reuses this
-      // preload while both sides stay a plain CORS fetch, so keep `crossOrigin` here and
-      // request headers off the public read there.
       {
         rel: 'preload',
-        href: PUBLIC_SNAPSHOT_URL,
-        as: 'fetch',
+        href: geistLatinFont,
+        as: 'font',
+        type: 'font/woff2',
         crossOrigin: 'anonymous',
       },
       {
@@ -104,7 +101,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: bootRecoveryScript() }} nonce={nonce} suppressHydrationWarning />
       </head>
       <body>
-        <TooltipProvider>{children}</TooltipProvider>
+        {children}
         <BootSignal />
         <LegacyServiceWorkerRetirement />
 

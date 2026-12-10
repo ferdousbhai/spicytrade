@@ -104,6 +104,8 @@ describe('source-specific tastytrade market storage', () => {
     })
     const database: D1Database = {
       ...unsupportedDatabase(),
+      batch: async <T = unknown>(statements: D1PreparedStatement[]) =>
+        Promise.all(statements.map((statement) => statement.all<T>())),
       prepare: vi.fn((sql: string) => ({
         ...unsupportedStatement(),
         bind: () => ({

@@ -1,6 +1,5 @@
 import handler from '@tanstack/react-start/server-entry'
 
-import { handleWellKnownDiscovery } from './server/auth'
 import { type AppEnv } from './server/env'
 import { finalizeDocumentResponse } from './server/http'
 import { createNonce } from './server/security-headers'
@@ -11,15 +10,14 @@ import { MCP_PATH } from './domain/site'
 import { errorName, toError } from './domain/failure'
 
 /*
- * The MCP surface and the scheduled jobs are loaded when a request needs them rather than when
- * the isolate starts. Each pulls a large dependency graph — the MCP server, the broker client,
- * the research pipeline — that a visitor fetching the market never runs, and a cold isolate pays
- * for every module it evaluates before it can answer anyone. Auth is not among them: this file
- * and `http.ts` import `./server/auth` statically, so better-auth is in the startup graph already
- * and OAuth discovery is imported statically.
+ * Heavy sub-surfaces (auth, MCP, snapshot cache, scheduled jobs) are loaded when a request needs
+ * them rather than when the isolate starts. Each pulls a large dependency graph (better-auth,
+ * kysely, MCP server, broker client, research pipeline) that an ordinary public request never
+ * runs, and a cold isolate pays for every module it evaluates before it can answer anyone.
  */
+const authSurface = () => import('./server/auth')
 const mcpSurface = () => import('./server/mcp')
-// Same reasoning: only a `/watch` document reads the snapshot on the server, through the broker client.
+// Only a `/watch` document reads the snapshot on the server, through the broker client.
 const publicSnapshotCache = () => import('./server/public-snapshot-cache')
 
 export { BriefPublisher } from './server/brief-publisher'
@@ -34,7 +32,7 @@ export default {
     // OAuth discovery. An MCP client reads these before it can authenticate at all, and only
     // ever at the origin.
     if (url.pathname.startsWith('/.well-known/')) {
-      const discovery = await handleWellKnownDiscovery(request, env)
+      const discovery = await (await authSurface()).handleWellKnownDiscovery(request, env)
       if (discovery) return discovery
     }
     // The tool surface for the agent each caller runs on their own machine -- the owner, any

@@ -1,5 +1,6 @@
-import { type DailyBrief } from '../domain/brief'
-import { issuerName, type PublicTicker } from '../domain/market'
+import type { DailyBrief } from '../domain/brief'
+import { issuerName } from '../domain/issuer-name'
+import type { PublicTicker } from '../domain/market'
 import { BRIEF_ARCHIVE_PATH, briefPagePath, pageTitle, SITE_NAME, SITE_ORIGIN, symbolPagePath } from '../domain/site'
 import { formatCalendarDay } from './ny-time'
 

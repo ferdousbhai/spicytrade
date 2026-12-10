@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { tastytradeCallback } from '../server/broker-consents'
 import { appEnv } from '../server/worker-env'
 
 /**
@@ -10,7 +9,7 @@ import { appEnv } from '../server/worker-env'
 export const Route = createFileRoute('/api/brokers/tastytrade/callback')({
   server: {
     handlers: {
-      GET: ({ request }) => tastytradeCallback(request, appEnv),
+      GET: async ({ request }) => (await import('../server/broker-consents')).tastytradeCallback(request, appEnv),
     },
   },
 })

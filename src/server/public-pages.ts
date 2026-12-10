@@ -5,7 +5,7 @@ import { listDailyBriefs, readAdjacentBriefDates, readDailyBriefOn } from './dai
 import { type AppEnv } from './env'
 import { loadStoredPublicMarketUniverse } from './public-market-universe'
 import { brokerApi, loadStoredPublicSymbol } from './tastytrade'
-import { readStoredMarketRecords } from './tastytrade-market-store'
+import { readStoredQuotedSymbols } from './tastytrade-market-store'
 
 /*
  * What the server-rendered public pages read. Every function here is a read over rows already
@@ -40,30 +40,47 @@ export async function readSymbolPage(env: AppEnv, symbol: string, now = new Date
 /** The brief published for one market date with its archive neighbours, or `null` for none. */
 export async function readBriefPage(env: AppEnv, marketDate: string): Promise<BriefPageData | null> {
   const db = database(env)
-  const [brief, adjacent] = await Promise.all([readDailyBriefOn(db, marketDate), readAdjacentBriefDates(db, marketDate)])
+  const [brief, adjacent, universe] = await Promise.all([
+    readDailyBriefOn(db, marketDate),
+    readAdjacentBriefDates(db, marketDate),
+    loadStoredPublicMarketUniverse(env).catch((error) => ({ error })),
+  ])
   if (!brief) return null
+  const mentioned = [
+    ...brief.recommendations.map((recommendation) => recommendation.symbol),
+    ...(brief.reviewed ?? []).map((review) => review.symbol),
+  ]
+  if (!mentioned.length) {
+    return {
+      brief,
+      newerMarketDate: adjacent.newer,
+      olderMarketDate: adjacent.older,
+      symbolsWithPages: [],
+    }
+  }
+  if ('error' in universe) throw universe.error
   return {
     brief,
     newerMarketDate: adjacent.newer,
     olderMarketDate: adjacent.older,
-    symbolsWithPages: await symbolsWithPages(env, [
-      ...brief.recommendations.map((recommendation) => recommendation.symbol),
-      ...(brief.reviewed ?? []).map((review) => review.symbol),
-    ]),
+    symbolsWithPages: await symbolsWithPages(env, universe.symbols, mentioned),
   }
 }
 
 /**
- * Which of these symbols the stored public snapshot shows -- listed in the published universe
- * and holding a stored quote, the same two conditions `loadStoredPublicSymbol` answers a page on.
+ * Which of these symbols the stored public snapshot shows (listed in the published universe
+ * and holding a stored quote, the same two conditions `loadStoredPublicSymbol` answers a page on).
  */
-async function symbolsWithPages(env: AppEnv, symbols: readonly string[]): Promise<string[]> {
-  if (!symbols.length) return []
-  const universe = new Set((await loadStoredPublicMarketUniverse(env)).symbols)
+async function symbolsWithPages(
+  env: AppEnv,
+  universeSymbols: readonly string[],
+  symbols: readonly string[],
+): Promise<string[]> {
+  const universe = new Set(universeSymbols)
   const listed = [...new Set(symbols)].filter((symbol) => universe.has(symbol))
   if (!listed.length) return []
-  const { quotes } = await readStoredMarketRecords(env, listed)
-  return listed.filter((symbol) => quotes.has(symbol))
+  const quoted = await readStoredQuotedSymbols(env, listed)
+  return listed.filter((symbol) => quoted.has(symbol))
 }
 
 /** Every published brief's market date, traded names and reviewed names, newest first. */

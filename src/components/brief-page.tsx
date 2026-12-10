@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
-import { type BriefRecommendation } from '../domain/brief'
-import { type BriefArchiveEntry, type BriefPageData } from '../domain/public-page'
+import type { BriefRecommendation } from '../domain/brief'
+import type { BriefArchiveEntry, BriefPageData } from '../domain/public-page'
 import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
 import { BriefReviewed } from './brief-review'
@@ -9,7 +9,7 @@ import { Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime } from './ny-time'
 import { SitePage } from './site-page'
 
-export const DIRECTION_LABELS = {
+const DIRECTION_LABELS = {
   bullish: 'Bullish',
   bearish: 'Bearish',
   neutral: 'Neutral',

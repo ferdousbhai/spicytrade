@@ -1,10 +1,25 @@
 import { createServerFn } from '@tanstack/react-start'
 
+import { isValidIsoDate } from '../domain/calendar-date'
+import { parseEquitySymbol } from '../domain/equity-symbol'
 import { errorName, toError } from '../domain/failure'
-import { EquitySymbolSchema } from '../domain/instrument'
-import { IsoDateSchema } from '../domain/iso-date'
-import { readBriefArchive, readBriefPage, readSymbolPage } from './public-pages'
 import { appEnv } from './worker-env'
+
+const publicPages = () => import('./public-pages')
+
+function requireSymbolInput(data: string): string {
+  if (Object.prototype.toString.call(data) !== '[object String]') throw new Error('Invalid symbol')
+  const symbol = parseEquitySymbol(data)
+  if (!symbol) throw new Error('Invalid symbol')
+  return symbol
+}
+
+function requireIsoDateInput(data: string): string {
+  if (Object.prototype.toString.call(data) !== '[object String]' || !isValidIsoDate(data)) {
+    throw new Error('Use a real YYYY-MM-DD date')
+  }
+  return data
+}
 
 /*
  * The server functions the public pages' loaders call. A loader runs on the server for a
@@ -27,12 +42,12 @@ async function publicPageRead<T>(event: string, read: () => Promise<T>): Promise
 }
 
 export const loadSymbolPage = createServerFn({ method: 'GET' })
-  .validator(EquitySymbolSchema)
-  .handler(({ data }) => publicPageRead('SymbolPageUnavailable', () => readSymbolPage(appEnv, data)))
+  .validator(requireSymbolInput)
+  .handler(({ data }) => publicPageRead('SymbolPageUnavailable', async () => (await publicPages()).readSymbolPage(appEnv, data)))
 
 export const loadBriefPage = createServerFn({ method: 'GET' })
-  .validator(IsoDateSchema)
-  .handler(({ data }) => publicPageRead('BriefPageUnavailable', () => readBriefPage(appEnv, data)))
+  .validator(requireIsoDateInput)
+  .handler(({ data }) => publicPageRead('BriefPageUnavailable', async () => (await publicPages()).readBriefPage(appEnv, data)))
 
 export const loadBriefArchive = createServerFn({ method: 'GET' })
-  .handler(() => publicPageRead('BriefArchiveUnavailable', () => readBriefArchive(appEnv)))
+  .handler(() => publicPageRead('BriefArchiveUnavailable', async () => (await publicPages()).readBriefArchive(appEnv)))

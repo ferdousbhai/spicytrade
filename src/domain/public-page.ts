@@ -1,8 +1,8 @@
-import { type DailyBrief } from './brief'
-import { type Catalyst } from './catalyst'
-import { EquitySymbolSchema } from './instrument'
-import { IsoDateSchema } from './iso-date'
-import { type MarketState, type PublicTicker } from './market'
+import type { DailyBrief } from './brief'
+import { isValidIsoDate } from './calendar-date'
+import type { Catalyst } from './catalyst'
+import { parseEquitySymbol } from './equity-symbol'
+import type { MarketState, PublicTicker } from './market'
 
 /*
  * The server-rendered public pages: one per symbol on the public snapshot, one per published
@@ -49,12 +49,12 @@ export type BriefArchiveEntry = {
  * non-canonical address, which the route redirects rather than serving twice.
  */
 export function symbolFromPageAddress(segment: string): { canonical: boolean; symbol: string } | undefined {
-  const parsed = EquitySymbolSchema.safeParse(segment)
-  if (!parsed.success) return undefined
-  return { canonical: parsed.data === segment, symbol: parsed.data }
+  const symbol = parseEquitySymbol(segment)
+  if (!symbol) return undefined
+  return { canonical: symbol === segment, symbol }
 }
 
 /** The market date a brief address names; anything but a real `YYYY-MM-DD` date names no page. */
 export function marketDateFromPageAddress(segment: string): string | undefined {
-  return IsoDateSchema.safeParse(segment).data
+  return isValidIsoDate(segment) ? segment : undefined
 }

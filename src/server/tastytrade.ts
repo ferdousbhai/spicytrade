@@ -599,9 +599,10 @@ export async function loadPublicMarketSnapshot(
 ): Promise<PublicMarketSnapshot> {
   const storedUniverse = await loadStoredPublicMarketUniverse(env)
   const publicSymbols = [...new Set(storedUniverse.symbols)]
-  const [sessionResult, marketFacts] = await Promise.all([
+  const [sessionResult, marketFacts, brief] = await Promise.all([
     tastyRequest(env, '/market-time/equities/sessions/current'),
     loadMarketFacts(env, publicSymbols),
+    loadStoredBrief(env),
   ])
   const syncedAt = new Date().toISOString()
   const session = await cacheProviderSession(env, sessionResult)
@@ -613,7 +614,7 @@ export async function loadPublicMarketSnapshot(
     watchlists,
     tickers: marketFacts.tickers.map(publicTickerFromTicker),
     catalysts: marketFacts.catalysts,
-    brief: await loadStoredBrief(env),
+    brief,
   })
 }
 
@@ -651,7 +652,7 @@ async function cacheProviderSession(env: AppEnv, payload: JsonValue) {
  * schema that parses the result differ, so the stored read model is derived in one place and a
  * fix to it cannot land on one audience and miss the other.
  */
-async function storedSnapshotParts(env: AppEnv, symbols: readonly string[]) {
+async function storedSnapshotParts(env: AppEnv, symbols: readonly string[], includeBrief = true) {
   if (!env.DB || !symbols.length) return undefined
   const [records, catalog, yearCandles, catalysts, session, brief] = await Promise.all([
     readStoredMarketRecords(env, symbols),
@@ -659,7 +660,7 @@ async function storedSnapshotParts(env: AppEnv, symbols: readonly string[]) {
     readYearAgoCloses(env.DB, symbols),
     readUpcomingCatalysts(env, symbols),
     readStoredMarketSession(env),
-    loadStoredBrief(env),
+    includeBrief ? loadStoredBrief(env) : Promise.resolve(undefined),
   ])
   // A quote is what makes a row renderable; a symbol the store has never seen is left out
   // rather than shown at a price of zero.
@@ -722,7 +723,7 @@ async function loadStoredPublicMarketSnapshot(env: AppEnv): Promise<StoredPublic
 }
 
 /** One symbol of the stored public snapshot: its row, its calendar, and the store's instants. */
-export type StoredPublicSymbol = {
+type StoredPublicSymbol = {
   catalysts: PublicMarketSnapshot['catalysts']
   marketState: PublicMarketSnapshot['marketState']
   syncedAt: string
@@ -750,7 +751,7 @@ export async function loadStoredPublicSymbol(env: AppEnv, symbol: string): Promi
   const wanted = EquitySymbolSchema.parse(symbol)
   const universe = await loadStoredPublicMarketUniverse(env)
   if (!universe.symbols.includes(wanted)) return undefined
-  const parts = await storedSnapshotParts(env, [wanted])
+  const parts = await storedSnapshotParts(env, [wanted], false)
   const ticker = parts?.tickers[0]
   if (!parts || !ticker) return undefined
   return {

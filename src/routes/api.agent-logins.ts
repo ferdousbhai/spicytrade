@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { approveAgentLogin, signOutAgentLogin } from '../server/agent-logins'
 import { appEnv } from '../server/worker-env'
 
 /**
@@ -11,8 +10,8 @@ import { appEnv } from '../server/worker-env'
 export const Route = createFileRoute('/api/agent-logins')({
   server: {
     handlers: {
-      DELETE: ({ request }) => signOutAgentLogin(request, appEnv),
-      POST: ({ request }) => approveAgentLogin(request, appEnv),
+      DELETE: async ({ request }) => (await import('../server/agent-logins')).signOutAgentLogin(request, appEnv),
+      POST: async ({ request }) => (await import('../server/agent-logins')).approveAgentLogin(request, appEnv),
     },
   },
 })

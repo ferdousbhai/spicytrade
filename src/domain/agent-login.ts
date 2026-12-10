@@ -43,13 +43,13 @@ export const MAX_PENDING_AGENT_LOGINS_PER_USER = 3
  * same alphabet: both are 32 bytes and so the same 43 characters. The shape follows from the
  * byte count; nothing else about them is checked by shape.
  */
-export const AGENT_LOGIN_RANDOM_BYTES = 32
+const AGENT_LOGIN_RANDOM_BYTES = 32
 const ENCODED_LENGTH = Math.ceil(AGENT_LOGIN_RANDOM_BYTES * 4 / 3)
 export const ConnectVerifierSchema = z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${ENCODED_LENGTH}}$`))
 const ConnectChallengeSchema = ConnectVerifierSchema
 
 /** The code is this many random bytes, typed as hex: eight characters, short enough to type on a phone. */
-export const CONNECT_CODE_BYTES = 4
+const CONNECT_CODE_BYTES = 4
 const CONNECT_CODE_LENGTH = CONNECT_CODE_BYTES * 2
 
 /**

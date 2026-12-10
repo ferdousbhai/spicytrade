@@ -1,4 +1,4 @@
-import { type BriefRecommendation } from '../domain/brief'
+import type { BriefRecommendation } from '../domain/brief'
 import { ThesisMarkdown } from './thesis-markdown'
 
 /** One trade as the published brief carries it: the bold trade line and the thesis. */

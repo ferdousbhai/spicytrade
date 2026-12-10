@@ -39,6 +39,10 @@ function modelContext(): ModelContext | undefined {
   return context?.registerTool instanceof Function ? context : undefined
 }
 
+export function hasWebMcpRegistry(): boolean {
+  return modelContext() !== undefined
+}
+
 /**
  * Registers every tool until `signal` aborts. Returns whether a registry was there. A tool the
  * browser refuses (a name it already holds, say) is skipped rather than taking the rest with it.

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryObserver } from '@tanstack/query-core'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DEPLOYMENT_RELOAD_STORAGE_KEY, DeploymentMismatchError } from '../src/data/deployment'
@@ -9,7 +8,7 @@ import {
   audienceMarketView,
   latestSelectionReporter,
   SNAPSHOT_REFETCH_MS,
-  snapshotSyncQueryOptions,
+  startSnapshotPoller,
 } from '../src/data/use-audience-market'
 import { marketSnapshotFixture } from './fixtures/market'
 
@@ -51,24 +50,17 @@ describe('snapshot sync while a tab stays open', () => {
   it('refetches a visible tab on the public cache lifetime without a focus event', async () => {
     vi.useFakeTimers()
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    const queryFn = vi.fn(async () => ({ ok: true }))
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const observer = new QueryObserver(queryClient, {
-      ...snapshotSyncQueryOptions('public'),
-      queryFn,
-    })
-    const unsubscribe = observer.subscribe(() => undefined)
+    const sync = vi.fn(async () => undefined)
+    const stop = startSnapshotPoller(sync, () => undefined)
     try {
       await vi.advanceTimersByTimeAsync(0)
-      expect(queryFn).toHaveBeenCalledTimes(1)
+      expect(sync).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(SNAPSHOT_REFETCH_MS - 1)
-      expect(queryFn).toHaveBeenCalledTimes(1)
+      expect(sync).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(1)
-      expect(queryFn).toHaveBeenCalledTimes(2)
+      expect(sync).toHaveBeenCalledTimes(2)
     } finally {
-      unsubscribe()
-      observer.destroy()
-      queryClient.clear()
+      stop()
       vi.useRealTimers()
     }
   })

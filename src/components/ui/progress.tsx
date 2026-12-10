@@ -1,53 +1,36 @@
-"use client"
+import { type ComponentProps } from 'react'
 
-import { Progress as ProgressPrimitive } from "@base-ui/react/progress"
-
-import { cn } from "#/lib/utils.ts"
+import { cn } from '#/lib/utils.ts'
 
 function Progress({
-  className,
   children,
+  className,
   value,
   ...props
-}: ProgressPrimitive.Root.Props) {
+}: ComponentProps<'div'> & { value: number | null }) {
+  const percent = value === null ? 0 : Math.min(100, Math.max(0, value))
   return (
-    <ProgressPrimitive.Root
-      value={value}
+    <div
+      aria-valuemax={100}
+      aria-valuemin={0}
+      aria-valuenow={value === null ? undefined : percent}
+      className={cn('flex flex-wrap gap-3', className)}
       data-slot="progress"
-      className={cn("flex flex-wrap gap-3", className)}
+      role="progressbar"
       {...props}
     >
       {children}
-      <ProgressTrack>
-        <ProgressIndicator />
-      </ProgressTrack>
-    </ProgressPrimitive.Root>
-  )
-}
-
-function ProgressTrack({ className, ...props }: ProgressPrimitive.Track.Props) {
-  return (
-    <ProgressPrimitive.Track
-      className={cn(
-        "relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted",
-        className
-      )}
-      data-slot="progress-track"
-      {...props}
-    />
-  )
-}
-
-function ProgressIndicator({
-  className,
-  ...props
-}: ProgressPrimitive.Indicator.Props) {
-  return (
-    <ProgressPrimitive.Indicator
-      data-slot="progress-indicator"
-      className={cn("h-full bg-primary transition-all", className)}
-      {...props}
-    />
+      <div
+        className="relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted"
+        data-slot="progress-track"
+      >
+        <div
+          className="h-full bg-primary transition-all"
+          data-slot="progress-indicator"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+    </div>
   )
 }
 

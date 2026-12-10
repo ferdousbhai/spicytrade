@@ -27,6 +27,29 @@ const config = defineConfig(({ command }) => ({
     'import.meta.env.VITE_SPICE_DEPLOYMENT_ID': JSON.stringify(dataDeploymentId(command)),
   },
   resolve: { tsconfigPaths: true },
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            codeSplitting: {
+              groups: [
+                {
+                  name: 'zod',
+                  test: /node_modules\/zod\//,
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+    ssr: {
+      build: {
+        minify: true,
+      },
+    },
+  },
   plugins: [
     tailwindcss(),
     cloudflare({ viteEnvironment: { name: 'ssr' } }),

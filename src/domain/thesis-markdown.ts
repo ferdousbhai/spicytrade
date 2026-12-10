@@ -1,4 +1,4 @@
-import { isCitablePageAddress } from './https-url'
+import { isCitablePageAddress } from './citable-url'
 
 /*
  * The subset of Markdown a thesis may use, parsed into a tree the site renders itself. A thesis

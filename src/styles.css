@@ -1,10 +1,27 @@
-@import "tailwindcss";
-@import "tw-animate-css";
-@import "./vendor/shadcn-tailwind.css";
-/* Geist for every reading, Geist Mono for code samples alone; both bundled from this origin. The
-   interface sets no italics, so neither italic file is imported. */
-@import "@fontsource-variable/geist/wght.css";
-@import "@fontsource-variable/geist-mono/wght.css";
+@import "tailwindcss" source(none);
+@source "./components";
+@source "./routes";
+
+/* Geist for every reading, bundled latin-only from this origin (Geist Mono rides Connect's lazy
+   chunk). The interface sets no italics, so no italic face is bundled. */
+@font-face {
+  font-family: "Geist Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Metric-matched fallback so swapping in Geist Variable causes no vertical or horizontal shift. */
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Helvetica Neue");
+  ascent-override: 93.08%;
+  descent-override: 24.37%;
+  line-gap-override: 0%;
+  size-adjust: 100.06%;
+}
 
 @custom-variant dark (&:is(.dark *));
 
@@ -28,7 +45,7 @@
   --ink-soft: #c9cbd1;
   /* Neutral rules separate readings without competing with the market colors. */
   --hairline: rgba(255, 255, 255, .12);
-  /* Not `--accent`: the shadcn theme below owns that name for its grey hover surface, and its
+  /* Not `--accent`: the theme tokens below own that name for the grey hover surface, and its
      `.dark` block on <html> would repaint every amber rule grey. */
   --brand: #ffab4a;
   /* The wordmark's `trade`, in the pepper's own red from spice-mark.svg. */
@@ -39,7 +56,7 @@
   /* Direction of a move, distinct from the premium trio: a price up is not a premium cheap. */
   --up: #5fd08a;
   --down: #d8636f;
-  --sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sans: "Geist Variable", "Geist Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --page-gutter: 24px;
   /* The focus card's shape, shared with the loading outline that stands in for it. The rail is
      the instrument's column on wide screens, wide enough for a six-figure price beside its change.
@@ -56,7 +73,7 @@
   --type-secondary: .875rem;
   --type-caption: .75rem;
   --touch-target: 44px;
-  --mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono: "Geist Mono Variable", "Geist Mono Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
   --axis-gradient: linear-gradient(90deg, var(--cheap), #d7d26d 49%, var(--rich));
   --ease: cubic-bezier(.22, 1, .36, 1);
   font-family: var(--sans);
@@ -291,6 +308,7 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .sort-button svg { width: 11px; height: 11px; }
 .premium-data-table [data-slot="table-head"][aria-sort] .sort-button { color: var(--brand); }
 .premium-data-table [data-slot="table-row"][data-state="selected"] { background: rgba(255, 255, 255, .05); }
+.premium-data-table tbody tr { content-visibility: auto; contain-intrinsic-size: auto 60px; }
 .premium-data-table [data-slot="table-cell"] { padding: 12px 12px; }
 .premium-data-table .pin-cell { width: 34px; padding-inline: 0; }
 .pin-button[data-slot="button"] { color: color-mix(in srgb, var(--ink-faint) 62%, var(--bg)); }
@@ -338,7 +356,7 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 /* The phone list. One row is one screen wide: star, instrument, a chart when there is one
    (session, else year), then the active sorting metric and its label. The row rhythm leaves room for readable names and distinct touch targets. */
 .watch-list { border-top: 1px solid var(--hairline); }
-.watch-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 56px auto; align-items: center; column-gap: 8px; min-height: 80px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.watch-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 56px auto; align-items: center; column-gap: 8px; min-height: 80px; padding: 12px 0; border-bottom: 1px solid var(--hairline); content-visibility: auto; contain-intrinsic-size: auto 80px; }
 .watch-row[data-state="selected"] { margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--page-gutter); background: rgba(255, 255, 255, .04); }
 .watch-row .pin-button[data-slot="button"] { width: var(--touch-target); height: var(--touch-target); margin-left: -8px; }
 .watch-row .ticker-table-button[data-slot="button"] { gap: 4px; min-height: var(--touch-target); }
@@ -385,11 +403,6 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 
 .bottom-nav { position: fixed; z-index: 20; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; height: calc(71px + env(safe-area-inset-bottom)); padding: 8px 16px env(safe-area-inset-bottom); background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(28px) saturate(150%); border-top: 1px solid var(--hairline); display: grid; grid-template-columns: repeat(3, 1fr); }
 
-.archive-error { width: auto; margin: 16px 24px 0; }
-
-.market-state-loading { width: min(100%, 260px); display: flex; flex-direction: column; gap: 12px; }
-.market-state-loading [data-slot="skeleton"]:first-child { width: 54%; height: 13px; margin-inline: auto; }
-.market-state-loading [data-slot="skeleton"]:nth-child(2) { height: 42px; }
 .market-state-title { margin: 0 0 8px; color: var(--text); font-size: 16px; font-weight: 600; }
 .market-state [data-slot="empty"] button { margin-top: 16px; }
 
@@ -498,6 +511,10 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 }
 
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ui-popover-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes ui-drawer-in { from { transform: translateY(100%); } to { transform: none; } }
+.ui-popover-enter { animation: ui-popover-in .15s var(--ease) both; }
+.ui-drawer-enter { animation: ui-drawer-in .35s var(--ease) both; }
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -527,8 +544,8 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* The shadcn names read spicytrade's tokens wherever the two agree, so a colour is set once. `--accent`
-   is shadcn's hover surface, not the brand: it only has to stand clear of the popover. */
+/* The semantic UI tokens read spicytrade's tokens wherever the two agree, so a colour is set once.
+   `--accent` is the hover surface, not the brand: it only has to stand clear of the popover. */
 .dark {
   --background: var(--bg);
   --foreground: var(--text);
@@ -554,7 +571,7 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
     @apply border-border outline-ring/50;
   }
   /* Zero specificity and in the base layer, so a plain control gets the brand ring while a
-     shadcn control's own `outline-none` utility wins and it keeps the single ring it draws. */
+     styled control's own `outline-none` utility wins and it keeps the single ring it draws. */
   :where(button, input, textarea, a):focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
 }
 /* Visible only when an obsolete service worker prevents the normal recovery path. */
@@ -570,15 +587,6 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
   z-index: 100;
 }
 
-/* Connect: a setup page, so it reads as documentation rather than as a dashboard. */
-/* Grid items default to min-width:auto, which lets a long unbroken token or command set the
-   track's floor and push the whole page sideways. The measure is a cap, never a floor. */
-/* The shell owns bottom-navigation clearance for every tab. */
-.connect-screen { padding: 32px var(--page-gutter) 32px; display: grid; gap: 32px; max-width: 720px; }
-.connect-screen > * { min-width: 0; }
-.connect-screen header h1 { margin: 0 0 8px; font-size: 30px; font-weight: 600; letter-spacing: -.03em; }
-.connect-screen p { margin: 0 0 12px; color: var(--ink-muted); font-size: var(--type-body); line-height: 1.5; }
-.connect-screen code { padding: 2px 4px; border-radius: 4px; background: var(--surface-2); color: var(--text); font-size: 12px; overflow-wrap: anywhere; font-family: var(--mono); }
 /* The OAuth authorization and consent pages. Standalone: a browser arrives here mid-flow from an
    agent, not by navigating the app, so they carry no shell and nothing to wander off into. */
 .authorize-page { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; gap: 16px; width: min(100%, 420px); margin-inline: auto; padding: 32px 24px; }
@@ -591,51 +599,6 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .authorize-page a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .authorize-actions { margin-top: 8px; display: flex; gap: 12px; }
 .authorize-actions button { flex: 1; min-height: var(--touch-target); }
-
-.connect-step { padding-top: 24px; border-top: 1px solid var(--hairline); min-width: 0; }
-.connect-step h2 { margin: 0 0 8px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
-.connect-fold > summary { display: flex; align-items: center; gap: 12px; min-height: var(--touch-target); cursor: pointer; }
-.connect-fold > summary::-webkit-details-marker { display: none; }
-.connect-fold > summary h2 { margin: 0; }
-/* A chevron that turns as the step opens, so a folded step reads as one that opens. */
-.connect-fold > summary::after { content: ""; width: 8px; height: 8px; margin-left: auto; border-right: 1.5px solid var(--ink-muted); border-bottom: 1.5px solid var(--ink-muted); transform: rotate(45deg); transition: transform .5s var(--ease); }
-.connect-fold[open] > summary::after { transform: rotate(-135deg); }
-.connect-fold > summary:hover h2 { color: var(--brand); }
-.connect-fold > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 4px; }
-.connect-fold[open] > summary { margin-bottom: 8px; }
-.connect-step [data-slot="alert"] { margin: 12px 0; }
-.connect-issue { margin: 12px 0; display: flex; gap: 8px; }
-.connect-issue input { flex: 1; min-width: 0; }
-.connect-screen :is(.connect-note, .connect-owner-note, .connect-empty) { color: var(--ink-faint); }
-.connect-tokens { margin: 12px 0; display: grid; gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); border-radius: 6px; overflow: hidden; }
-.connect-tokens li { padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface); }
-.connect-tokens li > div { min-width: 0; overflow-wrap: anywhere; }
-.connect-tokens strong { display: block; font-size: 14px; }
-.connect-tokens span { color: var(--ink-faint); font-size: 12px; }
-.connect-code { margin: 12px 0; border: 1px solid var(--hairline); border-radius: 6px; overflow: hidden; }
-.connect-code-head { padding: 8px 8px 8px 12px; display: flex; align-items: center; justify-content: space-between; background: var(--surface-2); color: var(--ink-muted); font-size: 12px; }
-.connect-code pre { padding: 12px 12px; background: var(--surface); }
-/* Wrapped rather than scrolled, so a long command shows whole; Copy takes the value, not the
-   wrapped text, and pre-wrap keeps the JSON's indentation. */
-.connect-code code { padding: 0; background: none; line-height: 1.55; white-space: pre-wrap; }
-/* One column dissolves the aside, and the guards follow the steps. */
-.connect-aside { display: contents; }
-.connect-guards { order: 1; }
-.connect-picker { min-width: 0; }
-.connect-picker legend { margin-bottom: 8px; color: var(--ink-muted); font-size: 12px; }
-.connect-picker > div { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface); }
-.connect-picker label { position: relative; cursor: pointer; }
-.connect-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.connect-picker span { display: block; padding: 8px 16px; border-radius: 6px; color: var(--ink-muted); font-size: 14px; line-height: 18px; }
-.connect-picker input:checked + span { background: var(--surface-2); color: var(--text); }
-.connect-picker input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; }
-/* A wide screen keeps the guards in a column beside the steps, held in view as the steps
-   scroll, and centres the page as the brief is centred. */
-@media (min-width: 1120px) {
-  .connect-screen { max-width: 1120px; margin-inline: auto; grid-template-columns: minmax(0, 720px) minmax(260px, 1fr); column-gap: clamp(32px, 4vw, 64px); align-items: start; }
-  .connect-screen > * { grid-column: 1; }
-  .connect-screen > .connect-aside { display: grid; gap: 32px; grid-column: 2; grid-row: 1 / span 4; position: sticky; top: 24px; }
-}
 
 @media (max-width: 959px) {
   /* A phone. The top bar keeps what a glance needs and drops the word and the link it has no
@@ -724,7 +687,7 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .focus-recommendation .brief-card { padding: 12px 0 0; border-top: 0; }
 @media (max-width: 959px) {
   /* Small controls on a phone still take a full touch target. */
-  .connect-code-head button, .connect-issue button, .connect-issue input, .connect-tokens button, .trade-link { min-height: var(--touch-target); }
+  .trade-link { min-height: var(--touch-target); }
   /* A linked name takes the touch target, so every review's heading does and the rows stay even. */
   .brief-reviewed > li { padding-top: 0; }
   .brief-reviewed h3 { min-height: var(--touch-target); align-items: center; }

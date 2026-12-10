@@ -2,6 +2,13 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Static brand marks and web manifest rarely change; cache for a day and revalidate quietly.
+/spice-mark*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
 # The recovery worker only retires an obsolete offline shell if a browser fetches it, and a
 # stale copy is the one thing that keeps such a browser from ever reaching current code.
 /sw.js

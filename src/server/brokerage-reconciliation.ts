@@ -245,12 +245,17 @@ async function unclaimedOrders(
 ): Promise<BrokerOrderRecord[]> {
   const ids = [...new Set(candidates.flatMap((row) => row.id ? [row.id] : []))]
   const owned = new Set<string>()
-  // The account's broker and key bind two parameters; the rest carry candidate order ids.
-  for (const chunk of d1InListChunks(ids, 2)) {
-    const result = await db.prepare(
+  const statements = d1InListChunks(ids, 2).map((chunk) =>
+    db.prepare(
       `SELECT provider_order_id FROM broker_submissions
         WHERE broker_id = ? AND account_key = ? AND provider_order_id IN ${d1RowPlaceholders(chunk.length)}`,
-    ).bind(broker, accountKey, ...chunk).all<{ provider_order_id: string }>()
+    ).bind(broker, accountKey, ...chunk))
+  if (!statements.length) return candidates
+  // The account's broker and key bind two parameters; the rest carry candidate order ids.
+  const batchResults = statements.length === 1
+    ? [await statements[0]!.all<{ provider_order_id: string }>()]
+    : await db.batch<{ provider_order_id: string }>(statements)
+  for (const result of batchResults) {
     for (const row of result.results ?? []) owned.add(row.provider_order_id)
   }
   return candidates.filter((row) => !row.id || !owned.has(row.id))

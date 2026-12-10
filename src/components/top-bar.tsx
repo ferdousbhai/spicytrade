@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { SignOut } from '@phosphor-icons/react/ssr'
-
-import { authClient } from '../data/auth-client'
+import { SignOut } from './icons'
 
 import { useLiveFeedIndicator } from '../data/live-market'
 import { type MarketState } from '../domain/market'
 
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
-import { Button } from '#/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -165,6 +162,7 @@ function ViewerMenu({ viewerImage, viewerName }: { viewerImage?: string; viewerN
   const signOut = async () => {
     setPhase('signing-out')
     try {
+      const { authClient } = await import('../data/auth-client')
       const result = await authClient.signOut()
       if (result.error) throw new Error('sign-out refused')
       window.location.assign('/watch')
@@ -247,7 +245,6 @@ export function TopBar({
               <TooltipTrigger
                 aria-label={status.detail.replaceAll('\n', '. ')}
                 className="market-status"
-                closeOnClick={false}
                 data-tone={status.tone}
                 onClick={() => {
                   statusPinned.current = !statusOpen
@@ -274,7 +271,7 @@ export function TopBar({
             <span className="last-updated-word">Updated </span>{updated}
           </span>
         )}
-        <Button nativeButton={false} render={<a className="top-link" href={`mailto:${SUPPORT_EMAIL}`} />} size="sm" variant="link">Support</Button>
+        <a className="top-link" href={`mailto:${SUPPORT_EMAIL}`}>Support</a>
         {viewerName && <ViewerMenu viewerImage={viewerImage} viewerName={viewerName} />}
         {!viewerName && <GoogleSignInButton compact />}
       </div>

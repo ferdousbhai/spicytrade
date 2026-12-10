@@ -1,62 +1,52 @@
-import { createContext, lazy, Suspense, useCallback, useContext, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Link, Outlet, useMatchRoute, useRouter } from '@tanstack/react-router'
-import { Gauge, Newspaper, Plug } from '@phosphor-icons/react/ssr'
+import { Gauge, Newspaper, Plug } from './icons'
 
 import { Alert, AlertDescription, AlertTitle } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader } from '#/components/ui/empty'
-import { Skeleton } from '#/components/ui/skeleton'
 import { selectLiveMarketSymbols, type SnapshotAudience } from '../data/collections'
 import { type DailyBrief } from '../domain/brief'
-import { mostActiveSymbol, type PublicSymbolLookup } from '../domain/market'
+import { type Catalyst } from '../domain/catalyst'
+import { mostActiveSymbol, type PublicSymbolLookup, type Ticker, type Watchlist } from '../domain/market'
 import { useLiveMarket } from '../data/live-market'
 import { useAudienceMarket } from '../data/use-audience-market'
 import { useWorkspaceFavorites } from '../data/use-workspace-favorites'
+import { hasWebMcpRegistry } from '../lib/webmcp'
 import { type Viewer, useViewer } from './auth-gate'
-import { FULL_TAPE_LENGTH, MarketScreen, tapeColumnsStyle } from './market-screen'
-import { LegalLinks } from './site-page'
 import { TopBar } from './top-bar'
-import { type AppView, useWebMcpTools } from './webmcp-tools'
-
-const ConnectScreen = lazy(async () => {
-  const { ConnectScreen: Screen } = await import('./connect-screen')
-  return { default: Screen }
-})
-const BriefScreen = lazy(async () => {
-  const { BriefScreen: Screen } = await import('./brief-screen')
-  return { default: Screen }
-})
+import type { AppView, WebMcpWorkspace } from './webmcp-tools'
 
 /** Where the application itself lives: `/` redirects here, and a symbol chosen anywhere lands here. */
 const WATCH_PATH = '/watch'
+const EMPTY_CATALYSTS: readonly Catalyst[] = []
 
-type MarketScreenProps = ComponentProps<typeof MarketScreen>
 /**
  * Everything the three views share, computed once by the layout route and handed down. The
  * views are sibling routes under one layout, so moving between them never remounts this state
- * or re-runs the market, favorites or live-feed hooks — each of those owns a subscription or a
+ * or re-runs the market, favorites or live-feed hooks: each of those owns a subscription or a
  * browser store, and running them per route would reconnect the feed and re-read storage on
  * every tab change.
  */
 type Workspace = {
-  activeWatchlist?: MarketScreenProps['activeWatchlist']
+  activeWatchlist?: Watchlist
   authError?: string
   bootstrapComplete: boolean
   brief?: DailyBrief
-  catalysts: MarketScreenProps['catalysts']
+  catalysts: readonly Catalyst[]
   chooseSymbol: (symbol: string, lookup?: PublicSymbolLookup) => void
   favorites: ReturnType<typeof useWorkspaceFavorites>
   owner: boolean
-  selected?: MarketScreenProps['selected']
+  selected?: Ticker
   selectionError?: string
   snapshotReady: boolean
-  tickers: MarketScreenProps['tickers']
+  tickers: readonly Ticker[]
   viewer: Viewer | null
 }
 
 const WorkspaceContext = createContext<Workspace | undefined>(undefined)
 
-function useWorkspace(): Workspace {
+export function useWorkspace(): Workspace {
   const workspace = useContext(WorkspaceContext)
   // A view rendered outside the layout has no market to read; saying so beats rendering an
   // empty market as if it were real.
@@ -64,13 +54,33 @@ function useWorkspace(): Workspace {
   return workspace
 }
 
+/**
+ * Loads the WebMCP tool definitions only in browsers that actually expose `modelContext`,
+ * keeping the schema and handler code out of the normal visitor bundle.
+ */
+function useLazyWebMcpTools(workspace: WebMcpWorkspace) {
+  const latest = useRef(workspace)
+  useEffect(() => {
+    latest.current = workspace
+  })
+
+  useEffect(() => {
+    if (!hasWebMcpRegistry()) return
+    const controller = new AbortController()
+    void import('./webmcp-tools').then(({ registerWorkspaceWebMcpTools }) => {
+      if (!controller.signal.aborted) registerWorkspaceWebMcpTools(latest, controller.signal)
+    })
+    return () => controller.abort()
+  }, [])
+}
+
 export function SpiceApp() {
   const auth = useViewer()
   const viewer: Viewer | null = auth.phase === 'ready' ? auth.user : null
   const owner = viewer?.role === 'owner'
   // The audience stays unknown until the session check answers. Booting the public surface on
-  // a guess discarded the owner's stored snapshot on every refresh — the record belongs to one
-  // audience, and restoring for the other throws it away — so a page that already had the
+  // a guess discarded the owner's stored snapshot on every refresh: the record belongs to one
+  // audience, and restoring for the other throws it away, so a page that already had the
   // market on disk went blank and fetched it again, twice.
   const audience: SnapshotAudience | undefined = auth.phase === 'ready' ? (owner ? 'owner' : 'public') : undefined
   const authError = auth.phase === 'error' ? auth.message : undefined
@@ -86,15 +96,17 @@ export function SpiceApp() {
     ?? tickers.find((ticker) => ticker.symbol === fallbackSymbol)
   // Favorites stream in the table's default order (volume, busiest first), so when there are more
   // of them than one socket carries, the ones that stream are the ones on top of the list.
-  const volumeOf = new Map(tickers.map((ticker) => [ticker.symbol, ticker.volume ?? 0]))
-  const pinnedByVolume = [...favorites.pinnedSymbols]
-    .sort((left, right) => (volumeOf.get(right) ?? 0) - (volumeOf.get(left) ?? 0) || left.localeCompare(right))
-  const streamSymbols = selectLiveMarketSymbols(
-    selected?.symbol,
-    pinnedByVolume,
-    activeWatchlist?.symbols ?? [],
-    tickers.map((ticker) => ticker.symbol),
-  )
+  const streamSymbols = useMemo(() => {
+    const volumeOf = new Map(tickers.map((ticker) => [ticker.symbol, ticker.volume ?? 0]))
+    const pinnedByVolume = [...favorites.pinnedSymbols]
+      .sort((left, right) => (volumeOf.get(right) ?? 0) - (volumeOf.get(left) ?? 0) || left.localeCompare(right))
+    return selectLiveMarketSymbols(
+      selected?.symbol,
+      pinnedByVolume,
+      activeWatchlist?.symbols ?? [],
+      tickers.map((ticker) => ticker.symbol),
+    )
+  }, [activeWatchlist?.symbols, favorites.pinnedSymbols, selected?.symbol, tickers])
   useLiveMarket(streamSymbols, snapshotReady ? audience : undefined)
   const collectionFailed = market.collectionFailed || favorites.collectionFailed
   // Reconnect is the feed healing itself. The top bar says Live or Snapshot; a banner
@@ -105,9 +117,13 @@ export function SpiceApp() {
   ].filter((warning): warning is string => Boolean(warning)).join(' ') || undefined
   // Live ticks move a ticker's own instant past the snapshot's, so the freshest reading in
   // hand is what the reader is actually looking at.
-  const lastUpdatedAt = [snapshot?.syncedAt, ...tickers.map((ticker) => ticker.updatedAt)]
-    .filter((at): at is string => Boolean(at))
-    .sort().at(-1)
+  const lastUpdatedAt = useMemo(() => {
+    let latest = snapshot?.syncedAt
+    for (const ticker of tickers) {
+      if (ticker.updatedAt && (!latest || ticker.updatedAt > latest)) latest = ticker.updatedAt
+    }
+    return latest
+  }, [snapshot?.syncedAt, tickers])
 
   // Stable row callbacks keep the memoized market rows from re-rendering on every
   // workspace render. The selection itself stays in the market preference, not the URL; this
@@ -118,12 +134,13 @@ export function SpiceApp() {
     if (!router.matchRoute({ to: WATCH_PATH })) void router.navigate({ to: WATCH_PATH })
   }, [router, saveSelectedSymbol])
 
-  const workspace: Workspace = {
+  const catalysts = snapshot?.catalysts ?? EMPTY_CATALYSTS
+  const workspace = useMemo<Workspace>(() => ({
     activeWatchlist,
     authError,
     bootstrapComplete: market.bootstrapComplete,
     brief: snapshot?.brief,
-    catalysts: snapshot?.catalysts ?? [],
+    catalysts,
     chooseSymbol,
     favorites,
     owner,
@@ -132,9 +149,23 @@ export function SpiceApp() {
     snapshotReady,
     tickers,
     viewer,
-  }
+  }), [
+    activeWatchlist,
+    authError,
+    catalysts,
+    chooseSymbol,
+    favorites,
+    market.bootstrapComplete,
+    market.selectionError,
+    owner,
+    selected,
+    snapshot?.brief,
+    snapshotReady,
+    tickers,
+    viewer,
+  ])
   // The same workspace, offered to an agent driving this tab; see `webmcp-tools.ts`.
-  useWebMcpTools({
+  useLazyWebMcpTools({
     brief: snapshot?.brief,
     catalysts: workspace.catalysts,
     chooseSymbol,
@@ -201,11 +232,11 @@ function PrimaryLink({ icon, label, to }: { icon: ReactNode; label: string; to: 
 
 /**
  * A failed session check never names an audience, so nothing bootstraps and no sync is ever
- * attempted. Saying so — on every market-reading view, not only on Connect — is what keeps the
+ * attempted. Saying so, on every market-reading view, not only on Connect, is what keeps the
  * reader off a spinner that cannot end. The audience is still not guessed: restoring for the
  * wrong one would discard the stored snapshot.
  */
-function SnapshotPending({ view }: { view: 'brief' | 'watch' }) {
+export function SnapshotPending({ skeleton }: { skeleton: ReactNode }) {
   const { authError, bootstrapComplete, snapshotReady } = useWorkspace()
   return (
     <>
@@ -218,128 +249,8 @@ function SnapshotPending({ view }: { view: 'brief' | 'watch' }) {
       )}
       {!snapshotReady && !authError && (bootstrapComplete
         ? <SnapshotUnavailable />
-        : <PageSkeleton view={view} />)}
+        : skeleton)}
     </>
-  )
-}
-
-export function WatchView() {
-  const {
-    activeWatchlist,
-    brief,
-    catalysts,
-    chooseSymbol,
-    favorites,
-    selected,
-    selectionError,
-    snapshotReady,
-    tickers,
-  } = useWorkspace()
-  return (
-    <>
-      {selectionError && (
-        <Alert variant="destructive">
-          <AlertTitle>Selection failed</AlertTitle>
-          <AlertDescription>{selectionError}</AlertDescription>
-        </Alert>
-      )}
-      {favorites.error && (
-        <Alert variant="destructive">
-          <AlertTitle>Favorite update failed</AlertTitle>
-          <AlertDescription>{favorites.error}</AlertDescription>
-        </Alert>
-      )}
-      <SnapshotPending view="watch" />
-      {snapshotReady && selected && activeWatchlist && (
-        <MarketScreen
-          activeWatchlist={activeWatchlist}
-          catalysts={catalysts}
-          onSelectTicker={chooseSymbol}
-          onTogglePinned={favorites.togglePinned}
-          pinnedSymbols={favorites.pinnedSymbols}
-          brief={brief}
-          selected={selected}
-          tickers={tickers}
-        />
-      )}
-      {snapshotReady && (!selected || !activeWatchlist) && (
-        <MarketState message="No market symbols are available." />
-      )}
-    </>
-  )
-}
-
-export function BriefView() {
-  const { brief, chooseSymbol, snapshotReady, tickers } = useWorkspace()
-  return (
-    <>
-      <SnapshotPending view="brief" />
-      {snapshotReady && (
-        <Suspense fallback={<ViewLoading />}>
-          <BriefScreen latest={brief} listed={new Set(tickers.map((ticker) => ticker.symbol))} onSymbol={chooseSymbol} />
-        </Suspense>
-      )}
-    </>
-  )
-}
-
-export function ConnectView() {
-  const { authError, owner, viewer } = useWorkspace()
-  return (
-    <>
-      <Suspense fallback={<ViewLoading />}>
-        <ConnectScreen authError={authError} owner={owner} signedIn={Boolean(viewer)} />
-      </Suspense>
-      {/* The top bar has no room for these on a phone, so the view about the reader's own
-          account carries them for every width. */}
-      <nav aria-label="Legal and support" className="connect-footer app-footer">
-        <LegalLinks />
-      </nav>
-    </>
-  )
-}
-
-/**
- * The first load draws the outline of the view it is loading -- the focus card and the list's
- * rows, or a brief's cover and trades -- so the page settles into place instead of jumping from a
- * lone spinner to a full screen. The words stay for assistive technology, which cannot see shapes.
- */
-function PageSkeleton({ view }: { view: 'brief' | 'watch' }) {
-  return (
-    <section aria-busy="true" aria-live="polite" className={`page-skeleton page-skeleton-${view}`}>
-      <p className="sr-only" role="status">Loading market data…</p>
-      {view === 'watch'
-        ? (
-            <>
-              <div className="skeleton-focus" aria-hidden="true">
-                <div className="skeleton-rail">
-                  <Skeleton className="skeleton-symbol" />
-                  <Skeleton className="skeleton-name" />
-                  <Skeleton className="skeleton-price" />
-                  <Skeleton className="skeleton-gauge" />
-                </div>
-                {/* The loaded card's metric band, laid out as the card lays out a full tape. */}
-                <div className="skeleton-main" style={tapeColumnsStyle(FULL_TAPE_LENGTH)}>
-                  {Array.from({ length: FULL_TAPE_LENGTH }, (_, metric) => <Skeleton className="skeleton-metric" key={metric} />)}
-                </div>
-              </div>
-              <div className="skeleton-rows" aria-hidden="true">
-                {[0, 1, 2, 3, 4, 5].map((row) => <Skeleton className="skeleton-row" key={row} />)}
-              </div>
-            </>
-          )
-        : (
-            <div className="skeleton-brief" aria-hidden="true">
-              <Skeleton className="skeleton-name" />
-              {[0, 1].map((trade) => (
-                <div className="skeleton-trade" key={trade}>
-                  <Skeleton className="skeleton-price" />
-                  {[0, 1, 2, 3].map((line) => <Skeleton className="skeleton-line" key={line} />)}
-                </div>
-              ))}
-            </div>
-          )}
-    </section>
   )
 }
 
@@ -361,20 +272,7 @@ function SnapshotUnavailable() {
   )
 }
 
-/** What a lazily loaded view shows while its code arrives. */
-function ViewLoading() {
-  return (
-    <section aria-busy="true" aria-live="polite" className="market-state">
-      <div className="market-state-loading" role="status">
-        <Skeleton />
-        <Skeleton />
-        <p>Loading…</p>
-      </div>
-    </section>
-  )
-}
-
-function MarketState({ message }: { message: string }) {
+export function MarketState({ message }: { message: string }) {
   return (
     <section aria-live="polite" className="market-state">
       <Empty><EmptyHeader><EmptyDescription>{message}</EmptyDescription></EmptyHeader></Empty>

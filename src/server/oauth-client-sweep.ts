@@ -1,4 +1,4 @@
-import { AUTHORIZATION_REQUEST_LIFETIME_SECONDS } from './auth'
+import { AUTHORIZATION_REQUEST_LIFETIME_SECONDS } from './auth-constants'
 import { type AppEnv } from './env'
 import { ConfigurationError } from './secrets'
 

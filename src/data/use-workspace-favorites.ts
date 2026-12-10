@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useLiveQuery } from '@tanstack/react-db'
 
 import { toError } from '../domain/failure'
 import { retainSymbolLookup, type Preference } from './collections'
@@ -11,25 +10,24 @@ import {
   stagedFavoriteSymbols,
   toggleFavoriteSymbol,
 } from './favorites'
+import { useCollection } from './reactive-store'
 
 export function useWorkspaceFavorites(viewerId: string | undefined, preference: Preference | undefined) {
   const favoriteSync = useMemo(
-    () => viewerId ? createFavoriteSync(viewerId) : undefined,
+    () => (viewerId ? createFavoriteSync(viewerId) : undefined),
     [viewerId],
   )
-  // A viewer's collection owns its own QueryClient; release it when the viewer changes.
-  useEffect(() => () => { void favoriteSync?.cleanup() }, [favoriteSync])
-  const stageQuery = useLiveQuery({
-    query: (query) => query.from({ favoriteStageMarker: favoriteStageMarkerCollection }),
-  })
-  const favoriteQuery = useLiveQuery({
-    query: (query) => favoriteSync ? query.from({ favorite: favoriteSync }) : undefined,
-  })
+  // Release the viewer's listeners and in-flight requests when the viewer changes.
+  useEffect(() => () => { favoriteSync?.cleanup() }, [favoriteSync])
+  const stageQuery = useCollection(favoriteStageMarkerCollection)
+  const favoriteQuery = useCollection(favoriteSync)
   const [mutationError, setMutationError] = useState<string>()
-  const stageMarker = (stageQuery.data ?? [])[0]
-  const pinnedSymbols = favoriteSync
-    ? (favoriteQuery.data ?? []).map((favorite) => favorite.symbol)
-    : stagedFavoriteSymbols(preference, stageMarker)
+  const stageMarker = stageQuery.data[0]
+  const pinnedSymbols = useMemo(() => (
+    favoriteSync
+      ? favoriteQuery.data.map((favorite) => favorite.symbol)
+      : stagedFavoriteSymbols(preference, stageMarker)
+  ), [favoriteQuery.data, favoriteSync, preference, stageMarker])
   const error = favoriteSync && favoriteQuery.isError
     ? 'Favorite synchronization failed.'
     : mutationError
@@ -47,10 +45,10 @@ export function useWorkspaceFavorites(viewerId: string | undefined, preference: 
     })
   }, [favoriteSync])
 
-  return {
+  return useMemo(() => ({
     collectionFailed: stageQuery.isError,
     error,
     pinnedSymbols,
     togglePinned,
-  }
+  }), [error, pinnedSymbols, stageQuery.isError, togglePinned])
 }

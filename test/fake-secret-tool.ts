@@ -1,6 +1,50 @@
-import { chmod, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { access, chmod, constants, mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+
+const ISOLATED_SYSTEM_TOOLS = [
+  'bash',
+  'cat',
+  'chmod',
+  'env',
+  'ln',
+  'mkdir',
+  'mktemp',
+  'mv',
+  'rm',
+  'sh',
+  'systemctl',
+  'uname',
+] as const
+
+async function findSystemBinary(name: string): Promise<string | undefined> {
+  for (const directory of ['/usr/bin', '/bin']) {
+    const candidate = join(directory, name)
+    try {
+      await access(candidate, constants.X_OK)
+      return candidate
+    } catch {
+      // Absent in this directory.
+    }
+  }
+  return undefined
+}
+
+/**
+ * A PATH containing only `bin`, this process's `node`, and the handful of POSIX utilities the fake
+ * scripts and installer shell out to. Putting `/usr/bin` on PATH directly leaks host-installed agent
+ * CLIs (such as `/usr/bin/claude` or `/usr/bin/codex`) into tests that simulate a clean machine.
+ */
+export async function isolatedTestPath(bin: string): Promise<string> {
+  const sysbin = join(bin, 'sysbin')
+  await mkdir(sysbin, { recursive: true })
+  await Promise.all(ISOLATED_SYSTEM_TOOLS.map(async (name) => {
+    const target = await findSystemBinary(name)
+    if (!target) return
+    await symlink(target, join(sysbin, name)).catch(() => undefined)
+  }))
+  return `${bin}:${dirname(process.execPath)}:${sysbin}`
+}
 
 /**
  * A `secret-tool` stand-in on PATH: a directory holding one file per `service/key` under

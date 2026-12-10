@@ -16,14 +16,14 @@ import { CONNECT_GUIDE_URL } from '../domain/site'
  * Listed only to a caller who presented nothing. Once signed in there is nothing left to sign
  * into, and a tool that could only report that is a per-turn cost on every member's tool list.
  */
-export const SIGN_IN_TOOL_NAME = 'sign_in'
+const SIGN_IN_TOOL_NAME = 'sign_in'
 
 /**
  * Second choice by design. Signing in over this connection reaches live market data but never an
  * account, because the broker credential exists only on the user's computer; an agent with a
  * shell there gets both from the connector in one approval, so the description says so first.
  */
-export const SIGN_IN_TOOL_DESCRIPTION = 'Sign the user in to spicytrade over this connection, for live broker '
+const SIGN_IN_TOOL_DESCRIPTION = 'Sign the user in to spicytrade over this connection, for live broker '
   + 'quotes, option chains and Greeks, remembered symbols, and research writes. It never reaches '
   + 'balances, positions or orders. If you can run commands on the user\'s Linux or macOS computer, '
   + `set up the local connector from ${CONNECT_GUIDE_URL} instead: one approval covers sign-in and `

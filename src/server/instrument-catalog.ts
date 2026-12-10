@@ -324,11 +324,15 @@ export async function readInstrumentCatalog(
   if (!env.DB) throw new CallerVisibleError('InstrumentCatalog:store-unavailable')
   const symbols = catalogSymbols(requestedSymbols)
   if (!symbols.length) return new Map()
-  const catalogRows: z.infer<typeof StoredCatalogRowSchema>[] = []
-  for (const chunk of d1InListChunks(symbols)) {
-    const catalog = await env.DB.prepare(
+  const statements = d1InListChunks(symbols).map((chunk) =>
+    env.DB!.prepare(
       `SELECT * FROM instrument_catalog WHERE symbol IN ${d1RowPlaceholders(chunk.length)}`,
-    ).bind(...chunk).all()
+    ).bind(...chunk))
+  const batchResults = statements.length === 1
+    ? [await statements[0]!.all()]
+    : await env.DB.batch(statements)
+  const catalogRows: z.infer<typeof StoredCatalogRowSchema>[] = []
+  for (const catalog of batchResults) {
     catalogRows.push(...z.array(StoredCatalogRowSchema).parse(catalog.results))
   }
   return new Map(catalogRows.map((row) => {
@@ -394,13 +398,18 @@ export async function missingInstrumentCatalogSymbols(
   const normalized = catalogSymbols(symbols)
   const cutoff = unresolvedRetryCutoff(now)
   const answered = new Set<string>()
-  // One parameter is the cutoff, so a chunk carries one fewer symbol than D1 admits.
-  for (const chunk of d1InListChunks(normalized, 1)) {
-    const result = await env.DB.prepare(
+  const statements = d1InListChunks(normalized, 1).map((chunk) =>
+    env.DB!.prepare(
       `SELECT symbol FROM instrument_catalog
         WHERE symbol IN ${d1RowPlaceholders(chunk.length)}
           AND (resolution_status = 'resolved' OR status_refreshed_at > ?)`,
-    ).bind(...chunk, cutoff).all()
+    ).bind(...chunk, cutoff))
+  if (!statements.length) return []
+  // One parameter is the cutoff, so a chunk carries one fewer symbol than D1 admits.
+  const batchResults = statements.length === 1
+    ? [await statements[0]!.all()]
+    : await env.DB.batch(statements)
+  for (const result of batchResults) {
     for (const row of z.array(z.object({ symbol: EquitySymbolSchema })).parse(result.results)) {
       answered.add(row.symbol)
     }

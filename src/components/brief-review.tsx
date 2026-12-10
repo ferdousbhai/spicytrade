@@ -1,6 +1,6 @@
-import { type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
-import { type BriefReview } from '../domain/brief'
+import type { BriefReview } from '../domain/brief'
 
 /** What each decision is called beside the name. */
 const DECISION_LABELS = { hold: 'Held', pass: 'No trade' } as const satisfies Record<BriefReview['decision'], string>
