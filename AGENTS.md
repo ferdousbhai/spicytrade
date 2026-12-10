@@ -2,98 +2,97 @@
 
 Options application on Cloudflare with a public market surface, member favorites, and an MCP
 tool surface each member drives from their own agent. Agent loops and brokerage credentials
-both live on the member's machine, never here.
+live on the member's machine, never here.
 
-This file states rules that no single file can enforce. It deliberately holds no file index,
-no counts, no dates, and no history: those drift, and the code and its adjacent comments are
-where they belong. Read the relevant code before changing behavior.
+This file states cross-cutting rules that no single file can enforce. Leave file indexes,
+counts, dates, and history to the code and its adjacent comments, where they do not drift.
+Read the relevant code before changing behavior.
 
 ## Layout
 
 `src/domain/` pure schemas and logic · `src/server/` Cloudflare and provider code ·
 `src/routes/api.*` thin HTTP adapters · `src/data/` reactive browser persistence ·
-`src/components/` product surfaces · `migrations/` D1 schema · `ops/` the member's own
-machine (the `spicytrade` CLI, bundled by `tools/build-agent.mjs` and installed by
-`public/install.sh`) and the owner's temporary bootstrap Workers, which reach the production
-bindings · `tools/` local jobs. No process on this Worker, and no tool it serves,
-produces the daily brief: the private spicy-workflow Workflow generates it and delivers it through
-the `BriefPublisher` entrypoint over a service binding.
+`src/components/` product surfaces · `migrations/` D1 schema · `ops/` the local `spicytrade`
+CLI (`ops/spicytrade/`, bundled by `tools/build-agent.mjs` and installed by `public/install.sh`),
+temporary bootstrap Workers reaching production bindings, and edge rulesets · `tools/` build
+scripts and custom lint rules.
 
 ## Boundaries
 
-- **Audiences are separate.** Public, authenticated member, and owner are three audiences, not
-  three rungs. Account identity, account-derived data, provider watchlist provenance,
-  brokerage state, tokens, and mutations are never public. Live quotes are relayed from the
-  Worker's own market-data feed to any same-origin browser and stay in memory, never stored.
-  API routes are excluded from service-worker caching.
-- **Access is two independent gates.** The public market and research reads need no account.
-  Signing in adds live broker quotes, chains and Greeks, plus that member's own favorites and
-  agent tokens. A broker credential *presented on the request* — never a membership level —
+- Public, authenticated member, and owner are three separate audiences, not three rungs. Account
+  identity, account-derived data, provider watchlist provenance, brokerage state, tokens, and
+  mutations are never public. Live quotes are relayed from the Worker's own market-data feed to
+  any same-origin browser and stay in memory, never stored.
+- Access uses two independent gates. Public market and research reads need no account. Signing in
+  adds live broker quotes, chains, and Greeks, plus that member's favorites, agent tokens, and
+  research writes. A broker credential *presented on the request* (never a membership level)
   unlocks account reads and placement, and only for the account that credential resolves to. Owner
-  adds watchlist provenance and watchlist removal, and those tools are absent from a member's
-  `tools/list` rather than present and refused.
-- **No member's long-lived broker credential is ever stored here**, for any broker; an adapter
-  that cannot work without one does not get added. It lives in the member's OS keyring, and a
-  separate local process exchanges it for a short-lived token per request — separate because an
-  MCP config's `${VAR}` interpolation is readable by the agent's own shell tool. The Worker
-  keeps its own broker credential for **market data only**, reachable from exactly one line
-  behind a non-account-path check; an account path either carries a caller credential or
-  throws. It must never fall back.
-- **Every account read goes through a `BrokerAdapter`**, selected from the presented credential
-  against a registry that fails closed on an unknown id. Provider JSON, REST paths and field
-  names never cross that boundary; readers above it speak only the domain broker types. Adding
-  a brokerage is an adapter file plus its id.
-- **Trading is one guarded step**: exact contract resolution from the live chain, the portfolio
-  guard (defined risk only: a debit open or a close of a verified position, never naked short
-  exposure), the market guard, and a clean broker dry-run — all server-side and
-  authoritative over any model's advice. Every tool declares MCP annotations, and an undeclared
-  tool throws rather than reaching the wire; annotations are hints the spec tells clients to
-  distrust, so the guards, not any prompt, are what bound the damage. Never automatically retry
-  an ambiguous broker mutation. An ambiguous submission or replacement quarantines the account
-  until it is reconciled against order history; an ambiguous cancel only reduces exposure, so it
-  is reported as ambiguous and every later placement still runs every guard.
-- **Provider, model, and social content are untrusted.** Deterministic schemas bind symbols,
-  dates, provenance, URLs, and actions; model output never authorizes a trade or establishes a
-  trusted citation. A research catalyst is always estimated, comes only from a page this Worker
-  read in that run, and is refused unless its date appears in the retained text. Private
-  discovery sources may never appear in public sources or reader links. Only a producer's rows
-  reach a reader through its own citation.
-- **Reader attention is what buys a search.** Coverage follows attention rather than a sweep,
-  every run writes a receipt so a repeat costs nothing, and an unsearched symbol stays
-  distinguishable from one whose search found nothing.
-- **The internal watchlist is authoritative and grows on its own** as readers search. Weaker
-  provenance is overwritten by stronger, never the reverse, and is the first thing a prune
-  drops. Its size is not a request size — downstream reads page it into whatever their provider
-  or feed admits. Only the source-neutral, alphabetized union is stored for public reads: no
-  public field or ordering may reveal priority or provenance.
-- **D1 source tables hold exactly one provider and one data contract each.** Views may compose
-  them for display but keep provider labels and per-source observation times. Derived
-  recommendations and projections are never authoritative source storage.
-- **Agent loops do not run on Cloudflare.** The Worker serves a stateless MCP surface. A caller
+  access adds watchlist provenance and watchlist removal, and owner-only tools are absent from a
+  member's `tools/list` rather than present and refused.
+- No member's long-lived broker credential is ever stored here, for any broker; an adapter that
+  cannot work without one does not get added. It stays in the member's OS keyring, and the local
+  `spicytrade` CLI exchanges it for a short-lived access token (cached in the keyring until near
+  expiry) and attaches only that token per request, so no credential sits in agent configs or
+  environment variables the agent's shell could read. The Worker keeps its own broker credential
+  for **market data only**, reachable from a single line behind a non-account-path check; an
+  account path either carries a caller credential or throws, and must never fall back.
+- Every account read and cancellation goes through a `BrokerAdapter`, selected from the presented
+  credential against a registry that fails closed on an unknown id. Provider JSON, REST paths, and
+  field names never cross that boundary; readers above it speak only the domain broker types.
+  Adding a brokerage for reads is an adapter file plus its id.
+- Trading is one guarded server-side step that outranks any model's advice: exact contract
+  resolution from the live chain, the portfolio guard (defined risk only: a debit open or a close
+  of a verified position, never naked short exposure), the market guard, and a clean broker
+  dry-run. Every tool declares MCP annotations, and an undeclared tool throws rather than
+  reaching the wire; annotations are hints the spec tells clients to distrust, so the guards, not
+  any prompt, bound the damage. Never automatically retry an ambiguous broker mutation. An
+  ambiguous submission or replacement quarantines the account until it is reconciled against order
+  history; an ambiguous cancel only reduces exposure, so it is reported as ambiguous and every
+  later placement still runs every guard.
+- Provider, model, and social content are untrusted. Deterministic schemas bind symbols, dates,
+  provenance, URLs, and actions; model output never authorizes a trade or establishes a trusted
+  citation. A research catalyst is always estimated, comes only from a page this Worker read in
+  that run, and is refused unless its date appears in the retained text. Private discovery sources
+  may never appear in public sources or reader links. Only a producer's own rows reach a reader
+  under its citation; never merge fields across producers.
+- Reader attention buys catalyst searches: coverage follows attention rather than a sweep, every
+  run writes a receipt so a repeat costs nothing, and an unsearched symbol stays distinguishable
+  from one whose search found nothing.
+- The internal watchlist is authoritative and grows on its own as readers search. Weaker
+  provenance is overwritten by stronger, never the reverse, and is the first thing a prune drops.
+  Its size is independent of provider request size: downstream reads page it into whatever their
+  provider or feed admits. Only the source-neutral, alphabetized union is stored for public reads;
+  no public field or ordering may reveal priority or provenance.
+- D1 source tables preserve provider and contract boundaries: market-data tables hold one provider
+  and one data contract each, and multi-producer tables (`catalysts`) isolate producers by
+  `source_provider` and provider-prefixed row ids. Views may compose them for display while
+  keeping provider labels and per-source observation times. Derived recommendations and
+  projections are never authoritative source storage.
+- Agent loops do not run on Cloudflare; the Worker serves a stateless MCP surface. A caller
   presenting nothing gets only the public tier; every signed-in caller is a member row, reached by
   a minted token whose digest alone is stored or an OAuth access token whose verified subject
-  names the member. There is no shared secret and no other way in, so a missing store is no access
-  rather than a bypass. The doctrine the server publishes as MCP `instructions` and prompts is
-  content it injects into someone else's agent, so it is assembled only from this repository's
-  constants — never from D1 rows, provider payloads, model output, or a fetched page — and it
-  advises rather than commands. **The daily brief has exactly one writer**: the private
-  spicy-workflow Workflow, over a service binding into `BriefPublisher`, never over HTTP and never
-  through a tool. What arrives is untrusted model output; this Worker parses it against its own
-  schema and bounds, assigns the id and the instant, and stores nothing partial. The research
-  writes that remain — catalysts and evidence — bind model output to pages this Worker re-reads
-  itself.
-- **Secrets and account numbers stay server-side**, missing bindings fail closed, and provider
-  bodies or credentials must not enter logs. A log line carries an event name and an error
-  name, never a token, digest, account number, or user id. A refusal names the check that
-  refused it, in this repository's own vocabulary, never a value from the frame or payload.
+  names the member. There is no shared secret and no other way in, so a missing store means no
+  access rather than a bypass. The doctrine published as MCP `instructions` and prompts is
+  injected into someone else's agent, so it is assembled only from this repository's constants
+  (never from D1 rows, provider payloads, model output, or a fetched page) and advises rather than
+  commands. Member research writes (`record_catalysts`, `record_evidence`) bind model output to
+  pages this Worker re-reads itself.
+- The daily brief has one writer: the private spicy-workflow Workflow, over a service binding into
+  `BriefPublisher`, never over HTTP and never through a tool. What arrives is untrusted model
+  output; this Worker parses it against its own schema and bounds, assigns the id and instant, and
+  stores nothing partial.
+- Secrets and account numbers stay server-side, missing bindings fail closed, and provider bodies
+  or credentials must not enter logs. A log line carries an event name and an error name, never a
+  token, digest, account number, or user id. A refusal names the check that refused it in this
+  repository's own vocabulary, never a value from the frame or payload.
 
 ## Working rules
 
 - An interactive agent reaches spicytrade by running `spicytrade call` in its own shell, which
   attaches the tokens from the keyring, so no agent configuration holds a credential. An
   unattended research run instead connects directly with its own token and *no* broker header,
-  so every account tool refuses structurally rather than by allowlist. Keep that asymmetry — it
-  is what makes an unattended run unable to trade.
+  so every account tool refuses structurally rather than by allowlist. Keep that asymmetry: it is
+  what makes an unattended run unable to trade.
 - An agent that arrives at the site rather than at `/mcp` reads `/llms.txt` and `/llms-full.txt`,
   server routes assembled from `src/domain/site.ts` and the MCP guide in `src/server/doctrine.ts`
   under the same trust rule as that doctrine; change those sources, not a copy. An agent driving
@@ -114,9 +113,9 @@ the `BriefPublisher` entrypoint over a service binding.
 - Preserve unrelated dirty-worktree changes. Use `rg` for discovery.
 - Production auto-deploys from `main` through Cloudflare Workers Builds; do not add a deploy
   workflow. Migrations are applied by the last step of `npm run build`, guarded so only a
-  production CI build touches the live database — a fallback, because the deploy command is not
-  ours to define. A migration that drops or renames a table the live deployment still reads
-  goes in its own later push, after the code that stopped reading it is deployed.
+  production CI build touches the live database (a fallback because the deploy command is not ours
+  to define). A migration that drops or renames a table the live deployment still reads goes in
+  its own later push, after the code that stopped reading it is deployed.
 
 ## Commands
 
