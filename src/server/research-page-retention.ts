@@ -78,10 +78,9 @@ interface RetainedCitedPages {
  *
  * Only a cited page is read, so the browser budget of one call is bounded by how many citations
  * the caller admits: the catalyst recording's `MAX_RECORDED_CATALYSTS`, one page per event at
- * most; one page for a piece of evidence; and for an Exa catalyst search, one page per call, made
- * once for each distinct page an event cites among the search's results -- so at most
- * `MAX_EXA_RESULTS` per run, however many of its `MAX_EXA_EVENTS` cite them. A separate page cap
- * here sat above those bounds and could never fire.
+ * most; one page for a piece of evidence; and for a Gemini catalyst search, one page per call, made
+ * once for each distinct cited page up to `MAX_GEMINI_PAGES` per run, however many of its
+ * `MAX_GEMINI_EVENTS` cite them. A separate page cap here sat above those bounds and could never fire.
  *
  * Indices are not deduplicated: a bad address cited twice is named once per citation, which is
  * what an agent fixes. Distinct pages are, because a page that will not open is one fact about

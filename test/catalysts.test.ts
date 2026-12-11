@@ -89,10 +89,10 @@ describe('catalyst store reads', () => {
       })
       const env = { DB: store.database }
       await persistResearchCatalysts(env, 'member-research', events, NOW)
-      await persistResearchCatalysts(env, 'exa', events.map((event) => ({
+      await persistResearchCatalysts(env, 'gemini', events.map((event) => ({
         ...event,
-        id: event.id.replace('member-research:', 'exa:'),
-        source: 'Exa search · investors.example.com',
+        id: event.id.replace('member-research:', 'gemini:'),
+        source: 'Gemini search · investors.example.com',
       })), NOW)
       const nearest = events.slice(0, MAX_CATALYSTS_PER_SYMBOL).map((event) => event.date)
 
@@ -242,7 +242,7 @@ describe('research catalyst storage', () => {
         title: 'NVDA conference',
         updatedAt: NOW.toISOString(),
       }
-      await expect(persistResearchCatalysts({ DB: store.database }, 'exa', [row], NOW)).rejects.toThrow()
+      await expect(persistResearchCatalysts({ DB: store.database }, 'gemini', [{ ...row, id: 'gemini:NVDA:conference:2026-09-15' }], NOW)).rejects.toThrow()
       // A row stored before the bound existed is still read, rather than failing the snapshot.
       store.sqlite.prepare(
         `INSERT INTO catalysts (id, source_provider, symbol, kind, title, event_date, timing,
@@ -436,7 +436,7 @@ describe('an earnings estimate a confirmed date replaced', () => {
     const store = await migrationStore()
     try {
       const env = { DB: store.database }
-      await persistResearchCatalysts(env, 'exa', [estimate], new Date('2026-09-21T17:54:02.486Z'))
+      await persistResearchCatalysts(env, 'gemini', [{ ...estimate, id: 'gemini:INTC:earnings:2026-10-22' }], new Date('2026-09-21T17:54:02.486Z'))
       await persistResearchCatalysts(env, 'member-research', [{ ...estimate, id: 'member-research:INTC:earnings:2026-10-22' }], NOW)
       await persistAndLoadCatalysts(env, [confirmed], { answered: ['INTC'], requested: ['INTC'] }, NOW)
 
@@ -463,9 +463,9 @@ describe('a producer that looked again', () => {
   const searched = (kind: Catalyst['kind'], date: string, title: string): Catalyst => ({
     confidence: 'estimated',
     date,
-    id: `exa:INTC:${kind}:${date}`,
+    id: `gemini:INTC:${kind}:${date}`,
     kind,
-    source: 'Exa search · example.com',
+    source: 'Gemini search · example.com',
     sourceUrl: 'https://example.com/events',
     symbol: 'INTC',
     timing: 'unknown',
@@ -477,16 +477,16 @@ describe('a producer that looked again', () => {
     const store = await migrationStore()
     try {
       const env = { DB: store.database }
-      seedRun(store, 'INTC', 'exa')
+      seedRun(store, 'INTC', 'gemini')
       // A first search finds the earnings date and two conferences.
-      await persistResearchCatalysts(env, 'exa', [
+      await persistResearchCatalysts(env, 'gemini', [
         searched('earnings', '2026-10-22', 'Q3 2026 earnings'),
         searched('conference', '2026-11-05', 'Citi TMT'),
         searched('conference', '2026-11-06', 'UBS Tech'),
       ], FIRST_RUN)
       // A month later it searches again and reports the earnings a day later. It says nothing
       // about the conferences, which is silence rather than a retraction.
-      await persistResearchCatalysts(env, 'exa', [searched('earnings', '2026-10-23', 'Q3 2026 earnings')], NOW)
+      await persistResearchCatalysts(env, 'gemini', [searched('earnings', '2026-10-23', 'Q3 2026 earnings')], NOW)
 
       const upcoming = await readUpcomingCatalystsForSymbol(env, 'INTC', NOW)
 
@@ -503,19 +503,19 @@ describe('a producer that looked again', () => {
     const store = await migrationStore()
     try {
       const env = { DB: store.database }
-      seedRun(store, 'INTC', 'exa')
-      await persistResearchCatalysts(env, 'exa', [searched('earnings', '2026-10-22', 'Q3 2026 earnings')], FIRST_RUN)
+      seedRun(store, 'INTC', 'gemini')
+      await persistResearchCatalysts(env, 'gemini', [searched('earnings', '2026-10-22', 'Q3 2026 earnings')], FIRST_RUN)
       await persistResearchCatalysts(env, 'member-research', [{
         ...searched('earnings', '2026-10-22', 'Intel Q3 results'),
         id: 'member-research:INTC:earnings:2026-10-22',
       }], FIRST_RUN)
-      await persistResearchCatalysts(env, 'exa', [searched('earnings', '2026-10-23', 'Q3 2026 earnings')], NOW)
+      await persistResearchCatalysts(env, 'gemini', [searched('earnings', '2026-10-23', 'Q3 2026 earnings')], NOW)
 
       // One producer moving its own estimate says nothing about what another producer reports.
       expect((await readUpcomingCatalystsForSymbol(env, 'INTC', NOW)).map((row) => row.id))
-        .toEqual(['member-research:INTC:earnings:2026-10-22', 'exa:INTC:earnings:2026-10-23'])
+        .toEqual(['member-research:INTC:earnings:2026-10-22', 'gemini:INTC:earnings:2026-10-23'])
       expect((await readUpcomingCatalysts(env, ['INTC'], NOW)).map((row) => row.id))
-        .toEqual(['member-research:INTC:earnings:2026-10-22', 'exa:INTC:earnings:2026-10-23'])
+        .toEqual(['member-research:INTC:earnings:2026-10-22', 'gemini:INTC:earnings:2026-10-23'])
     } finally {
       store.close()
     }
@@ -528,12 +528,12 @@ describe('a producer that looked again', () => {
     const store = await migrationStore()
     try {
       const env = { DB: store.database }
-      seedRun(store, 'INTC', 'exa')
-      await persistResearchCatalysts(env, 'exa', [
+      seedRun(store, 'INTC', 'gemini')
+      await persistResearchCatalysts(env, 'gemini', [
         searched('earnings', '2026-10-23', 'Q3 2026 earnings'),
         searched('conference', '2026-11-05', 'Citi TMT'),
       ], NOW)
-      await persistResearchCatalysts(env, 'exa', [
+      await persistResearchCatalysts(env, 'gemini', [
         { ...searched('earnings', '2026-10-23', 'stale title'), updatedAt: LATE_START.toISOString() },
       ], LATE_START)
 
@@ -543,7 +543,7 @@ describe('a producer that looked again', () => {
         ['2026-10-23', 'Q3 2026 earnings'],
         ['2026-11-05', 'Citi TMT'],
       ])
-      expect(store.sqlite.prepare('SELECT last_seen_at FROM catalysts WHERE id = ?').get('exa:INTC:earnings:2026-10-23'))
+      expect(store.sqlite.prepare('SELECT last_seen_at FROM catalysts WHERE id = ?').get('gemini:INTC:earnings:2026-10-23'))
         .toEqual({ last_seen_at: NOW.toISOString() })
     } finally {
       store.close()

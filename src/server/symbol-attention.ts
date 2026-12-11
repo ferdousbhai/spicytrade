@@ -62,7 +62,7 @@ export function readsSymbols(toolName: string): boolean {
 
 /**
  * How many paid searches one tool call may buy: a spend policy, not a platform limit. Each claimed
- * name costs one Exa search, and they run one after another inside the call's `waitUntil`, which
+ * name costs one Gemini search, and they run one after another inside the call's `waitUntil`, which
  * the runtime ends about 30 seconds after the response -- less than one search's own worst case
  * (`CATALYST_RUN_BUDGET_MS`), so no count is derivable from it. Only the name in flight when the
  * runtime cuts the work keeps a `running` receipt, and only for that run budget; a name the

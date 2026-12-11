@@ -488,6 +488,29 @@ describe('D1 migrations', () => {
     expect(() => insert.run('daily-research:TSLA:conference:2026-11-05', 'member-research', 'TSLA')).toThrow()
     // And nothing else: a producer costs a migration, which is what keeps a row retractable.
     expect(() => insert.run('some-agent:TSLA:conference:2026-11-06', 'some-agent', 'TSLA')).toThrow()
+
+    // 0059 admits `gemini` for both catalysts and catalyst_runs while preserving legacy `exa` rows.
+    db.exec(await read('0053_catalyst_failure_instant.sql'))
+    db.prepare(
+      `INSERT INTO catalyst_runs (symbol, source_provider, ran_at, catalyst_count, status, failed_at)
+       VALUES ('NVDA', 'exa', '2026-11-01T00:00:00.000Z', 1, 'complete', NULL)`,
+    ).run()
+    insert.run('exa:NVDA:conference:2026-11-04', 'exa', 'NVDA')
+    db.exec(await read('0059_gemini_catalyst_runs.sql'))
+
+    expect(db.prepare('SELECT symbol, source_provider FROM catalyst_runs').all())
+      .toEqual([{ source_provider: 'exa', symbol: 'NVDA' }])
+    expect(() => db.prepare(
+      `INSERT INTO catalyst_runs (symbol, source_provider, ran_at, catalyst_count, status, failed_at)
+       VALUES ('NVDA', 'gemini', '2026-11-02T00:00:00.000Z', 1, 'complete', NULL)`,
+    ).run()).not.toThrow()
+    expect(() => insert.run('gemini:NVDA:conference:2026-11-05', 'gemini', 'NVDA')).not.toThrow()
+    expect(() => insert.run('exa:NVDA:conference:2026-11-06', 'gemini', 'NVDA')).toThrow()
+    expect(db.prepare("SELECT id FROM upcoming_catalysts WHERE source_provider IN ('exa', 'gemini') ORDER BY id").all())
+      .toEqual([
+        { id: 'exa:NVDA:conference:2026-11-04' },
+        { id: 'gemini:NVDA:conference:2026-11-05' },
+      ])
     db.close()
   })
 

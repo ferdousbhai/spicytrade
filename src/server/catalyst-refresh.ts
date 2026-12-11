@@ -4,7 +4,7 @@ import { EquitySymbolSchema, isTradeableInstrument } from '../domain/instrument'
 import { type CatalystRefresh } from '../domain/catalyst'
 import { errorName, toError } from '../domain/failure'
 import { type CatalystProvider, persistResearchCatalysts } from './catalysts'
-import { EXA_REQUEST_TIMEOUT_MS, runExaCatalystSearch } from './catalyst-research-exa'
+import { GEMINI_REQUEST_TIMEOUT_MS, runGeminiCatalystSearch } from './catalyst-research-gemini'
 import { PAGE_NAVIGATION_TIMEOUT_MS } from './research-page-retention'
 import { type AppEnv } from './env'
 import { readInstrumentCatalog } from './instrument-catalog'
@@ -34,7 +34,7 @@ import { CallerVisibleError } from './caller-visible-error'
  * and later confirmations do not change the hold.
  */
 export const CATALYST_REFRESH_INTERVAL_DAYS = 1
-export const CATALYST_PROVIDER: CatalystProvider = 'exa'
+export const CATALYST_PROVIDER: CatalystProvider = 'gemini'
 /** The `catalyst_runs.detail` CHECK in migration 0024 admits at most this many characters. */
 const MAX_RUN_DETAIL_LENGTH = 500
 
@@ -46,7 +46,7 @@ const MAX_RUN_DETAIL_LENGTH = 500
  * take, and still short enough that a dead run frees its symbol within minutes rather than the
  * refresh window.
  */
-const RUN_OVERHEAD_ALLOWANCE_MS = EXA_REQUEST_TIMEOUT_MS
+const RUN_OVERHEAD_ALLOWANCE_MS = GEMINI_REQUEST_TIMEOUT_MS
 /**
  * How long a `running` receipt can be a live run. Past this it is a run that died mid-flight -- a
  * reader who disconnected from the public refresh, or attention work cut off with its invocation
@@ -59,7 +59,7 @@ const RUN_OVERHEAD_ALLOWANCE_MS = EXA_REQUEST_TIMEOUT_MS
  */
 // The search's cited pages are re-read concurrently after it answers, so they add one page load's
 // navigation bound however many pages there are.
-export const CATALYST_RUN_BUDGET_MS = EXA_REQUEST_TIMEOUT_MS + PAGE_NAVIGATION_TIMEOUT_MS
+export const CATALYST_RUN_BUDGET_MS = GEMINI_REQUEST_TIMEOUT_MS + PAGE_NAVIGATION_TIMEOUT_MS
   + RUN_OVERHEAD_ALLOWANCE_MS
 /**
  * How long a `failed` receipt holds its symbol before another incidental search may be bought.
@@ -212,7 +212,7 @@ export async function attemptCatalystRefresh(
   if (claim !== 'claimed') return { claimed: false, refresh: { catalysts: [], ran: false, reason: claim } }
 
   try {
-    const run = await runExaCatalystSearch(
+    const run = await runGeminiCatalystSearch(
       env,
       symbol,
       instrument.description ?? instrument.shortDescription ?? symbol,

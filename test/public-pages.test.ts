@@ -34,13 +34,13 @@ async function seedMarket(): Promise<void> {
     { metrics: [], quotes: [quote('NVDA'), quote('BRK/B'), quote('TSLA')] },
     OBSERVED_AT,
   )
-  await persistResearchCatalysts({ DB: store.database }, 'exa', [{
+  await persistResearchCatalysts({ DB: store.database }, 'gemini', [{
     confidence: 'estimated',
     date: '2026-09-22',
     description: 'Management presents the roadmap.',
-    id: 'exa:NVDA:investor-event:2026-09-22',
+    id: 'gemini:NVDA:investor-event:2026-09-22',
     kind: 'investor-event',
-    source: 'exa',
+    source: 'Gemini search · investor.nvidia.com',
     sourceUrl: 'https://investor.nvidia.com/events/default.aspx',
     symbol: 'NVDA',
     timing: 'pre-market',
@@ -83,7 +83,7 @@ describe('symbol page read', () => {
     const page = await readSymbolPage(env, 'NVDA', NOW)
     expect(page?.ticker).toMatchObject({ change: 4.5, price: 204.5, symbol: 'NVDA' })
     expect(page?.syncedAt).toBe(OBSERVED_AT.toISOString())
-    expect(page?.catalysts.map((catalyst) => catalyst.id)).toEqual(['exa:NVDA:investor-event:2026-09-22'])
+    expect(page?.catalysts.map((catalyst) => catalyst.id)).toEqual(['gemini:NVDA:investor-event:2026-09-22'])
     expect(page?.catalysts[0]?.description).toBe('Management presents the roadmap.')
     expect(page).not.toHaveProperty('recommendation')
 

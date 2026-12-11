@@ -34,7 +34,7 @@ export interface AppEnv {
   BROKER_GATE?: BrokerGateNamespace
   BROWSER?: BrowserRun
   DB?: D1Database
-  EXA_API_KEY?: SecretsStoreSecret
+  GEMINI_API_KEY?: SecretsStoreSecret
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: SecretsStoreSecret
   MARKET_FEED?: MarketFeedNamespace

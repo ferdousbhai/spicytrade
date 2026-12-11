@@ -41,7 +41,7 @@ export interface CatalystCandidateBinding {
  * it says which surface produced the date, beside the host it was read from.
  */
 const BOUND_CATALYST_LABELS = {
-  exa: 'Exa search',
+  gemini: 'Gemini search',
   'member-research': 'Member research',
 } satisfies Partial<Record<CatalystProvider, string>>
 
@@ -54,7 +54,7 @@ type BoundCatalystProvider = keyof typeof BOUND_CATALYST_LABELS
  * where a month-day can name only one date.
  *
  * The provider is a parameter so every producer of model-authored dates -- a member's recording
- * and the Exa search -- is bound under the same rules. A label only names rows as they are
+ * and the Gemini search -- is bound under the same rules. A label only names rows as they are
  * written -- a stored row carries its own -- so a retired producer needs no entry here.
  *
  * A rejection names its candidate by position, or by `candidateNumbers` when the producer

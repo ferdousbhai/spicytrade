@@ -43,48 +43,52 @@ async function storeWithCatalog(): Promise<SqliteD1Store> {
   return store
 }
 
-function stubExa() {
+function stubGemini() {
   const fetchMock = vi.fn(async () => Response.json({
-    output: {
+    candidates: [{
       content: {
-        events: [{
-          date: '2026-10-14',
-          kind: 'investor-event',
-          sourceUrl: 'https://ir.bloomenergy.com/events',
-          title: 'Bloom Energy investor day',
+        parts: [{
+          text: JSON.stringify({
+            events: [{
+              date: '2026-10-14',
+              kind: 'investor-event',
+              sourceUrl: 'https://ir.bloomenergy.com/events',
+              title: 'Bloom Energy investor day',
+            }],
+          }),
         }],
       },
-    },
-    results: [{ url: 'https://ir.bloomenergy.com/events' }],
+      groundingMetadata: { webSearchQueries: ['Bloom Energy BE catalysts'] },
+    }],
   }))
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
 }
 
-const exaKey: SecretsStoreSecret = { get: async () => 'exa-key' }
+const geminiKey: SecretsStoreSecret = { get: async () => 'gemini-key' }
 
 function env(store: SqliteD1Store) {
   // The Worker's own read of the cited page, which is what the search's dates bind against.
   return {
     BROWSER: markdownBrowser('The investor day is scheduled for Oct. 14.'),
     DB: store.database,
-    EXA_API_KEY: exaKey,
+    GEMINI_API_KEY: geminiKey,
   }
 }
 
 function catalystRows(store: SqliteD1Store): unknown[] {
-  return store.sqlite.prepare("SELECT id, symbol FROM catalysts WHERE source_provider = 'exa'").all()
+  return store.sqlite.prepare("SELECT id, symbol FROM catalysts WHERE source_provider = 'gemini'").all()
 }
 
 describe('catalyst coverage seeded by favorites', () => {
   it('searches a favorited symbol once and stores what the search bound', async () => {
     const store = await storeWithCatalog()
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
 
     await expect(refreshCatalystsForSymbol(env(store), 'BE', NOW))
-      .resolves.toMatchObject({ ran: true, catalysts: [{ id: 'exa:BE:investor-event:2026-10-14' }] })
+      .resolves.toMatchObject({ ran: true, catalysts: [{ id: 'gemini:BE:investor-event:2026-10-14' }] })
 
-    expect(catalystRows(store)).toEqual([{ id: 'exa:BE:investor-event:2026-10-14', symbol: 'BE' }])
+    expect(catalystRows(store)).toEqual([{ id: 'gemini:BE:investor-event:2026-10-14', symbol: 'BE' }])
     expect(store.sqlite.prepare('SELECT symbol, status, catalyst_count FROM catalyst_runs').all())
       .toEqual([{ symbol: 'BE', status: 'complete', catalyst_count: 1 }])
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -106,7 +110,7 @@ describe('catalyst coverage seeded by favorites', () => {
     // A complete, empty receipt would hold the symbol for the whole window on a search that bound
     // nothing because it could not read.
     const store = await storeWithCatalog()
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       const { BROWSER: _browser, ...withoutBrowser } = env(store)
@@ -124,7 +128,7 @@ describe('catalyst coverage seeded by favorites', () => {
 
   it('buys no second search inside the refresh window, and one again after it', async () => {
     const store = await storeWithCatalog()
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
     await refreshCatalystsForSymbol(env(store), 'BE', NOW)
 
     const withinWindow = new Date(NOW.getTime() + CATALYST_REFRESH_INTERVAL_DAYS * 86_400_000 - 1)
@@ -144,7 +148,7 @@ describe('catalyst coverage seeded by favorites', () => {
     // are reachable. Without this the reachable set was the whole instrument catalog -- thousands
     // of names, spendable with no credential, since attention has always been anonymous.
     const store = await storeWithCatalog()
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
     try {
       await store.database.prepare('DELETE FROM internal_watchlist_items WHERE symbol = ?')
         .bind('BE').run()
@@ -159,7 +163,7 @@ describe('catalyst coverage seeded by favorites', () => {
 
   it('spends nothing on a symbol the catalog cannot name', async () => {
     const store = await storeWithCatalog()
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
 
     await expect(refreshCatalystsForSymbol(env(store), 'HUH', NOW))
       .resolves.toEqual({ catalysts: [], ran: false, reason: 'unknown-symbol' })
@@ -197,12 +201,12 @@ describe('catalyst coverage seeded by favorites', () => {
 
     // The private receipt keeps the cause; the log line carries only the error's name.
     expect(store.sqlite.prepare('SELECT status, detail FROM catalyst_runs').get())
-      .toEqual({ status: 'failed', detail: 'ExaSearchFailed:500' })
+      .toEqual({ status: 'failed', detail: 'GeminiSearchFailed:500' })
     expect(logged).toHaveBeenCalledWith('CatalystRefreshFailed', 'Error')
 
     // Inside the retry backoff every other look -- each reader's window regaining focus -- is
     // answered from the receipt: still failed, never searched-and-empty, and not paid for again.
-    const retryFetch = stubExa()
+    const retryFetch = stubGemini()
     const insideBackoff = new Date(NOW.getTime() + CATALYST_FAILED_RETRY_MS - 1)
     await expect(refreshCatalystsForSymbol(env(store), 'BE', insideBackoff))
       .resolves.toEqual({ catalysts: [], ran: false, reason: 'failed' })
@@ -211,7 +215,7 @@ describe('catalyst coverage seeded by favorites', () => {
     // Past it the failure holds nothing back, so the calendar is not left unknown for the whole hold.
     const pastBackoff = new Date(NOW.getTime() + CATALYST_FAILED_RETRY_MS)
     await expect(refreshCatalystsForSymbol(env(store), 'BE', pastBackoff))
-      .resolves.toMatchObject({ ran: true, catalysts: [{ id: 'exa:BE:investor-event:2026-10-14' }] })
+      .resolves.toMatchObject({ ran: true, catalysts: [{ id: 'gemini:BE:investor-event:2026-10-14' }] })
     expect(store.sqlite.prepare('SELECT status FROM catalyst_runs').get()).toEqual({ status: 'complete' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(retryFetch).toHaveBeenCalledTimes(1)
@@ -230,7 +234,7 @@ describe('catalyst coverage seeded by favorites', () => {
       .resolves.toMatchObject({ reason: 'failed' })
     expect(store.sqlite.prepare('SELECT ran_at, failed_at FROM catalyst_runs').get())
       .toEqual({ ran_at: NOW.toISOString(), failed_at: failedAt.toISOString() })
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
     await expect(refreshCatalystsForSymbol(env(store), 'BE', new Date(failedAt.getTime() + CATALYST_FAILED_RETRY_MS - 1)))
       .resolves.toMatchObject({ ran: false, reason: 'failed' })
     expect(fetchMock).not.toHaveBeenCalled()
@@ -242,7 +246,7 @@ describe('catalyst coverage seeded by favorites', () => {
   it('lets a run that outlived its budget close only its own receipt, not a newer claim', async () => {
     const store = await storeWithCatalog()
     const reclaimedAt = new Date(NOW.getTime() + CATALYST_RUN_BUDGET_MS).toISOString()
-    const answer = stubExa()
+    const answer = stubGemini()
     // While this run's search is still out, its budget lapses and a newer look claims the symbol.
     vi.stubGlobal('fetch', vi.fn(async () => {
       store.sqlite.prepare("UPDATE catalyst_runs SET ran_at = ?, status = 'running'").run(reclaimedAt)
@@ -258,12 +262,12 @@ describe('catalyst coverage seeded by favorites', () => {
 
   it('holds a running receipt only for the run budget, so an abandoned run frees its symbol', async () => {
     const store = await storeWithCatalog()
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
     // A run cut off mid-flight -- a reader who disconnected, or attention work that outlived its
     // invocation -- leaves exactly this behind.
     await store.database.prepare(
       `INSERT INTO catalyst_runs (symbol, source_provider, ran_at, catalyst_count, status)
-       VALUES ('BE', 'exa', ?, 0, 'running')`,
+       VALUES ('BE', 'gemini', ?, 0, 'running')`,
     ).bind(NOW.toISOString()).run()
 
     const insideBudget = new Date(NOW.getTime() + CATALYST_RUN_BUDGET_MS - 1)
@@ -283,7 +287,7 @@ describe('catalyst coverage seeded by favorites', () => {
     // together. Deciding in one statement and writing in another let both see the same expired
     // receipt and both pay; the claim is one guarded upsert, so only one of them changes the row.
     const store = await storeWithCatalog()
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
     try {
       const results = await Promise.all([
         refreshCatalystsForSymbol(env(store), 'BE', NOW),
@@ -302,11 +306,11 @@ describe('catalyst coverage seeded by favorites', () => {
     // Text orders as time only in the fixed form this module writes. A receipt in any other form
     // must not compare above every cutoff and hold its symbol unsearchable for good.
     const store = await storeWithCatalog()
-    const fetchMock = stubExa()
+    const fetchMock = stubGemini()
     try {
       await store.database.prepare(
         `INSERT INTO catalyst_runs (symbol, source_provider, ran_at, catalyst_count, status)
-         VALUES ('BE', 'exa', 'not a timestamp', 0, 'complete')`,
+         VALUES ('BE', 'gemini', 'not a timestamp', 0, 'complete')`,
       ).run()
 
       await expect(refreshCatalystsForSymbol(env(store), 'BE', NOW))

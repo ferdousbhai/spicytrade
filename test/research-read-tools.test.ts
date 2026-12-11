@@ -50,25 +50,25 @@ describe('research read tools', () => {
     const store = await migrationStore()
     try {
       const env = { DB: store.database }
-      // The receipt a search leaves: it is what makes exa's later answer supersede its earlier.
+      // The receipt a search leaves: it is what makes gemini's later answer supersede its earlier.
       store.sqlite.prepare(
         `INSERT INTO catalyst_runs (symbol, source_provider, ran_at, catalyst_count, status)
-         VALUES ('INTC', 'exa', '2026-08-21T18:00:00.000Z', 1, 'complete')`,
+         VALUES ('INTC', 'gemini', '2026-08-21T18:00:00.000Z', 1, 'complete')`,
       ).run()
       const row = (date: string) => ({
         confidence: 'estimated' as const,
         date,
-        id: `exa:INTC:earnings:${date}`,
+        id: `gemini:INTC:earnings:${date}`,
         kind: 'earnings' as const,
-        source: 'Exa search · example.com',
+        source: 'Gemini search · example.com',
         sourceUrl: 'https://example.com/events',
         symbol: 'INTC',
         timing: 'unknown' as const,
         title: 'Q3 2026 earnings',
         updatedAt: '2026-09-21T17:54:02.486Z',
       })
-      await persistResearchCatalysts(env, 'exa', [row('2026-10-22')], new Date('2026-08-21T18:00:00.000Z'))
-      await persistResearchCatalysts(env, 'exa', [row('2026-10-23')], new Date('2026-09-21T18:00:00.000Z'))
+      await persistResearchCatalysts(env, 'gemini', [row('2026-10-22')], new Date('2026-08-21T18:00:00.000Z'))
+      await persistResearchCatalysts(env, 'gemini', [row('2026-10-23')], new Date('2026-09-21T18:00:00.000Z'))
 
       const result = await readCatalysts(env, ['INTC'], 60, new Date('2026-09-21T18:00:00.000Z'))
       expect(result.catalysts.map((catalyst) => catalyst.date)).toEqual(['2026-10-23'])
@@ -125,7 +125,7 @@ describe('research read tools', () => {
       const env = { DB: store.database }
       const receipt = store.sqlite.prepare(
         `INSERT INTO catalyst_runs (symbol, source_provider, ran_at, catalyst_count, status, detail)
-         VALUES (?, 'exa', ?, 0, ?, ?)`,
+         VALUES (?, 'gemini', ?, 0, ?, ?)`,
       )
       receipt.run('AMD', '2026-09-20T10:00:00.000Z', 'complete', null)
       receipt.run('MU', '2026-09-21T11:00:00.000Z', 'failed', 'provider said: secret note')

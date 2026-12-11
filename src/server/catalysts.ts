@@ -26,11 +26,11 @@ const CATALYST_ROWS_PER_STATEMENT = rowsPerD1Statement(CATALYST_BOUND_PARAMETERS
  * carries its producer too, which is what keeps it traceable to something that can refresh or
  * retract it — the property migration 0019 retired two tables for lacking.
  *
- * Only the producers that write today. The table's CHECK still admits the retired `dan` and
- * `daily-research` values because their rows remain on the calendar and are read like any other;
- * nothing here writes under either again.
+ * Only the producers that write today. The table's CHECK still admits the retired `dan`,
+ * `daily-research` and `exa` values because their rows remain on the calendar and are read like
+ * any other; nothing here writes under them again.
  */
-export type CatalystProvider = 'tastytrade' | 'exa' | 'member-research'
+export type CatalystProvider = 'tastytrade' | 'gemini' | 'member-research'
 
 export function catalystUpsertStatements(
   db: D1Database,

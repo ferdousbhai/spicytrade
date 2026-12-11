@@ -56,7 +56,7 @@ export default defineConfig({
       // to text this Worker retained, rather than to a page the model reports having opened
       // somewhere we cannot see.
       BROWSER: bindings.browser({}),
-      EXA_API_KEY: bindings.secretsStoreSecret({ storeId: SECRETS_STORE_ID, secretName: 'exa' }),
+      GEMINI_API_KEY: bindings.secretsStoreSecret({ storeId: SECRETS_STORE_ID, secretName: 'google' }),
       // Store-backed rather than a per-Worker secret: a Secrets Store entry binds to any
       // Worker by name, so renaming or recreating this Worker never asks a human to retype
       // the credential. Its client id is the `GOOGLE_CLIENT_ID` var below.

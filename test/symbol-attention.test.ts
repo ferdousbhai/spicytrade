@@ -41,7 +41,7 @@ async function attemptedSymbols(
     // A search is only bought with a browser to bind its answer; these searches fail before any
     // page is read, so the browser never opens one.
     await noteSymbolAttention(
-      { BROWSER: unreadableBrowser(), DB: database, EXA_API_KEY: { get: async () => 'exa-key' } },
+      { BROWSER: unreadableBrowser(), DB: database, GEMINI_API_KEY: { get: async () => 'gemini-key' } },
       call,
     )
   } finally {
@@ -141,7 +141,7 @@ describe('symbol attention', () => {
       for (const symbol of held) {
         store.sqlite.prepare(
           `INSERT INTO catalyst_runs (symbol, source_provider, ran_at, catalyst_count, status)
-           VALUES (?, 'exa', ?, 0, 'failed')`,
+           VALUES (?, 'gemini', ?, 0, 'failed')`,
         ).run(symbol, failedAt)
       }
     })
