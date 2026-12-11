@@ -56,6 +56,10 @@ export const FIND_OPTION_CONTRACTS_MODES = 'Given no expiry, strike, or nearStri
   + 'Given any of them, returns active standard contracts, across every listed expiration unless '
   + 'expiry names one.'
 
+export const PREVIEW_BROKERAGE_ORDER_DESCRIPTION = 'PREVIEWS an equity, option, debit vertical, or price-replacement order '
+  + 'through the full server guard chain and tastytrade dry-run without submitting a live order. '
+  + 'Returns resolved contracts, limit price, buying-power impact, or the exact guard/broker refusal.'
+
 export const PLACE_BROKERAGE_ORDER_DESCRIPTION = 'PLACES a real equity, option, debit vertical, or price-replacement order '
   + 'against the connected brokerage account. Supply every field explicitly: the server '
   + 'never fills in, enlarges, or reinterprets one. A fully specified user-directed order '
@@ -154,7 +158,9 @@ What is not obvious from the tool list:
   With no credential, \`sign_in\` asks the client to start signing in; it is not listed once
   signed in.
 - That credential is held on the user's own machine and never here, and it reaches only the
-  account it resolves to. Placement runs its guards server-side and its refusal is authoritative.
+  account it resolves to. Use \`preview_brokerage_order\` to run the full guard chain and broker
+  dry-run before submitting anything; \`place_brokerage_order\` runs the same guards server-side
+  and its refusal is authoritative.
 - \`read_account_snapshot\` is the current account: balances, positions, and working orders. Omit
   include for all three; pass a subset when only one of those is needed. History is
   \`read_account_history\`.

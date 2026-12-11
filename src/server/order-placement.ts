@@ -3,7 +3,12 @@ import {
   type FreshOrderPlacement,
   type OrderPlacement,
 } from './agent-contracts'
-import { executeOrderPlacement, type SubmissionReceipt } from './brokerage'
+import {
+  executeOrderPlacement,
+  executeOrderPreview,
+  type OrderPreviewReceipt,
+  type SubmissionReceipt,
+} from './brokerage'
 import { type JsonValue } from '../domain/json-payload'
 import { type AppEnv } from './env'
 import { PortfolioRiskError } from './portfolio-risk'
@@ -65,6 +70,25 @@ export async function placeBrokerageOrder(
     // Scheduled, never awaited: the receipt must not wait on a watchlist write.
     { run: (intent) => rememberTradeIntentSymbol(env, intent.effectiveAction), waitUntil },
   )
+}
+
+/**
+ * Preview one order through the exact placement guard chain and broker dry-run without submitting
+ * anything or writing a submission row.
+ */
+export async function previewBrokerageOrder(
+  env: AppEnv,
+  untrustedAction: JsonValue,
+  credential: BrokerCredential | undefined,
+): Promise<OrderPreviewReceipt> {
+  if (!credential) throw new BrokerCredentialMissingError()
+  const action: OrderPlacement = parseOrderPlacement(untrustedAction)
+  const adapter = brokerAdapterFor(credential)
+  if (adapter.id !== 'tastytrade') {
+    throw new PortfolioRiskError(`Order preview is not implemented for ${adapter.id}. Account reads work; previewing an order does not.`)
+  }
+  const { accountNumber } = await adapter.resolveAccountRef(env, credential)
+  return executeOrderPreview(env, action, credential, accountNumber)
 }
 
 /**

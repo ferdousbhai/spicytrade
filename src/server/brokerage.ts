@@ -3,6 +3,7 @@ import { BROKER_ORDER_ID } from '../domain/broker'
 import { errorName, toError } from '../domain/failure'
 import {
   JsonObjectArraySchema,
+  jsonLooseText,
   jsonObjectOrEmpty,
   jsonText,
   type JsonObject,
@@ -178,6 +179,84 @@ export function validatePlacedOrderResponse(payload: JsonValue, intended: OrderP
  * its own text, so they travel beside it in a field named as untrusted rather than inside it.
  */
 export type SubmissionReceipt = { detail: string; orderId: string; untrustedBrokerWarnings?: string[] }
+
+export type OrderPreviewReceipt = {
+  admissible: true
+  buyingPowerChange?: string
+  buyingPowerEffect?: string
+  detail: string
+  dryRun: true
+  legs: Array<{ action: string; instrumentType: 'Equity' | 'Equity Option'; quantity: number; symbol: string }>
+  limitPrice: number
+  orderSubmitted: false
+  priceEffect: 'Credit' | 'Debit'
+}
+
+type BuyingPowerSummary = {
+  buyingPowerChange?: string
+  buyingPowerEffect?: string
+}
+
+function readBuyingPowerSummary(payload: JsonValue): BuyingPowerSummary {
+  const body = jsonObjectOrEmpty(payload)
+  const data = jsonObjectOrEmpty(body.data ?? body)
+  const effect = jsonObjectOrEmpty(data['buying-power-effect'] ?? body['buying-power-effect'])
+  const buyingPowerChange = jsonLooseText(effect['change-in-buying-power'])
+  const buyingPowerEffect = jsonText(effect['change-in-buying-power-effect'])
+  const summary: BuyingPowerSummary = {}
+  if (buyingPowerChange) summary.buyingPowerChange = buyingPowerChange
+  if (buyingPowerEffect) summary.buyingPowerEffect = buyingPowerEffect
+  return summary
+}
+
+/**
+ * Run the exact placement guard chain and broker dry-run without claiming a submission, taking a
+ * mutation lease, or sending any live order. Any guard or broker dry-run refusal throws the same
+ * error `executeOrderPlacement` would throw, so a clean preview means the ticket clears today's
+ * checks.
+ */
+export async function executeOrderPreview(
+  env: AppEnv,
+  action: OrderPlacement,
+  credential: BrokerCredential | undefined,
+  accountNumber: string,
+): Promise<OrderPreviewReceipt> {
+  if (!credential) throw new BrokerCredentialMissingError()
+  const intent = await resolveOrderIntent(env, action, accountNumber, credential)
+  await tradeGuards().assertPortfolioActionAllowed(env, intent.effectiveAction, credential, {
+    accountNumber,
+    optionContracts: intent.optionContracts,
+  })
+  await tradeGuards().assertOrderMarketSafe(env, intent.effectiveAction, intent.optionContracts)
+  const account = encodeURIComponent(accountNumber)
+  const orderPath = intent.replaceOrderId
+    ? `/accounts/${account}/orders/${encodeURIComponent(intent.replaceOrderId)}`
+    : `/accounts/${account}/orders`
+  const body = intent.replaceOrderId ? replacementOrderPayload(intent.payload) : intent.payload
+  const dryRun = await brokerApi().tastyRequest(
+    env,
+    `${orderPath}/dry-run`,
+    { method: 'POST', body },
+    credential,
+  )
+  rejectDryRunWarnings(validateOrderResponse(dryRun, intent.payload).warnings)
+  const buyingPower = readBuyingPowerSummary(dryRun)
+  return {
+    admissible: true,
+    ...buyingPower,
+    detail: 'Dry-run passed; no order was submitted.',
+    dryRun: true,
+    legs: intent.payload.legs.map((leg) => ({
+      action: leg.action,
+      instrumentType: leg['instrument-type'],
+      quantity: leg.quantity,
+      symbol: leg.symbol,
+    })),
+    limitPrice: Number(intent.payload.price),
+    orderSubmitted: false,
+    priceEffect: intent.payload['price-effect'],
+  }
+}
 
 /** Bookkeeping for an accepted order, and the platform hook that keeps it alive past the reply. */
 type AcceptedOrderFollowUp = {

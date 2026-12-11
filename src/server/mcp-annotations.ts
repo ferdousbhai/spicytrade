@@ -28,6 +28,7 @@ function read(title: string, openWorld: boolean): McpToolAnnotations {
 const ANNOTATIONS = {
   // Reads that reach a provider or the open web.
   find_option_contracts: read('Find option contracts', true),
+  preview_brokerage_order: read('Preview a brokerage order', true),
   read_account_history: read('Read account history', true),
   read_account_snapshot: read('Read the account snapshot', true),
   read_instrument_quotes: read('Read quotes', true),

@@ -167,6 +167,12 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .public-readings > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 8px 0; border-bottom: 1px solid var(--hairline); font-size: 14px; }
 .public-readings dt { color: var(--ink-muted); }
 .public-readings dd { margin: 0; text-align: right; }
+.structure-explorer .watch-filters { margin-top: 12px; }
+.structure-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 14px 0 8px; }
+.structure-inputs label { display: grid; gap: 6px; font-size: 12px; color: var(--ink-muted); }
+.structure-inputs input { height: 38px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface); color: var(--text); font: 500 14px/1 var(--sans); font-variant-numeric: tabular-nums; }
+.structure-inputs input:focus { outline: 2px solid var(--ring); outline-offset: 1px; }
+.structure-explorer .connect-code { margin-top: 16px; }
 .public-catalysts > li { padding: 12px 0; border-top: 1px solid var(--hairline); }
 .public-catalysts h3 { margin: 4px 0; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .site-prose .public-catalysts p { margin: 0; overflow-wrap: anywhere; }
@@ -288,7 +294,13 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .focus-freshness time { color: var(--ink-muted); }
 
 .watch-table { padding: 24px var(--page-gutter) 16px; }
-.section-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+.section-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.watch-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.watch-filter-chip { height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--ink-muted); font: 500 12px/1 var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color .15s, color .15s, background-color .15s; }
+.watch-filter-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--ink-faint) 65%, transparent); }
+.watch-filter-chip[aria-pressed="true"] { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--text); }
+.watch-filter-chip small { color: var(--ink-faint); font-size: 11px; }
+.watch-filter-chip[aria-pressed="true"] small { color: var(--brand); }
 .watchlist-title { font-size: 20px; line-height: 1.2; font-weight: 700; }
 .watch-search { min-width: 0; flex: 1; max-width: 360px; height: var(--touch-target); padding: 0 12px; display: flex; align-items: center; gap: 12px; background: var(--surface); color: var(--ink-muted); border-radius: 10px; }
 .watch-search:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }

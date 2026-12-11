@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { PublicTickerSchema } from '../domain/market'
 import { EquitySymbolSchema, ModelTextEquitySymbolType } from '../domain/instrument'
+import { expectedMovePercent, THIRTY_DAY_HORIZON } from '../domain/expected-move'
 import { type AgentTool } from '../domain/agent-tool'
 import { textResult } from './agent-tool-result'
 import { type AppEnv } from './env'
@@ -163,6 +164,7 @@ export function createPublicMarketReadTools(env: AppEnv, schedule: BackgroundSch
         return textResult({
           asOf: syncedAt,
           metrics: rows.map((row) => ({
+            expectedMove30DayPercent: expectedMovePercent(row.ivIndex, THIRTY_DAY_HORIZON),
             ivIndex: row.ivIndex,
             ivPercentile: row.ivPercentile,
             ivRank: row.ivRank,

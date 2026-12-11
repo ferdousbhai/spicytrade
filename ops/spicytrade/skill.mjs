@@ -64,6 +64,8 @@ Run the \`spicytrade\` command in your shell. If it is not on PATH, use \`~/.loc
 
 ## Orders
 
+- Preview an order first with \`spicytrade call preview_brokerage_order '<json>'\` — it runs every
+  guard and the broker dry-run without submitting anything.
 - A tool marked \`[changes things]\` acts on the user's real account. Place, replace or cancel an
   order only when the user asked for exactly that, and show them the order before you send it.
 - Call such a tool as its own command, never inside a script, a loop or a pipeline.

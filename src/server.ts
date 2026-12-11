@@ -4,6 +4,7 @@ import { type AppEnv } from './server/env'
 import { finalizeDocumentResponse } from './server/http'
 import { createNonce } from './server/security-headers'
 import { mcpEndpointRedirect } from './server/mcp-endpoint-redirect'
+import { MCP_SERVER_CARD_PATH, mcpServerCardResponse } from './server/mcp-server-card'
 import { limitRequest } from './server/request-limits'
 import { injectWatchSummary, isWatchDocument, readPublicSnapshotForDocument } from './server/watch-summary'
 import { MCP_PATH } from './domain/site'
@@ -29,8 +30,8 @@ export default {
     const url = new URL(request.url)
     const limited = await limitRequest(request, env)
     if (limited) return limited
-    // OAuth discovery. An MCP client reads these before it can authenticate at all, and only
-    // ever at the origin.
+    // Discovery documents at the origin: MCP server card and OAuth protected-resource metadata.
+    if (url.pathname === MCP_SERVER_CARD_PATH) return mcpServerCardResponse(request)
     if (url.pathname.startsWith('/.well-known/')) {
       const discovery = await (await authSurface()).handleWellKnownDiscovery(request, env)
       if (discovery) return discovery

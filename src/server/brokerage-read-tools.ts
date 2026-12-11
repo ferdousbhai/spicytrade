@@ -1,4 +1,5 @@
 import { chunked } from '../domain/chunked'
+import { expectedMovePercent, THIRTY_DAY_HORIZON } from '../domain/expected-move'
 import { type AgentTool } from '../domain/agent-tool'
 import { BROKER_SYMBOL_MAX_LENGTH } from '../domain/broker'
 import { EQUITY_SYMBOL_REGEX, EquitySymbolSchema, MAX_EQUITY_SYMBOL_LENGTH } from '../domain/instrument'
@@ -185,12 +186,15 @@ function compactMetric(row: JsonObject): CompactMarketMetric {
   const rawEarnings = row.earnings
   let earnings: JsonObject | undefined
   if (rawEarnings !== undefined && rawEarnings !== null) earnings = jsonObject(rawEarnings) ?? invalidResponse(label)
+  const impliedVolatility30Day = optionalPercentPoints(row, ['implied-volatility-30-day'], label)
+  const impliedVolatilityIndex = optionalRatioPercent(row, ['implied-volatility-index'], label)
   return {
     beta: optionalNumber(row, ['beta'], label),
     earningsDate: earnings ? optionalDate(earnings, ['expected-report-date'], label) : undefined,
     earningsEstimated: earnings ? optionalBoolean(earnings, ['estimated'], label) : undefined,
     earningsPerShare: optionalNumber(row, ['earnings-per-share'], label),
     earningsTimeOfDay: earnings ? optionalText(earnings, ['time-of-day'], label, 32) : undefined,
+    expectedMove30DayPercent: expectedMovePercent(impliedVolatility30Day ?? impliedVolatilityIndex, THIRTY_DAY_HORIZON),
     historicalVolatility30Day: optionalPercentPoints(row, ['historical-volatility-30-day'], label),
     impliedHistoricalVolatility30DayDifference: optionalPercentPoints(row, ['iv-hv-30-day-difference'], label),
     // tastytrade sends these two as the same number in different units: the index as a ratio
@@ -198,8 +202,8 @@ function compactMetric(row: JsonObject): CompactMarketMetric {
     // the 30-day by 100x, so a reader saw NVDA at 3468 under a `percentage_points` label.
     // `iv-hv-30-day-difference` settles which is which: it equals the 30-day minus
     // `historical-volatility-30-day` only when the 30-day is read as points.
-    impliedVolatility30Day: optionalPercentPoints(row, ['implied-volatility-30-day'], label),
-    impliedVolatilityIndex: optionalRatioPercent(row, ['implied-volatility-index'], label),
+    impliedVolatility30Day,
+    impliedVolatilityIndex,
     impliedVolatilityPercentile: optionalRatioPercent(row, ['implied-volatility-percentile'], label),
     impliedVolatilityRank: optionalRatioPercent(row, ['implied-volatility-index-rank', 'implied-volatility-rank'], label),
     liquidityRank: optionalNumber(row, ['liquidity-rank'], label),

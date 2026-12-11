@@ -644,7 +644,7 @@ describe('MCP surface budget', () => {
       // watchlist action -- where the branches differ by more than one value.
       const constTools = tools.filter((tool) => JSON.stringify(tool).includes('"const"')).map((tool) => tool.name)
       expect([...constTools].sort()).toEqual([
-        'manage_watchlist', 'place_brokerage_order',
+        'manage_watchlist', 'place_brokerage_order', 'preview_brokerage_order',
       ])
     } finally {
       resetBrokerApi()

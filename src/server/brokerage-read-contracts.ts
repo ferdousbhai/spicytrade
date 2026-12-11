@@ -166,6 +166,7 @@ export type CompactMarketMetric = {
   earningsEstimated?: boolean
   earningsPerShare?: number
   earningsTimeOfDay?: string
+  expectedMove30DayPercent?: number
   historicalVolatility30Day?: number
   impliedHistoricalVolatility30DayDifference?: number
   impliedVolatility30Day?: number

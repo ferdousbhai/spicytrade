@@ -32,6 +32,12 @@ import {
   type Catalyst,
 } from '../domain/catalyst'
 import {
+  calendarDaysBetween,
+  frontExpectedMove,
+  isCrushRisk,
+  thirtyDayExpectedMove,
+} from '../domain/expected-move'
+import {
   fiftyTwoWeekPosition,
   formatMarketMetric,
   formatMarketPrice,
@@ -294,6 +300,14 @@ function liquidityLabel(ticker: Pick<Ticker, 'liquidity'>): string | undefined {
   return formatIfReported(ticker.liquidity, (liquidity) => `${formatMarketMetric(liquidity)}/5`)
 }
 
+function expectedMoveLabel(ticker: Ticker, marketDay: string): string | undefined {
+  const front = frontExpectedMove(ticker, marketDay)
+  if (front) return `±${formatMarketMetric(front.percent)}% (${formatCalendarDay(front.expiration)})`
+  const thirty = thirtyDayExpectedMove(ticker)
+  if (thirty) return `±${formatMarketMetric(thirty.impliedPercent)}% (30d)`
+  return undefined
+}
+
 /**
  * The wide card sets its metrics in two rows beside the instrument, which two rows match in
  * height; the stylesheet spreads them over as many columns as that takes, down to a minimum width.
@@ -306,8 +320,9 @@ export function tapeColumnsStyle(count: number): CSSProperties {
 }
 
 /** Every metric the card can show, in reading order; a name shows the ones its provider reports. */
-const FOCUS_TAPE: ReadonlyArray<[label: string, read: (ticker: Ticker) => string | undefined]> = [
+const FOCUS_TAPE: ReadonlyArray<[label: string, read: (ticker: Ticker, marketDay: string) => string | undefined]> = [
   ['IV', (ticker) => formatIfReported(ticker.ivIndex, (iv) => `${formatMarketMetric(iv)}%`)],
+  ['Move', expectedMoveLabel],
   ['HV30', (ticker) => formatIfReported(ticker.historicalVolatility30Day, (hv) => `${formatMarketMetric(hv)}%`)],
   ['IV−HV', (ticker) => formatIfReported(ticker.ivHistoricalVolatility30DayDifference, (gap) => formatSignedMetric(gap, ' pts'))],
   ['5d', (ticker) => formatIfReported(ticker.ivIndex5DayChange, (change) => formatSignedMetric(change, ' pts'))],
@@ -324,19 +339,52 @@ const FOCUS_TAPE: ReadonlyArray<[label: string, read: (ticker: Ticker) => string
 /** The loading outline draws a full tape, so the loaded card can only be shorter, never jump. */
 export const FULL_TAPE_LENGTH = FOCUS_TAPE.length
 
-function focusTape(ticker: Ticker): Array<[label: string, value: string]> {
+function focusTape(ticker: Ticker, marketDay: string): Array<[label: string, value: string]> {
   return FOCUS_TAPE.flatMap<[label: string, value: string]>(([label, read]) => {
-    const value = read(ticker)
+    const value = read(ticker, marketDay)
     return value === undefined ? [] : [[label, value]]
   })
+}
+
+/** Two weekly option cycles: the window where pre-earnings IV expansion and crush matter most. */
+const EARNINGS_WINDOW_DAYS = 14
+
+type WatchFilter = 'all' | 'brief' | 'earnings' | 'cheap' | 'crush'
+
+function hasUpcomingEarnings(ticker: Ticker, catalysts: readonly Catalyst[], marketDay: string): boolean {
+  if (ticker.earningsDate) {
+    const days = calendarDaysBetween(marketDay, ticker.earningsDate)
+    if (days !== undefined && days >= 0 && days <= EARNINGS_WINDOW_DAYS) return true
+  }
+  return catalysts.some((catalyst) => {
+    if (catalyst.symbol !== ticker.symbol || catalyst.kind !== 'earnings') return false
+    const days = calendarDaysBetween(marketDay, catalyst.date)
+    return days !== undefined && days >= 0 && days <= EARNINGS_WINDOW_DAYS
+  })
+}
+
+function matchesWatchFilter(
+  ticker: Ticker,
+  filter: WatchFilter,
+  briefSymbols: ReadonlySet<string>,
+  catalysts: readonly Catalyst[],
+  marketDay: string,
+): boolean {
+  switch (filter) {
+    case 'all': return true
+    case 'brief': return briefSymbols.has(ticker.symbol)
+    case 'earnings': return hasUpcomingEarnings(ticker, catalysts, marketDay)
+    case 'cheap': return volatilityVerdict(ticker) === 'cheap'
+    case 'crush': return isCrushRisk(ticker)
+  }
 }
 
 /** The table's empty state and the status line above a partial list say the same thing. */
 const SYMBOL_SEARCH_FAILED = 'Symbol search is unavailable. Showing the loaded list only.'
 
 /** What an empty table says depends on how far the search got, not just that it found nothing. */
-function searchEmptyMessage(query: string, status: SymbolSearchState['status']): string {
-  if (!query) return 'No option metrics are available for this list.'
+function searchEmptyMessage(query: string, status: SymbolSearchState['status'], filter: WatchFilter): string {
+  if (!query) return filter === 'all' ? 'No option metrics are available for this list.' : 'No symbols match this filter.'
   if (status === 'searching') return `Searching every listed symbol for "${query}"\u2026`
   if (status === 'failed') return SYMBOL_SEARCH_FAILED
   return 'No listed symbol matches your search.'
@@ -857,12 +905,17 @@ export function MarketScreen({
   // anchor reads back as `marketDay`.
   const now = useMemo(() => new Date(`${marketDay}T12:00:00Z`), [marketDay])
   const [sort, setSort] = useState<Sort>({ direction: 'desc', key: 'volume' })
+  const [filter, setFilter] = useState<WatchFilter>('all')
   const [query, setQuery] = useState('')
   const [searchSort, setSearchSort] = useState(false)
   // On a phone the focus card lives in a sheet over the list, so the list is the screen.
   const [detailOpen, setDetailOpen] = useState(false)
   const narrow = useMediaQuery(NARROW_VIEWPORT)
   const pinned = useMemo(() => new Set(pinnedSymbols), [pinnedSymbols])
+  const briefSymbols = useMemo(() => new Set([
+    ...(brief?.recommendations.map((entry) => entry.symbol) ?? []),
+    ...(brief?.reviewed?.map((entry) => entry.symbol) ?? []),
+  ]), [brief])
   const tickersBySymbol = useMemo(() => {
     const index = new Map<string, Ticker>()
     for (const ticker of tickers) {
@@ -871,29 +924,19 @@ export function MarketScreen({
     return index
   }, [tickers])
   const trimmedQuery = equitySymbolFromModelText(query) ?? query.trim()
+  const baseWatchTickers = useMemo(() => activeWatchlist.symbols.flatMap((symbol) => {
+    const ticker = tickersBySymbol.get(symbol)
+    return ticker ? [ticker] : []
+  }), [activeWatchlist.symbols, tickersBySymbol])
   const matched = useMemo(() => trimmedQuery
     ? rankMatchedTickers(tickers, trimmedQuery)
-    : activeWatchlist.symbols.flatMap((symbol) => {
-        const ticker = tickersBySymbol.get(symbol)
-        return ticker ? [ticker] : []
-      }), [activeWatchlist.symbols, tickers, tickersBySymbol, trimmedQuery])
+    : baseWatchTickers, [baseWatchTickers, tickers, trimmedQuery])
   // A fuzzy local match is not proof that the catalog lacks the exact requested symbol.
   const unlisted = Boolean(trimmedQuery) && !tickersBySymbol.has(trimmedQuery)
   const search = useSymbolSearch(trimmedQuery, unlisted)
   const lookup = search.status === 'found' ? search.lookup : undefined
   const found = useMemo(() => lookup && tickerFromPublic(lookup.ticker), [lookup])
   const relevance = Boolean(trimmedQuery) && !searchSort
-  // Favorites always lead, under every sort and search; the metric or relevance orders within
-  // each group. Keeping the reader's own picks on top is the point of favoriting.
-  const watchTickers = useMemo(() => {
-    const universe = found && !matched.some((ticker) => ticker.symbol === found.symbol)
-      ? [found, ...matched]
-      : matched
-    return [...universe].sort((left, right) =>
-      Number(pinned.has(right.symbol)) - Number(pinned.has(left.symbol))
-      || (relevance ? 0 : compareBySort(left, right, sort)
-        || left.symbol.localeCompare(right.symbol)))
-  }, [found, matched, pinned, relevance, sort])
   const selectResult = useCallback((symbol: string) => {
     onSelectTicker(symbol, lookup?.ticker.symbol === symbol ? lookup : undefined)
   }, [onSelectTicker, lookup])
@@ -925,6 +968,39 @@ export function MarketScreen({
     return [...merged.values()]
   }, [catalysts, catalystSearch.catalysts, focusedRead.catalysts, focusedRead.symbol, looked])
   const nextCatalysts = useMemo(() => nextCatalystsBySymbol(visibleCatalysts, now), [now, visibleCatalysts])
+  const filterCounts = useMemo(() => {
+    let briefCount = 0
+    let earningsCount = 0
+    let cheapCount = 0
+    let crushCount = 0
+    for (const ticker of baseWatchTickers) {
+      if (briefSymbols.has(ticker.symbol)) briefCount += 1
+      if (hasUpcomingEarnings(ticker, visibleCatalysts, marketDay)) earningsCount += 1
+      if (volatilityVerdict(ticker) === 'cheap') cheapCount += 1
+      if (isCrushRisk(ticker)) crushCount += 1
+    }
+    return {
+      all: baseWatchTickers.length,
+      brief: briefCount,
+      cheap: cheapCount,
+      crush: crushCount,
+      earnings: earningsCount,
+    }
+  }, [baseWatchTickers, briefSymbols, marketDay, visibleCatalysts])
+  // Favorites always lead, under every sort and search; the metric or relevance orders within
+  // each group. Keeping the reader's own picks on top is the point of favoriting.
+  const watchTickers = useMemo(() => {
+    const universe = found && !matched.some((ticker) => ticker.symbol === found.symbol)
+      ? [found, ...matched]
+      : matched
+    const filtered = trimmedQuery || filter === 'all'
+      ? universe
+      : universe.filter((ticker) => matchesWatchFilter(ticker, filter, briefSymbols, visibleCatalysts, marketDay))
+    return [...filtered].sort((left, right) =>
+      Number(pinned.has(right.symbol)) - Number(pinned.has(left.symbol))
+      || (relevance ? 0 : compareBySort(left, right, sort)
+        || left.symbol.localeCompare(right.symbol)))
+  }, [briefSymbols, filter, found, marketDay, matched, pinned, relevance, sort, trimmedQuery, visibleCatalysts])
   // Choosing a sort, from a header or the phone's control, leaves search relevance behind.
   const applySort = (next: Sort) => {
     setSort(next)
@@ -938,7 +1014,7 @@ export function MarketScreen({
   const selectedCopy = verdictCopy[selectedVerdict]
   const selectedAsset = assetLabel(selected)
   const briefRecommendation = brief?.recommendations.find((recommendation) => recommendation.symbol === selected.symbol)
-  const selectedTape = focusTape(selected)
+  const selectedTape = focusTape(selected, marketDay)
   // Two ages, because they are two facts: the quote moves with the market, while the provider
   // recomputes volatility and liquidity on its own schedule and can leave them hours behind.
   // One "updated" label for the card would let the newer of the two vouch for the older.
@@ -1012,11 +1088,19 @@ export function MarketScreen({
     <Empty className="watch-empty">
       <EmptyHeader>
         <EmptyDescription>
-          {searchEmptyMessage(trimmedQuery, search.status)}
+          {searchEmptyMessage(trimmedQuery, search.status, filter)}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
   )
+
+  const filterChips: ReadonlyArray<{ count: number; id: WatchFilter; label: string }> = [
+    { count: filterCounts.all, id: 'all', label: 'All' },
+    ...(briefSymbols.size > 0 ? [{ count: filterCounts.brief, id: 'brief' as const, label: "Today's brief" }] : []),
+    { count: filterCounts.earnings, id: 'earnings', label: `Earnings < ${EARNINGS_WINDOW_DAYS}d` },
+    { count: filterCounts.cheap, id: 'cheap', label: 'Cheap vol' },
+    { count: filterCounts.crush, id: 'crush', label: 'Crush risk' },
+  ]
 
   return (
     <div className="market-screen">
@@ -1096,6 +1180,25 @@ export function MarketScreen({
           </div>
           {narrow && <SortControl onChange={applySort} sort={sort} relevance={relevance} />}
         </header>
+        {!trimmedQuery && (
+          <div aria-label="Watchlist filters" className="watch-filters" role="group">
+            {filterChips.map((chip) => {
+              const active = filter === chip.id
+              return (
+                <button
+                  aria-pressed={active}
+                  className="watch-filter-chip"
+                  key={chip.id}
+                  onClick={() => setFilter(active && chip.id !== 'all' ? 'all' : chip.id)}
+                  type="button"
+                >
+                  <span>{chip.label}</span>
+                  <small>{chip.count}</small>
+                </button>
+              )
+            })}
+          </div>
+        )}
         {watchTickers.length > 0 && search.status === 'failed' && (
           <p className="watch-status" role="status">{SYMBOL_SEARCH_FAILED}</p>
         )}

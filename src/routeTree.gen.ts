@@ -41,6 +41,7 @@ import { Route as AuthorizeIndexRouteImport } from './routes/authorize.index'
 import { Route as AuthorizeConsentRouteImport } from './routes/authorize.consent'
 import { Route as BriefsIndexRouteImport } from './routes/briefs.index'
 import { Route as BriefsDateRouteImport } from './routes/briefs.$date'
+import { Route as BriefsFeedDotxmlRouteImport } from './routes/briefs.feed[.]xml'
 import { Route as ConnectAgentRouteImport } from './routes/connect.agent'
 import { Route as ConnectGuideRouteImport } from './routes/connect.guide'
 import { Route as OptionsSymbolRouteImport } from './routes/options.$symbol'
@@ -210,6 +211,11 @@ const BriefsDateRoute = BriefsDateRouteImport.update({
   path: '/briefs/$date',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BriefsFeedDotxmlRoute = BriefsFeedDotxmlRouteImport.update({
+  id: '/briefs/feed.xml',
+  path: '/briefs/feed.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConnectAgentRoute = ConnectAgentRouteImport.update({
   id: '/connect/agent',
   path: '/connect/agent',
@@ -284,6 +290,7 @@ export interface FileRoutesByFullPath {
   '/api/viewer': typeof ApiViewerRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
+  '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
   '/connect/agent': typeof ConnectAgentRoute
   '/connect/guide': typeof ConnectGuideRoute
   '/options/$symbol': typeof OptionsSymbolRoute
@@ -324,6 +331,7 @@ export interface FileRoutesByTo {
   '/api/viewer': typeof ApiViewerRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
+  '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
   '/connect/agent': typeof ConnectAgentRoute
   '/connect/guide': typeof ConnectGuideRoute
   '/options/$symbol': typeof OptionsSymbolRoute
@@ -367,6 +375,7 @@ export interface FileRoutesById {
   '/api/viewer': typeof ApiViewerRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
+  '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
   '/connect/agent': typeof ConnectAgentRoute
   '/connect/guide': typeof ConnectGuideRoute
   '/options/$symbol': typeof OptionsSymbolRoute
@@ -410,6 +419,7 @@ export interface FileRouteTypes {
     | '/api/viewer'
     | '/authorize/consent'
     | '/briefs/$date'
+    | '/briefs/feed.xml'
     | '/connect/agent'
     | '/connect/guide'
     | '/options/$symbol'
@@ -450,6 +460,7 @@ export interface FileRouteTypes {
     | '/api/viewer'
     | '/authorize/consent'
     | '/briefs/$date'
+    | '/briefs/feed.xml'
     | '/connect/agent'
     | '/connect/guide'
     | '/options/$symbol'
@@ -492,6 +503,7 @@ export interface FileRouteTypes {
     | '/api/viewer'
     | '/authorize/consent'
     | '/briefs/$date'
+    | '/briefs/feed.xml'
     | '/connect/agent'
     | '/connect/guide'
     | '/options/$symbol'
@@ -531,6 +543,7 @@ export interface RootRouteChildren {
   ApiStreamRoute: typeof ApiStreamRoute
   ApiViewerRoute: typeof ApiViewerRoute
   BriefsDateRoute: typeof BriefsDateRoute
+  BriefsFeedDotxmlRoute: typeof BriefsFeedDotxmlRoute
   ConnectAgentRoute: typeof ConnectAgentRoute
   ConnectGuideRoute: typeof ConnectGuideRoute
   OptionsSymbolRoute: typeof OptionsSymbolRoute
@@ -767,6 +780,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BriefsDateRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/briefs/feed.xml': {
+      id: '/briefs/feed.xml'
+      path: '/briefs/feed.xml'
+      fullPath: '/briefs/feed.xml'
+      preLoaderRoute: typeof BriefsFeedDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/connect/agent': {
       id: '/connect/agent'
       path: '/connect/agent'
@@ -893,6 +913,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiStreamRoute: ApiStreamRoute,
   ApiViewerRoute: ApiViewerRoute,
   BriefsDateRoute: BriefsDateRoute,
+  BriefsFeedDotxmlRoute: BriefsFeedDotxmlRoute,
   ConnectAgentRoute: ConnectAgentRoute,
   ConnectGuideRoute: ConnectGuideRoute,
   OptionsSymbolRoute: OptionsSymbolRoute,

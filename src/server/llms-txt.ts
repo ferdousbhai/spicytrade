@@ -1,5 +1,6 @@
-import { BRIEF_ARCHIVE_PATH, briefPagePath, CONNECT_GUIDE_URL, INSTALL_SCRIPT_URL, MCP_ENDPOINT, MCP_PATH, SITE_NAME, symbolPagePath } from '../domain/site'
+import { BRIEF_ARCHIVE_PATH, BRIEF_FEED_PATH, briefPagePath, CONNECT_GUIDE_URL, INSTALL_SCRIPT_URL, MCP_ENDPOINT, MCP_PATH, SITE_NAME, symbolPagePath } from '../domain/site'
 import { SPICE_GUIDE } from './doctrine'
+import { MCP_SERVER_CARD_PATH } from './mcp-server-card'
 
 /**
  * `/llms.txt` and `/llms-full.txt` (https://llmstxt.org): what the site is and how an agent
@@ -33,6 +34,7 @@ server's own guards decide what is admissible.
 - [Connect in the current agent](${CONNECT_GUIDE_URL}): Follow this guide to install the local \`spicytrade\` command and approve browser authorization without launching a new agent. The agent then calls tools from its own shell. The command keeps credentials in the OS keyring; no agent configuration holds a credential.
 - [Local command installer](${INSTALL_SCRIPT_URL}): Use \`--connector-only\` for agent-driven onboarding. Manual terminal setup remains available.
 - [OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_PATH}`)}): How an HTTP MCP client discovers sign-in for the endpoint.
+- [MCP server card](${at(MCP_SERVER_CARD_PATH)}): Machine-readable remote MCP discovery document.
 - [Full agent guide](${at('/llms-full.txt')}): This file plus the guide the MCP server publishes as its \`spicytrade://guide\` resource.
 
 ## Public JSON
@@ -47,6 +49,7 @@ server's own guards decide what is admissible.
 - [Watch](${at('/watch')}): The market table and one symbol's detail.
 - [Brief](${at('/brief')}): The latest daily options brief: any trade it argues, each name it reviewed and left alone with the reason, and the morning's links.
 - [Brief archive](${at(BRIEF_ARCHIVE_PATH)}): Every published daily brief by market date, server-rendered, linking to one page per brief at \`${briefPagePath('YYYY-MM-DD')}\`.
+- [Brief Atom feed](${at(BRIEF_FEED_PATH)}): Atom 1.0 feed of published daily options briefs.
 - [Symbol pages](${at('/sitemap.xml')}): One server-rendered page per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- price, IV rank and percentile, volatility, liquidity, and stored catalysts; the sitemap lists them all.
 - [Connect](${at('/connect')}): Setup commands for connecting an agent.
 

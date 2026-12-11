@@ -13,7 +13,7 @@ import { z } from 'zod'
 
 import { CancelOrderSchema, OrderPlacementSchema } from './agent-contracts'
 import { textResult, toolErrorResult } from './agent-tool-result'
-import { cancelBrokerageOrder, placeBrokerageOrder } from './order-placement'
+import { cancelBrokerageOrder, placeBrokerageOrder, previewBrokerageOrder } from './order-placement'
 import { createBrokerageReconciliationTool } from './brokerage-reconciliation'
 import { createCatalystRecordTool } from './catalyst-record-tool'
 import { createSymbolEvidenceTool } from './symbol-evidence-tool'
@@ -28,6 +28,7 @@ import { SIGN_IN_CHALLENGE_DESCRIPTION, callsSignIn, createSignInTool } from './
 import {
   PLACE_BROKERAGE_ORDER_DESCRIPTION,
   PORTFOLIO_REVIEW_PROMPT,
+  PREVIEW_BROKERAGE_ORDER_DESCRIPTION,
   SPICE_GUIDE,
   spiceMcpInstructions,
   tradeIdeaPrompt,
@@ -218,6 +219,16 @@ function createOrderTools(
   waitUntil: (task: Promise<unknown>) => void,
 ): AgentTool[] {
   return [
+    {
+      description: PREVIEW_BROKERAGE_ORDER_DESCRIPTION,
+      execute: async (params) => {
+        // SAFETY: `previewBrokerageOrder` re-parses its input with `parseOrderPlacement` at the
+        // trust boundary regardless of what the transport already checked.
+        return textResult(await previewBrokerageOrder(env, params as never, credential))
+      },
+      name: 'preview_brokerage_order',
+      parameters: OrderPlacementSchema,
+    },
     {
       description: PLACE_BROKERAGE_ORDER_DESCRIPTION,
       // Annotated destructive and non-idempotent (see `mcp-annotations.ts`) so a client can see

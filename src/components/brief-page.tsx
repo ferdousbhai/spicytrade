@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
 import type { BriefRecommendation } from '../domain/brief'
+import { briefArchiveStats } from '../domain/brief-stats'
 import type { BriefArchiveEntry, BriefPageData } from '../domain/public-page'
 import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
@@ -83,11 +84,23 @@ function archiveLine({ reviewed, symbols }: BriefArchiveEntry): string {
 
 /** The archive index (`/briefs`): every published market date, newest first, with its names. */
 export function BriefArchivePage({ briefs }: { briefs: BriefArchiveEntry[] }) {
+  const stats = briefArchiveStats(briefs)
   return (
     <SitePage
       intro="Every published daily options brief by market date, newest first."
       title="Daily options briefs"
     >
+      {stats && (
+        <section aria-labelledby="brief-record-title">
+          <h2 id="brief-record-title">Record since <time dateTime={stats.sinceDate}>{formatCalendarDay(stats.sinceDate)}</time></h2>
+          <dl className="public-readings">
+            <div><dt>Briefs published</dt><dd>{stats.briefCount}</dd></div>
+            <div><dt>Trades argued</dt><dd>{stats.tradeCount}</dd></div>
+            <div><dt>Names reviewed</dt><dd>{stats.reviewedCount}</dd></div>
+            <div><dt>Cash days</dt><dd>{stats.cashDays} of {stats.briefCount} ({stats.cashRatePercent}%)</dd></div>
+          </dl>
+        </section>
+      )}
       <section aria-label="Published briefs">
         {briefs.length
           ? (
@@ -103,7 +116,10 @@ export function BriefArchivePage({ briefs }: { briefs: BriefArchiveEntry[] }) {
             </ol>
           )
           : <p>No brief has been published yet.</p>}
-        <p>The latest brief is also in the app under <Link to="/brief">Brief</Link>.</p>
+        <p>
+          The latest brief is also in the app under <Link to="/brief">Brief</Link>, or subscribe via{' '}
+          <a href="/briefs/feed.xml">Atom feed</a>.
+        </p>
       </section>
       <Disclaimer className="public-page-disclaimer" />
     </SitePage>

@@ -30,6 +30,8 @@ export const WATCH_SUMMARY_ID = 'watch-summary'
 
 /** The archive of published daily briefs, one server-rendered page per market date under it. */
 export const BRIEF_ARCHIVE_PATH = '/briefs'
+/** Atom 1.0 feed for published daily briefs. */
+export const BRIEF_FEED_PATH = `${BRIEF_ARCHIVE_PATH}/feed.xml`
 
 /** One published brief's own address, keyed by its market date (`YYYY-MM-DD`). */
 export function briefPagePath(marketDate: string): string {
