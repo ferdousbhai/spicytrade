@@ -30,13 +30,15 @@ export const Route = createFileRoute('/_app')({
     // static legal or server-rendered pages. `syncFromCloud` only reuses this preload while
     // both sides stay a plain CORS fetch, so keep `crossOrigin` here and request headers off
     // the initial public read there.
-    const links = [{
+    const preload = {
       as: 'fetch' as const,
       crossOrigin: 'anonymous' as const,
       href: PUBLIC_SNAPSHOT_URL,
       rel: 'preload',
-    }]
-    return view !== undefined && isAppViewPath(view) ? { ...appViewHead(view), links } : { links }
+    }
+    if (view === undefined || !isAppViewPath(view)) return { links: [preload] }
+    const head = appViewHead(view)
+    return { ...head, links: [preload, ...(head.links ?? [])] }
   },
 })
 

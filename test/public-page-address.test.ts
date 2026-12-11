@@ -35,8 +35,14 @@ describe('public page addresses', () => {
 })
 
 describe('application view titles', () => {
-  it('titles each shell view by its path and nothing else', () => {
-    expect(isAppViewPath('/watch') && appViewHead('/watch')).toEqual({ meta: [{ title: 'Watch | spicytrade' }] })
+  it('titles each shell view by its path and declares /watch as canonical', () => {
+    expect(isAppViewPath('/watch') && appViewHead('/watch')).toEqual({
+      links: [{ href: 'https://spicy.trade/watch', rel: 'canonical' }],
+      meta: [
+        { title: 'Watch | spicytrade' },
+        { content: 'https://spicy.trade/watch', property: 'og:url' },
+      ],
+    })
     expect(isAppViewPath('/brief') && appViewHead('/brief')).toEqual({ meta: [{ title: 'Brief | spicytrade' }] })
     expect(isAppViewPath('/connect') && appViewHead('/connect')).toEqual({ meta: [{ title: 'Connect | spicytrade' }] })
     for (const path of ['/', '/briefs', '/recommendations', '/watch/', 'toString', '__proto__']) expect(isAppViewPath(path)).toBe(false)

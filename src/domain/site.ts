@@ -54,7 +54,9 @@ export function pageTitle(page: string): string {
 /**
  * The application shell's views, named once: each view's own `head` titles it in the browser,
  * and the shell's `head` titles the document the server sends (`routes/_app.tsx` says why the
- * view's own cannot).
+ * view's own cannot). `/watch` is in the sitemap and receives permanent redirects from `/`, so
+ * it also declares its canonical address and `og:url` here; `/brief` stays out on purpose because
+ * `/briefs/<date>` is the address to index (`server/sitemap.ts`).
  */
 const APP_VIEW_NAMES = { '/brief': 'Brief', '/connect': 'Connect', '/watch': 'Watch' } as const
 export type AppViewPath = keyof typeof APP_VIEW_NAMES
@@ -64,5 +66,11 @@ export function isAppViewPath(path: string): path is AppViewPath {
 }
 
 export function appViewHead(path: AppViewPath) {
-  return { meta: [{ title: pageTitle(APP_VIEW_NAMES[path]) }] }
+  const title = { title: pageTitle(APP_VIEW_NAMES[path]) }
+  if (path !== '/watch') return { meta: [title] }
+  const address = `${SITE_ORIGIN}${path}`
+  return {
+    links: [{ href: address, rel: 'canonical' }],
+    meta: [title, { content: address, property: 'og:url' }],
+  }
 }
