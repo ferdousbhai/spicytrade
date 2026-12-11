@@ -84,6 +84,7 @@ describe('gemini catalyst search', () => {
     expect(init.headers).toMatchObject({ 'x-goog-api-key': 'gemini-key' })
     const body = JSON.parse(String(init.body))
     expect(body.tools).toEqual([{ googleSearch: {} }])
+    expect(body.toolConfig).toEqual({ includeServerSideToolInvocations: true })
     expect(body.generationConfig).toMatchObject({
       responseMimeType: 'application/json',
       thinkingConfig: { thinkingLevel: 'low' },
@@ -91,6 +92,25 @@ describe('gemini catalyst search', () => {
     expect(Object.keys(body.generationConfig.responseJsonSchema.properties.events.items.properties)).not.toContain('confidence')
     expect(body.contents[0].parts[0].text).toContain('Bloom Energy Corporation (BE)')
     expect(body.contents[0].parts[0].text).toContain(`over the next ${CATALYST_HORIZON_DAYS} days`)
+  })
+
+  it('accepts server-side GOOGLE_SEARCH_WEB tool invocations as grounding proof', async () => {
+    stubGemini(Response.json({
+      candidates: [{
+        content: {
+          parts: [
+            { toolCall: { args: { queries: ['Bloom Energy upcoming catalysts'] }, id: 's1', toolType: 'GOOGLE_SEARCH_WEB' } },
+            { toolResponse: { id: 's1', response: {}, toolType: 'GOOGLE_SEARCH_WEB' } },
+            { text: JSON.stringify({ events: [investorDay] }) },
+          ],
+        },
+      }],
+    }))
+
+    const run = await runGeminiCatalystSearch(env, 'BE', 'Bloom Energy Corporation', NOW)
+
+    expect(run.catalysts).toHaveLength(1)
+    expect(run.catalysts[0]?.date).toBe('2026-10-14')
   })
 
   it('keeps a date its source page words without the year, inside the horizon', async () => {

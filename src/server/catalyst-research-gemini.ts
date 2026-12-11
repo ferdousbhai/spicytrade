@@ -90,6 +90,8 @@ const GeminiResponseSchema = z.object({
       parts: z.array(z.object({
         text: z.string().optional(),
         thought: z.boolean().optional(),
+        toolCall: z.object({ toolType: z.string().optional() }).optional(),
+        toolResponse: z.object({ toolType: z.string().optional() }).optional(),
       })).optional(),
     }).optional(),
     groundingMetadata: z.object({
@@ -134,6 +136,9 @@ async function requestGeminiSearch(env: AppEnv, symbol: string, name: string, no
         // verification to the Worker's own browser read.
         thinkingConfig: { thinkingLevel: 'low' },
       },
+      // Gemini 4 records built-in Google Search calls as server-side tool invocations in `parts`
+      // rather than always populating `groundingMetadata`, so expose them for our grounding check.
+      toolConfig: { includeServerSideToolInvocations: true },
       tools: [{ googleSearch: {} }],
     }),
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
@@ -153,6 +158,16 @@ function answerText(response: GeminiResponse): string | undefined {
     .join('')
     .trim()
   return text.length ? text : undefined
+}
+
+function hasGoogleSearchGrounding(candidate: NonNullable<GeminiResponse['candidates']>[number] | undefined): boolean {
+  const grounding = candidate?.groundingMetadata
+  if (grounding?.webSearchQueries?.length || grounding?.groundingChunks?.length) return true
+  const parts = candidate?.content?.parts ?? []
+  return parts.some((part) => {
+    const toolType = part.toolCall?.toolType ?? part.toolResponse?.toolType
+    return toolType !== undefined && toolType.startsWith('GOOGLE_SEARCH')
+  })
 }
 
 function isGroundingProxyUrl(url: string): boolean {
@@ -196,9 +211,7 @@ export async function runGeminiCatalystSearch(
   // Verify Google Search actually grounded the answer rather than returning an ungrounded guess
   // from training weights. An empty event list still needs a real search query behind it before
   // holding the symbol for the daily refresh window as "searched, empty".
-  const grounding = payload.candidates?.[0]?.groundingMetadata
-  const grounded = Boolean(grounding?.webSearchQueries?.length || grounding?.groundingChunks?.length)
-  if (!grounded) throw new Error('GeminiSearchUngrounded')
+  if (!hasGoogleSearchGrounding(payload.candidates?.[0])) throw new Error('GeminiSearchUngrounded')
 
   const refused: string[] = []
   const cited: { candidate: ResearchCatalystCandidate; number: number; sourceUrl: string }[] = []
