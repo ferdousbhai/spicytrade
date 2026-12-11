@@ -58,9 +58,9 @@ describe('tastytrade OAuth boundary', () => {
     }
 
     const requests = Promise.all([
-      tastyRequest(env, '/one'),
-      tastyRequest(env, '/two'),
-      tastyRequest(env, '/three'),
+      tastyRequest(env, '/market-metrics?symbols=A'),
+      tastyRequest(env, '/market-metrics?symbols=B'),
+      tastyRequest(env, '/market-metrics?symbols=C'),
     ])
     await vi.waitFor(() => expect(
       fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/oauth/token')),

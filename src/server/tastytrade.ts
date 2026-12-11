@@ -163,8 +163,47 @@ export async function withBrokerMutationLease<T>(
   }
 }
 
-function isAccountPath(path: string): boolean {
-  return path.startsWith('/accounts/') || path.startsWith('/customers/')
+/**
+ * Explicit GET-only allowlist of broker endpoints that may spend the Worker's own market-data
+ * credential. Every other path or method (accounts, customers, private watchlists, order writes,
+ * path traversals) requires a caller-presented credential and can never fall back to the Worker's
+ * stored grant.
+ */
+const WORKER_MARKET_EXACT_PATHS = new Set([
+  '/api-quote-tokens',
+  '/market-metrics',
+  '/market-data/by-type',
+  '/market-time/equities/sessions/current',
+  '/instruments/equities',
+])
+const WORKER_MARKET_PREFIXES = [
+  '/instruments/equities/',
+  '/symbols/search/',
+  '/option-chains/',
+] as const
+
+function isWorkerMarketRequest(path: string, method: string | undefined): boolean {
+  if (method !== undefined && method.toUpperCase() !== 'GET') return false
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return false
+  const rawPathname = path.split(/[?#]/, 1)[0]!
+  let resolvedPathname: string
+  try {
+    resolvedPathname = new URL(rawPathname, 'https://api.tastyworks.com').pathname
+  } catch {
+    return false
+  }
+  if (resolvedPathname !== rawPathname) return false
+  for (const rawSegment of resolvedPathname.split('/')) {
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(rawSegment)
+    } catch {
+      return false
+    }
+    if (decoded === '.' || decoded === '..') return false
+  }
+  return WORKER_MARKET_EXACT_PATHS.has(resolvedPathname)
+    || WORKER_MARKET_PREFIXES.some((prefix) => resolvedPathname.startsWith(prefix))
 }
 
 function accountNumberFromPath(path: string): string | undefined {
@@ -180,9 +219,10 @@ function accountNumberFromPath(path: string): string | undefined {
 }
 
 /**
- * A client for one request's lane. An account path spends the caller's credential and nothing
- * else: the shared client neither refreshes nor retries a caller-minted token. Every other path
- * spends the Worker's own grant, whose secrets are read only when a token has to be minted.
+ * A client for one request's lane. Only explicit GET market-data paths spend the Worker's own
+ * grant, whose secrets are read only when a token has to be minted. Every other path or method
+ * spends the caller's credential and nothing else: the shared client neither refreshes nor retries
+ * a caller-minted token.
  */
 function laneClient(env: AppEnv, memberToken: string | undefined, gate: BrokerRequestGate) {
   const common = {
@@ -241,9 +281,10 @@ export async function tastyRequest(
   init: TastyRequestInit = {},
   credential?: BrokerCredential,
 ): Promise<JsonValue> {
-  // Account credentials are checked before any platform or network I/O. Market requests
-  // retain the coordinator-first failure order before stored secrets are read.
-  const memberToken = isAccountPath(path) ? accountToken(credential) : undefined
+  // Only explicit GET market-data requests may spend the Worker's own grant. Everything else
+  // checks the caller credential before any platform or network I/O; market requests retain the
+  // coordinator-first failure order before stored secrets are read.
+  const memberToken = isWorkerMarketRequest(path, init.method) ? undefined : accountToken(credential)
   const gate = requestGate(env, accountNumberFromPath(path))
   try {
     return await laneClient(env, memberToken, gate).request(path, { ...init, raw: true })

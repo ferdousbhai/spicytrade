@@ -50,6 +50,56 @@ describe('request-scoped broker credential', () => {
     expect(brokerGate.namespace.getByName).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['bare accounts root', '/accounts', {}],
+    ['bare customers root', '/customers', {}],
+    ['private watchlists', '/watchlists', {}],
+    ['named private watchlist', '/watchlists/main', {}],
+    ['unknown endpoint', '/sessions', {}],
+    ['dot-segment traversal', '/option-chains/../accounts/MEMBER123/balances', {}],
+    ['encoded dot-segment traversal', '/option-chains/%2e%2e/accounts/MEMBER123/balances', {}],
+    ['protocol-relative path', '//accounts/MEMBER123/balances', {}],
+    ['POST on an allowlisted market path', '/api-quote-tokens', { method: 'POST' as const }],
+    ['DELETE on an allowlisted market path', '/market-metrics?symbols=SPY', { method: 'DELETE' as const }],
+  ])('refuses the Worker credential for non-allowlisted %s', async (_label, path, init) => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { tastyRequest } = await import('../src/server/tastytrade')
+    const { BrokerCredentialMissingError } = await import('../src/server/broker-credential')
+    const brokerGate = stubBrokerGate()
+    const workerSecret: SecretsStoreSecret = { get: vi.fn().mockResolvedValue('worker-secret') }
+
+    await expect(tastyRequest({
+      BROKER_GATE: brokerGate.namespace,
+      TASTYTRADE_CLIENT_SECRET: workerSecret,
+      TASTYTRADE_REFRESH_TOKEN: workerSecret,
+    }, path, init)).rejects.toBeInstanceOf(BrokerCredentialMissingError)
+
+    expect(workerSecret.get).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(brokerGate.namespace.getByName).not.toHaveBeenCalled()
+  })
+
+  it('allows encoded share-class symbols like BRK/B on allowlisted market paths', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => (
+      String(input).endsWith('/oauth/token')
+        ? Response.json({ access_token: 'worker-market-token', expires_in: 900 })
+        : Response.json({ data: {} })
+    ))
+    vi.stubGlobal('fetch', fetchMock)
+    const { tastyRequest } = await import('../src/server/tastytrade')
+    const brokerGate = stubBrokerGate()
+    const workerSecret: SecretsStoreSecret = { get: async () => 'worker-secret' }
+
+    await tastyRequest({
+      BROKER_GATE: brokerGate.namespace,
+      TASTYTRADE_CLIENT_SECRET: workerSecret,
+      TASTYTRADE_REFRESH_TOKEN: workerSecret,
+    }, '/instruments/equities/BRK%2FB')
+
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/instruments/equities/BRK%2FB'))).toBe(true)
+  })
+
   it('never reads the Worker credential for an account path', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ data: {} }))
     vi.stubGlobal('fetch', fetchMock)
