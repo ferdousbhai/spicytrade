@@ -21,7 +21,22 @@ const SKILL_NAME = 'spicytrade'
 export const AGENTS = [
   { bin: 'claude', name: 'Claude Code', skills: join('.claude', 'skills') },
   { bin: 'codex', name: 'Codex', skills: join('.agents', 'skills') },
+  { bin: 'agy', name: 'Antigravity', skills: join('.agents', 'skills') },
 ]
+
+/** Human-readable list of supported agents, derived from `AGENTS` so messages never drift. */
+export const AGENT_NAMES = `${AGENTS.slice(0, -1).map((agent) => agent.name).join(', ')} or ${AGENTS.at(-1).name}`
+
+/** Agents grouped by shared skills directory (e.g. Codex and Antigravity both read `.agents/skills`). */
+function groupBySkills(agents) {
+  const groups = new Map()
+  for (const agent of agents) {
+    const existing = groups.get(agent.skills)
+    if (existing) existing.push(agent)
+    else groups.set(agent.skills, [agent])
+  }
+  return [...groups.entries()].map(([skills, members]) => ({ members, skills }))
+}
 
 /**
  * How a `SKILL.md` this CLI wrote is told from one a member wrote under the same name, which is
@@ -103,32 +118,40 @@ export function workspaceName() {
  */
 export async function installSkill(out) {
   const ready = []
-  for (const agent of await installedAgents()) {
-    const state = await skillState(agent)
+  for (const { members, skills } of groupBySkills(await installedAgents())) {
+    // Check and write once per skills directory so agents sharing `.agents/skills` see the same pre-write state.
+    const state = await skillState({ skills })
     if (state === 'foreign') {
-      out.write(`! ${agent.name} has a different skill named "${SKILL_NAME}" in ${workspaceName()}; left as it is\n`)
+      for (const agent of members) {
+        out.write(`! ${agent.name} has a different skill named "${SKILL_NAME}" in ${workspaceName()}; left as it is\n`)
+      }
       continue
     }
     if (state !== 'current') {
-      await mkdir(dirname(skillPath(agent)), { recursive: true })
-      await writeFile(skillPath(agent), SKILL)
+      await mkdir(dirname(skillPath({ skills })), { recursive: true })
+      await writeFile(skillPath({ skills }), SKILL)
     }
-    out.write(state === 'current'
-      ? `✓ ${agent.name} already has the ${SKILL_NAME} skill in ${workspaceName()}; skipped\n`
-      : `✓ ${agent.name}: ${state === 'outdated' ? 'updated' : 'added'} the ${SKILL_NAME} skill in ${workspaceName()}\n`)
-    ready.push(agent)
+    for (const agent of members) {
+      out.write(state === 'current'
+        ? `✓ ${agent.name} already has the ${SKILL_NAME} skill in ${workspaceName()}; skipped\n`
+        : `✓ ${agent.name}: ${state === 'outdated' ? 'updated' : 'added'} the ${SKILL_NAME} skill in ${workspaceName()}\n`)
+      ready.push(agent)
+    }
   }
   return ready
 }
 
 /** Remove this CLI's own skill from the workspace; resolves the agents it was removed for. */
 export async function removeSkill() {
+  const installedBins = new Set((await installedAgents()).map((agent) => agent.bin))
   const removed = []
-  for (const agent of AGENTS) {
-    const state = await skillState(agent)
+  for (const { members, skills } of groupBySkills(AGENTS)) {
+    const state = await skillState({ skills })
     if (state !== 'current' && state !== 'outdated') continue
-    await rm(dirname(skillPath(agent)), { recursive: true })
-    removed.push(agent)
+    await rm(dirname(skillPath({ skills })), { recursive: true })
+    const present = members.filter((agent) => installedBins.has(agent.bin))
+    if (present.length) removed.push(...present)
+    else removed.push({ name: members.map((agent) => agent.name).join(' / '), skills })
   }
   return removed
 }

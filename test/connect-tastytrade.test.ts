@@ -152,7 +152,7 @@ describe('connecting tastytrade', () => {
     // One link, spicytrade's own, is printed and handed to the opener; tastytrade's follows in the browser.
     expect(stdout.match(/https?:\/\//g)).toHaveLength(1)
     // Connected means a live snapshot came back. No agent is installed here, so none is told.
-    expect(stdout).toMatch(/\n✓ tastytrade connected\.\nVerifying live account access…\nAccount connected and live snapshot verified\. No Claude Code or Codex was found on this computer to tell about it\. List what it can do with `\S+ tools`\.\n$/)
+    expect(stdout).toMatch(/\n✓ tastytrade connected\.\nVerifying live account access…\nAccount connected and live snapshot verified\. No Claude Code, Codex or Antigravity was found on this computer to tell about it\. List what it can do with `\S+ tools`\.\n$/)
     expect(await readdir(homeOf(tools))).toEqual([])
     // The opener is detached, so it may still be writing when the run exits.
     await expect.poll(() => readFile(join(tools, 'opened'), 'utf8').catch(() => ''))

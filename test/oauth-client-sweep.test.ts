@@ -3,7 +3,11 @@ import { z } from 'zod'
 
 import { AUTHORIZATION_REQUEST_LIFETIME_SECONDS, configureAuth } from '../src/server/auth'
 import { sweepUnconsentedOAuthClients } from '../src/server/oauth-client-sweep'
-import { prepareOAuthRegistration } from '../src/server/oauth-registration'
+import {
+  MAX_OAUTH_REGISTRATION_BYTES,
+  OAuthRegistrationTooLargeError,
+  prepareOAuthRegistration,
+} from '../src/server/oauth-registration'
 import { limitRequest } from '../src/server/request-limits'
 import { migrationStore, seedMember, type SqliteD1Store } from './sqlite-d1'
 
@@ -128,5 +132,38 @@ describe('registering a stock MCP client', () => {
   it('passes a body that is not JSON through for the provider to refuse', async () => {
     const prepared = await prepareOAuthRegistration(new Request(`${BASE_URL}/api/auth/oauth2/register`, { body: 'nope', method: 'POST' }))
     expect(await prepared.text()).toBe('nope')
+  })
+
+  it('refuses an oversized registration body before parsing or reaching D1', async () => {
+    const oversized = JSON.stringify({
+      client_name: 'x'.repeat(MAX_OAUTH_REGISTRATION_BYTES),
+      redirect_uris: ['http://127.0.0.1:33418/callback'],
+    })
+    await expect(prepareOAuthRegistration(new Request(`${BASE_URL}/api/auth/oauth2/register`, {
+      body: oversized,
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }))).rejects.toBeInstanceOf(OAuthRegistrationTooLargeError)
+
+    await expect(prepareOAuthRegistration(new Request(`${BASE_URL}/api/auth/oauth2/register`, {
+      body: '{}',
+      headers: { 'content-length': String(MAX_OAUTH_REGISTRATION_BYTES + 1), 'content-type': 'application/json' },
+      method: 'POST',
+    }))).rejects.toBeInstanceOf(OAuthRegistrationTooLargeError)
+  })
+
+  it.each([
+    ['remote plain http', { redirect_uris: ['http://attacker.example/cb'] }],
+    ['javascript redirect', { redirect_uris: ['javascript:alert(1)'] }],
+    ['data redirect', { redirect_uris: ['data:text/html,hi'] }],
+    ['skip_consent', { redirect_uris: ['https://agent.example/cb'], skip_consent: true }],
+    ['unauthenticated client_credentials', { grant_types: ['client_credentials'], redirect_uris: ['https://agent.example/cb'] }],
+  ])('refuses %s on unauthenticated dynamic client registration', async (_label, body) => {
+    const response = await registerThroughRoute(new Request(`${BASE_URL}/api/auth/oauth2/register`, {
+      body: JSON.stringify({ client_name: 'Probe', token_endpoint_auth_method: 'none', ...body }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }))
+    expect(response.status).toBe(400)
   })
 })

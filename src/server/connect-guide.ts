@@ -37,7 +37,7 @@ to run. There is nothing to register with the agent and nothing to restart.
    is approved in whichever browser the user opens it in.
 
    The command then verifies a live account snapshot and writes a spicytrade skill into this
-   workspace, for Claude Code and Codex when they are installed, so later conversations started
+   workspace, for Claude Code, Codex and Antigravity when they are installed, so later conversations started
    here know the command exists. Report success only after it says the snapshot was verified.
 
 3. Use it in this conversation straight away, from your shell:

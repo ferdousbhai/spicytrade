@@ -22,6 +22,7 @@ import { CONNECT_PROMPT } from '../server/connect-guide'
 /** The name every client's config knows the server by; `spicytrade setup` adds it under this too. */
 const MCP_SERVER_NAME = 'spicytrade'
 const ADD_COMMANDS = {
+  agy: `agy mcp add ${MCP_SERVER_NAME} ${MCP_ENDPOINT}`,
   claude: `claude mcp add --transport http ${MCP_SERVER_NAME} ${MCP_ENDPOINT}`,
   codex: `codex mcp add ${MCP_SERVER_NAME} --url ${MCP_ENDPOINT}`,
   grok: `grok mcp add --transport http ${MCP_SERVER_NAME} ${MCP_ENDPOINT}`,
@@ -39,9 +40,10 @@ const INSTALL_COMMAND = `curl -fsSL ${INSTALL_SCRIPT_URL} | bash`
  * streamable HTTP. Picking one shows only its commands: listing every client twice made the page
  * the site's longest by far, and a member runs one agent at a time.
  */
-const AGENT_CLIENTS = ['claude', 'codex', 'grok', 'other'] as const
+const AGENT_CLIENTS = ['claude', 'codex', 'agy', 'grok', 'other'] as const
 type AgentClient = (typeof AGENT_CLIENTS)[number]
 const AGENT_CLIENT_NAMES = {
+  agy: 'Antigravity',
   claude: 'Claude Code',
   codex: 'Codex',
   grok: 'Grok',
@@ -293,6 +295,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
           research. For live quotes, option chains, and Greeks, sign in from your client:
           {client === 'claude' && <> in Claude Code, <code>/mcp</code>.</>}
           {client === 'codex' && <> in Codex, <code>codex mcp login {MCP_SERVER_NAME}</code>.</>}
+          {client === 'agy' && <> in Antigravity, its authenticate action for this server.</>}
           {client === 'grok' && <> in Grok, its authenticate action for this server.</>}
           {client === 'other' && <> its authenticate action for this server; in Muse, <code>muse mcp login {MCP_SERVER_NAME}</code>.</>}
         </p>

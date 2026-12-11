@@ -3,7 +3,7 @@ import { cliCommand } from './config.mjs'
 import {
   agentToken, keyringHelperInstalled, keyringHelperMissing, tastytradeCredentialKind,
 } from './keyring.mjs'
-import { installedAgents, skillState, workspaceName } from './skill.mjs'
+import { AGENT_NAMES, installedAgents, skillState, workspaceName } from './skill.mjs'
 import { checkAgentToken, describeTokenCheck } from './worker.mjs'
 
 /**
@@ -130,7 +130,7 @@ export async function doctor(out = process.stdout, { quiet = false } = {}) {
   }
   // Everything else may check out, but with no agent to use it nothing is connected yet.
   // Quiet, from setup, which said so at its start and closes on it: not a second, contradicting failure.
-  if (!quiet && !agents.length) checks.fail('no agent found (Claude Code or Codex)', `Install one, then run: ${setup}`)
+  if (!quiet && !agents.length) checks.fail(`no agent found (${AGENT_NAMES})`, `Install one, then run: ${setup}`)
 
   // A note -- tastytrade not connected -- is not a failure, but "everything is connected" would
   // say otherwise. Quiet, a clean run says nothing: setup's Ready block follows.

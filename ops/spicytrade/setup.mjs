@@ -10,7 +10,7 @@ import {
   tastytradeCredentialKind,
 } from './keyring.mjs'
 import { login } from './login.mjs'
-import { installedAgents, installSkill } from './skill.mjs'
+import { AGENT_NAMES, installedAgents, installSkill } from './skill.mjs'
 import { collectTastytrade, connectTastytrade, NotConnected } from './tastytrade-connect.mjs'
 import { checkAgentToken, describeTokenCheck } from './worker.mjs'
 
@@ -97,7 +97,7 @@ export async function setup(out = process.stdout) {
   const agentInstalled = (await installedAgents()).length > 0
   if (!agentInstalled) {
     // Only a heads-up: the run's closing line says what to do about it.
-    out.write('· No Claude Code or Codex found; signing in anyway.\n')
+    out.write(`· No ${AGENT_NAMES} found; signing in anyway.\n`)
   }
 
   step(out, 'Sign in')
@@ -172,7 +172,7 @@ export async function setup(out = process.stdout) {
   const checkStep = underHeading(out, 'Check')
   const healthy = await doctor(checkStep, { quiet: true })
   // Whatever else is wrong, the missing agent is the step that matters most here, so it is always said.
-  if (!agentInstalled) out.write(`\n${healthy ? 'Signed in. ' : ''}Install Claude Code or Codex, then run: ${cliCommand('setup')}\n`)
+  if (!agentInstalled) out.write(`\n${healthy ? 'Signed in. ' : ''}Install ${AGENT_NAMES}, then run: ${cliCommand('setup')}\n`)
   // Said for any installed agent: one whose own skill of that name was left alone can still run the command.
   if (agentInstalled) {
     const starts = `  Ask your agent about a quote or your positions; it runs \`${cliCommand('tools')}\` to see what it can do.\n`

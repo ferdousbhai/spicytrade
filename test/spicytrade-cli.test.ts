@@ -33,9 +33,10 @@ const SPICYTRADE = resolve(CLI)
 /** A signed-in computer with tastytrade connected through spicytrade's app. */
 const CONNECTED = { 'spicytrade/mcp-token': OLD_TOKEN, 'tastytrade/app-refresh-token': APP_REFRESH_TOKEN }
 
-type Agent = 'claude' | 'codex'
+type Agent = 'agy' | 'claude' | 'codex'
 /** Where each agent looks for a folder's skills, relative to that folder. */
 const SKILL_FILES = {
+  agy: join('.agents', 'skills', 'spicytrade', 'SKILL.md'),
   claude: join('.claude', 'skills', 'spicytrade', 'SKILL.md'),
   codex: join('.agents', 'skills', 'spicytrade', 'SKILL.md'),
 } satisfies Record<Agent, string>
@@ -49,7 +50,7 @@ const ASK_YOUR_AGENT = `  Ask your agent about a quote or your positions; it run
 const OTHER_FOLDERS = 'If you connected from other folders too, delete the spicytrade folder under .claude/skills or .agents/skills in each.\n'
 const connected = (who: string) => `Account connected and live snapshot verified. ${who}. List what it can do with \`${SPICYTRADE} tools\`.\n`
 const AGENTS_CAN_USE_IT = connected('Agents started in ~/workspace can use it now')
-const NO_AGENT_TO_TELL = connected('No Claude Code or Codex was found on this computer to tell about it')
+const NO_AGENT_TO_TELL = connected('No Claude Code, Codex or Antigravity was found on this computer to tell about it')
 
 const ExchangeBodySchema = z.strictObject({
   codeVerifier: z.string(),
@@ -411,7 +412,7 @@ describe('spicytrade doctor', () => {
     const worker = await fakeWorker([OLD_TOKEN])
     const cli = run(machine, worker.port, ['doctor'])
     expect(await cli.exited).toBe(1)
-    expect(cli.output().stdout).toContain(`✗ no agent found (Claude Code or Codex)\n    Install one, then run: ${SPICYTRADE} setup\n`)
+    expect(cli.output().stdout).toContain(`✗ no agent found (Claude Code, Codex or Antigravity)\n    Install one, then run: ${SPICYTRADE} setup\n`)
     expect(cli.output().stdout).toContain('\n1 problem found.\n')
   }, 30_000)
 })
@@ -465,6 +466,29 @@ describe('the skill that tells an agent about spicytrade', () => {
     expect(await readdir(machine.workspace)).toEqual(['.agents'])
     expect(await readFile(skillFile(machine, 'codex'), 'utf8')).toMatch(/^---\nname: spicytrade\n/)
   }, 30_000)
+
+  it('supports Antigravity alone and shares .agents/skills cleanly with Codex', async () => {
+    const machine = await fakeMachine(CONNECTED, ['codex', 'agy'])
+    const worker = await fakeWorker([OLD_TOKEN])
+
+    const first = run(machine, worker.port, ['connect'])
+    expect(await first.exited).toBe(0)
+    expect(first.output().stdout).toContain('✓ Codex: added the spicytrade skill in ~/workspace\n'
+      + '✓ Antigravity: added the spicytrade skill in ~/workspace\n'
+      + AGENTS_CAN_USE_IT)
+    expect(await readdir(machine.workspace)).toEqual(['.agents'])
+
+    const second = run(machine, worker.port, ['connect'])
+    expect(await second.exited).toBe(0)
+    expect(second.output().stdout).toContain('✓ Codex already has the spicytrade skill in ~/workspace; skipped\n'
+      + '✓ Antigravity already has the spicytrade skill in ~/workspace; skipped\n')
+
+    const uninstall = run(machine, worker.port, ['uninstall'])
+    expect(await uninstall.exited).toBe(0)
+    expect(uninstall.output().stdout).toContain('✓ Codex: removed the spicytrade skill from ~/workspace\n'
+      + '✓ Antigravity: removed the spicytrade skill from ~/workspace\n')
+    expect(await absent(dirname(skillFile(machine, 'agy')))).toBe(true)
+  }, 60_000)
 
   it('is written nowhere when no agent is installed, and connect says so', async () => {
     const machine = await fakeMachine(CONNECTED)
@@ -562,7 +586,7 @@ describe('the skill that tells an agent about spicytrade', () => {
     const worker = await fakeWorker([OLD_TOKEN])
     const cli = run(machine, worker.port, ['connect'])
     await cli.exited
-    expect(cli.output().stdout).not.toContain('No Claude Code or Codex was found on this computer')
+    expect(cli.output().stdout).not.toContain('No Claude Code, Codex or Antigravity was found on this computer')
   }, 30_000)
 
   it('belongs to the folder the command is run from', async () => {
@@ -706,8 +730,8 @@ describe('spicytrade setup', () => {
     // Everything setup can do is done; the member was told at the start this would be the case.
     expect(await cli.exited).toBe(0)
     const { stdout } = cli.output()
-    expect(stdout).toContain('· No Claude Code or Codex found; signing in anyway.\n')
-    expect(stdout.endsWith(`\nSigned in. Install Claude Code or Codex, then run: ${SPICYTRADE} setup\n`)).toBe(true)
+    expect(stdout).toContain('· No Claude Code, Codex or Antigravity found; signing in anyway.\n')
+    expect(stdout.endsWith(`\nSigned in. Install Claude Code, Codex or Antigravity, then run: ${SPICYTRADE} setup\n`)).toBe(true)
     expect(stdout).not.toContain('✗')
     // Steps with nothing to say leave no bare heading behind.
     expect(stdout).not.toContain('== Agents')

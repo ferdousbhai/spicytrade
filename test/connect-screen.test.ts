@@ -52,6 +52,9 @@ describe('Connect screen', () => {
     const again = renderInteractive()
     expect(screen.getByRole('radio', { name: 'Grok' })).toHaveProperty('checked', true)
     expect(again.container.textContent).toContain('grok mcp add')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Antigravity' }))
+    expect(again.container.textContent).toContain('agy mcp add spicytrade https://spicy.trade/mcp')
   })
 
   it('gives any other client the bare endpoint rather than a command it may not have', () => {

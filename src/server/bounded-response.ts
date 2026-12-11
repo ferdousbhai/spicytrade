@@ -1,16 +1,20 @@
 import { toError } from '../domain/failure'
 import { type JsonValue } from '../domain/json-payload'
 
-export async function readBoundedText(response: Response, maxBytes: number, label: string): Promise<string> {
-  const declared = Number(response.headers.get('Content-Length'))
+export async function readBoundedText(
+  message: Pick<Response, 'body' | 'headers'>,
+  maxBytes: number,
+  label: string,
+): Promise<string> {
+  const declared = Number(message.headers.get('Content-Length'))
   if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel()
+    await message.body?.cancel()
     throw new Error(`${label}:response-too-large`)
   }
-  if (!response.body) return ''
+  if (!message.body) return ''
 
   // The boundary is measured in raw bytes; decoding streams so no second pass over the body is needed.
-  const reader = response.body.getReader()
+  const reader = message.body.getReader()
   const decoder = new TextDecoder()
   let text = ''
   let total = 0

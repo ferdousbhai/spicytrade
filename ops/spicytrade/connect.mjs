@@ -6,7 +6,7 @@ import { CliFailure } from './cli.mjs'
 import { cliCommand } from './config.mjs'
 import { agentToken, keyringHelperInstalled, keyringHelperMissing, keyringWritable, requireSupportedPlatform, tastytradeCredentialKind } from './keyring.mjs'
 import { login } from './login.mjs'
-import { installedAgents, installSkill, workspaceName } from './skill.mjs'
+import { AGENT_NAMES, installedAgents, installSkill, workspaceName } from './skill.mjs'
 import { connectTastytrade } from './tastytrade-connect.mjs'
 import { checkAgentToken, describeTokenCheck } from './worker.mjs'
 
@@ -65,6 +65,6 @@ export async function connect(out = process.stdout) {
   // computer with neither is told there is no agent to hear of it.
   const told = ready.length
     ? ` Agents started in ${workspaceName()} can use it now.`
-    : (await installedAgents()).length ? '' : ' No Claude Code or Codex was found on this computer to tell about it.'
+    : (await installedAgents()).length ? '' : ` No ${AGENT_NAMES} was found on this computer to tell about it.`
   out.write(`Account connected and live snapshot verified.${told} List what it can do with \`${cliCommand('tools')}\`.\n`)
 }

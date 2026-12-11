@@ -1,7 +1,10 @@
 import { z } from 'zod'
 
+import { readBoundedText } from './bounded-response'
+
 /**
- * Supplies the `application_type` a local MCP client leaves out of its registration.
+ * Supplies the `application_type` a local MCP client leaves out of its registration, and bounds
+ * the request body before it reaches the provider and D1.
  *
  * RFC 7591 defaults an omitted `application_type` to `web`, and better-auth enforces that a web
  * client may not redirect to a loopback address. But no MCP SDK sends the field at all, and a local
@@ -16,6 +19,21 @@ import { z } from 'zod'
  * holds nothing until a member approves it on a page that names where the approval goes.
  */
 export const OAUTH_REGISTRATION_PATH = '/api/auth/oauth2/register'
+
+/**
+ * Unauthenticated RFC 7591 client metadata budget. A stock MCP registration is a few hundred bytes
+ * (a few KiB with an inline JWKS), while better-auth enforces no body size limit on this route and
+ * persists the metadata straight into D1 (1 MiB row limit). Bounding the read here stops an
+ * unauthenticated caller from inflating memory or D1 rows even inside the per-IP rate limit.
+ */
+export const MAX_OAUTH_REGISTRATION_BYTES = 16 * 1024
+
+export class OAuthRegistrationTooLargeError extends Error {
+  constructor() {
+    super('OAuthRegistration:too-large')
+    this.name = 'OAuthRegistrationTooLargeError'
+  }
+}
 
 /** RFC 8252 §7.3: http on exactly these hosts. The provider enforces the same three. */
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
@@ -59,7 +77,15 @@ function withNativeApplicationType(text: string): string | null {
  */
 export async function prepareOAuthRegistration(request: Request): Promise<Request> {
   if (request.method !== 'POST' || new URL(request.url).pathname !== OAUTH_REGISTRATION_PATH) return request
-  const text = await request.text()
+  let text: string
+  try {
+    text = await readBoundedText(request, MAX_OAUTH_REGISTRATION_BYTES, 'OAuthRegistration')
+  } catch (error) {
+    if (error instanceof Error && error.message === 'OAuthRegistration:response-too-large') {
+      throw new OAuthRegistrationTooLargeError()
+    }
+    throw error
+  }
   const native = withNativeApplicationType(text)
   const headers = new Headers(request.headers)
   // The body is rebuilt, so its length is recomputed rather than carried over.
