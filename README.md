@@ -12,7 +12,7 @@ Live at [spicy.trade](https://spicy.trade/watch).
 - Signed-in members can pin and sync their own favorite symbols.
 - [Daily brief](https://spicy.trade/brief) (with an [archive](https://spicy.trade/briefs)) publishes an options brief written automatically by an AI model in a separate private workflow. Most days it opens nothing and explains which names it reviewed and passed on. It is not personal advice.
 - MCP tools at `https://spicy.trade/mcp` work without credentials on the public tier (snapshot quotes, price history, catalysts, research reads, and the brief). Signing in adds live broker quotes, option chains, Greeks, and research writes; presenting a tastytrade credential adds account reads and guarded order placement.
-- The local `spicytrade` CLI (`spicytrade tools`, `spicytrade call`, `spicytrade guide`) runs in your agent's shell. It keeps your broker credential in the OS keyring, mints a short-lived access token (cached in the keyring until near expiry), and attaches it per request. Nothing is registered with the agent; a workspace skill file tells Claude Code or Codex the command is available.
+- The local `spicytrade` CLI (`spicytrade tools`, `spicytrade call`, `spicytrade guide`) runs in your agent's shell. It keeps your broker credential in the OS keyring, mints a short-lived access token (cached in the keyring until near expiry), and attaches it per request. Nothing is registered with the agent; a workspace skill file tells Claude Code, Codex, or Antigravity the command is available.
 
 ## How orders stay safe
 
@@ -29,7 +29,13 @@ spicytrade has no confirmation step of its own; any prompt before an order comes
 
 ## Quickstart for agent users
 
-Use the market data and research with no install by pointing your MCP client at `https://spicy.trade/mcp`.
+Use the market data and research with no install by pointing your MCP client at `https://spicy.trade/mcp`:
+
+```sh
+claude mcp add --transport http spicytrade https://spicy.trade/mcp
+codex mcp add spicytrade --url https://spicy.trade/mcp
+agy mcp add spicytrade https://spicy.trade/mcp
+```
 
 To connect your tastytrade account (macOS or Linux, Node.js 22+; Linux also needs `secret-tool` for the keyring; Windows is not supported):
 
