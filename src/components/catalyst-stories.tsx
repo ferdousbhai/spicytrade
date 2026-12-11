@@ -52,7 +52,7 @@ export function CatalystStories({
           <Empty className="story-empty">
             <EmptyHeader>
               <EmptyDescription>
-                No pinned catalysts are scheduled.
+                No pinned catalysts.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

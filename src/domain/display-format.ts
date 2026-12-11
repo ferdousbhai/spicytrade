@@ -32,7 +32,7 @@ export function formatMarketPrice(value: number): string {
   return marketPriceFormatter.format(value)
 }
 
-export const CATALYST_KIND_DISPLAY_NAMES = {
+const CATALYST_KIND_DISPLAY_NAMES = {
   earnings: 'earnings',
   regulatory: 'regulatory',
   clinical: 'clinical',

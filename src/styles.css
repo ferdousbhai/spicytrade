@@ -66,7 +66,7 @@
   --focus-rail: clamp(300px, 24vw, 420px);
   --focus-column: 300px;
   /* The metric tape: the narrowest cell keeps a lendability label or a signed IV change on one
-     line at the caption size (the 52-week range alone wraps), the gap one tabular figure's width. */
+     line at the caption size, the gap one tabular figure's width. */
   --tape-min: 96px;
   --tape-gap: 16px;
   --type-body: 1rem;
@@ -222,6 +222,10 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .instrument-focus.cheap .premium-verdict { color: var(--cheap); }
 .instrument-focus.fair .premium-verdict { color: var(--fair-tone); }
 .instrument-focus.rich .premium-verdict { color: var(--rich); }
+.range-gauge { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px 12px; font-variant-numeric: tabular-nums; }
+.range-gauge > span { color: var(--ink-faint); font: 12px/1 var(--sans); }
+.range-position { justify-self: end; color: var(--ink-soft); font: 600 12px/1 var(--sans); }
+.range-bounds { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; color: var(--ink-faint); font: 12px/1 var(--sans); }
 
 /* The card reads recommendation → runway → evidence → tape, in source order. */
 .focus-narrative { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--hairline); display: grid; gap: 24px; }
@@ -445,12 +449,17 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .viewer-avatar [data-slot="avatar-fallback"] { background: var(--brand); color: #180d04; font-weight: 700; }
 .auth-inline-error [data-slot="alert-description"] { color: inherit; }
 
-.instrument-focus [data-slot="card-header"] { display: flex; justify-content: space-between; gap: 16px; }
+.instrument-focus [data-slot="card-header"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 16px; }
 .instrument-focus [data-slot="card-content"] { padding: 0; }
-.premium-axis[data-slot="progress"] { width: 104px; height: 14px; margin-top: 12px; }
-.premium-axis [data-slot="progress-track"] { height: 3px; overflow: visible; background: var(--axis-gradient); }
-.premium-axis [data-slot="progress-indicator"] { position: relative; background: rgba(245, 245, 247, .62); mix-blend-mode: overlay; }
-.premium-axis [data-slot="progress-indicator"]::after { content: ""; position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; rotate: 45deg; border: 2px solid var(--bg); background: var(--text); }
+.premium-axis[data-slot="progress"] { width: 104px; height: 14px; align-items: center; margin-top: 10px; }
+.range-axis[data-slot="progress"] { width: 100%; grid-column: 1 / -1; height: 12px; align-items: center; }
+:is(.premium-axis, .range-axis) [data-slot="progress-track"] { height: 3px; overflow: visible; }
+.premium-axis [data-slot="progress-track"] { background: var(--axis-gradient); }
+.range-axis [data-slot="progress-track"] { background: var(--hairline); }
+:is(.premium-axis, .range-axis) [data-slot="progress-indicator"] { position: relative; }
+.premium-axis [data-slot="progress-indicator"] { background: rgba(255, 255, 255, .16); }
+.range-axis [data-slot="progress-indicator"] { background: var(--ink-muted); }
+:is(.premium-axis, .range-axis) [data-slot="progress-indicator"]::after { content: ""; position: absolute; right: 0; top: 50%; width: 8px; height: 8px; translate: 50% -50%; rotate: 45deg; border: 2px solid var(--bg); background: var(--text); }
 .bottom-nav .primary-link { min-height: 54px; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 500; }
 .bottom-nav .primary-link[aria-current="page"] { color: var(--text); }
 .bottom-nav .primary-link[aria-current="page"] svg { color: var(--brand); }
@@ -475,9 +484,10 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
   .instrument-focus [data-slot="card-header"] { grid-column: 1; grid-row: 1; display: block; align-self: stretch; padding: 0 var(--focus-gap) 24px 0; border-right: 1px solid var(--hairline); }
   .selected-instrument p { font-size: 12px; }
   .selected-price { margin-top: 8px; }
-  .premium-gauge { margin-top: 12px; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: end; }
-  .premium-verdict { margin-top: 0; font-size: 14px; line-height: 1; }
-  .premium-axis[data-slot="progress"] { width: 100%; grid-column: 1 / -1; height: 9px; margin-top: 8px; }
+  .premium-gauge { margin-top: 16px; grid-template-columns: minmax(0, 1fr) auto; justify-items: start; column-gap: 12px; align-items: end; }
+  .premium-verdict { margin-top: 0; justify-self: end; font-size: 14px; line-height: 1; }
+  .premium-axis[data-slot="progress"] { width: 100%; grid-column: 1 / -1; height: 12px; margin-top: 6px; }
+  .range-gauge { margin-top: 14px; }
   .focus-narrative { display: contents; }
   .focus-metrics { grid-column: 2; grid-row: 1; align-self: stretch; padding: 0 0 24px var(--focus-gap); }
   .focus-tape { padding: 0; border-top: 0; row-gap: 16px; }
@@ -613,9 +623,8 @@ body { font-size: var(--type-body); min-width: 320px; min-height: 100vh; min-hei
 .authorize-actions button { flex: 1; min-height: var(--touch-target); }
 
 @media (max-width: 959px) {
-  /* A phone. The top bar keeps what a glance needs and drops the word and the link it has no
-     room for; the empty calendar keeps its verdict and drops the explanation. */
-  .top-link, .last-updated-word, .runway-empty-detail { display: none; }
+  /* A phone. The top bar keeps what a glance needs and drops the word and the link it has no room for. */
+  .top-link, .last-updated-word { display: none; }
   .watch-table .section-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .watch-search { grid-column: 1 / -1; grid-row: 2; max-width: none; }
   .focus-sheet { border-radius: 24px 24px 0 0; }

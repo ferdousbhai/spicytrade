@@ -29,7 +29,7 @@ export async function mcpEndpointRedirect(request: Request): Promise<Response | 
   return Response.json({
     error: {
       code: -32_600,
-      message: `spicytrade's MCP endpoint is ${endpoint} — this address serves the web app. Reconnect to ${endpoint}.`,
+      message: `spicytrade's MCP endpoint is ${endpoint}; this address serves the web app.`,
     },
     id: null,
     jsonrpc: '2.0',

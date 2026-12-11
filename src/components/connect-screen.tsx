@@ -84,7 +84,7 @@ function chooseClient(next: AgentClient) {
 function ClientPicker({ client, onChange }: { client: AgentClient; onChange: (client: AgentClient) => void }) {
   return (
     <fieldset className="connect-picker">
-      <legend>Your agent</legend>
+      <legend>Client</legend>
       <div>
         {AGENT_CLIENTS.map((option) => (
           <label key={option}>
@@ -222,26 +222,20 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
     <section className="connect-screen">
       <header>
         <h1>Connect your agent</h1>
-        <p>
-          Give your agent live quotes, option chains, and research. Connect tastytrade through the local
-          connector and it also sees your positions and places guarded orders.
-        </p>
+        <p>Quotes, option chains, and research over MCP; add the local CLI for tastytrade positions and guarded orders.</p>
       </header>
 
       <aside className="connect-aside">
         <section className="connect-step connect-guards">
-          <h2>Every order is checked</h2>
+          <h2>Order guards</h2>
           <p>
-            Every order passes spicytrade&apos;s own checks before it reaches tastytrade, whatever any
-            agent recommends: defined risk only (never a naked short), checked against your live
-            positions and the market, and a clean tastytrade dry run. A refused order stays refused.
-            spicytrade does not ask you to confirm orders; any confirmation comes from your agent.
+            Defined risk only (no naked shorts), checked against live positions, market prices, and
+            a tastytrade dry run. spicytrade has no confirmation prompt; your agent handles confirmation.
           </p>
           {owner && (
             <p className="connect-owner-note">
-              Your account also carries the owner&apos;s watchlist reach: <code>read_watchlist</code>{' '}
-              takes a symbol and names where it came from, and <code>manage_watchlist</code> adds to or
-              removes from the shared watchlist.
+              Owner tools: <code>read_watchlist</code> (provenance) and <code>manage_watchlist</code>{' '}
+              (add or remove).
             </p>
           )}
         </section>
@@ -249,28 +243,17 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
 
       <section className="connect-step">
         <h2>Start in your agent</h2>
-        <p>Open the agent you already use and paste this into your conversation:</p>
-        <CopyBlock label="Message to your agent" value={CONNECT_PROMPT} />
-        <p>
-          Your agent installs the spicytrade command and connects it in the current workspace.
-          Approve the link it gives you, in any browser, and any desktop password dialog, then continue your conversation.
-          Your credentials stay in this computer&apos;s keyring.
-        </p>
-        <p>Once connected, ask “How is my account doing?”</p>
-        <p className="connect-note">
-          Account access needs an agent running on your own Linux or macOS computer, with shell access.
-          It is not available on Windows. There, and in any other agent, market data and research below work without installing.
-        </p>
+        <CopyBlock label="Prompt" value={CONNECT_PROMPT} />
+        <p>Approve the link your agent prints; credentials stay in your OS keyring.</p>
+        <p className="connect-note">macOS or Linux with local shell access only (not Windows).</p>
       </section>
 
       <details className="connect-step connect-fold">
         <summary><h2>Manual installation</h2></summary>
-        <p>If you prefer to set up from a terminal on the computer your agent runs on:</p>
         <CopyBlock label="Terminal" value={INSTALL_COMMAND} />
         <p>
-          Needs Node.js 22 or newer, on macOS or on Linux with secret-tool and a desktop keyring. It does not run on Windows.
-          Run <code>spicytrade setup</code> to repair; run the install again to update.
-          Return to your existing agent after setup. To remove it, run <code>spicytrade uninstall</code>.
+          Requires Node.js 22+ on macOS or Linux (with secret-tool and a keyring). Re-run to update;{' '}
+          <code>spicytrade setup</code> to repair; <code>spicytrade uninstall</code> to remove.
         </p>
       </details>
 
@@ -282,33 +265,28 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
         {/* A request with no credential is served, not challenged (src/server/mcp.ts), so adding
             the server never starts a sign-in by itself. Sign-in is whatever the client does with
             the OAuth discovery documents spicytrade publishes, which varies by client. */}
-        <p>
-          Any MCP client can reach market data and research by spicytrade&apos;s address alone. It
-          cannot see your account: positions and orders need the install above.
-        </p>
+        <p>Market data and research only; positions and orders require the local CLI.</p>
         <ClientPicker client={client} onChange={chooseClient} />
         {publicCommand
           ? <CopyBlock label={AGENT_CLIENT_NAMES[client]} value={publicCommand} />
           : <CopyBlock label="Streamable HTTP server" value={MCP_ENDPOINT} />}
         <p>
-          Your agent connects straight away with the cached market snapshot, price history, and shared
-          research. For live quotes, option chains, and Greeks, sign in from your client:
-          {client === 'claude' && <> in Claude Code, <code>/mcp</code>.</>}
-          {client === 'codex' && <> in Codex, <code>codex mcp login {MCP_SERVER_NAME}</code>.</>}
-          {client === 'agy' && <> in Antigravity, its authenticate action for this server.</>}
-          {client === 'grok' && <> in Grok, its authenticate action for this server.</>}
-          {client === 'other' && <> its authenticate action for this server; in Muse, <code>muse mcp login {MCP_SERVER_NAME}</code>.</>}
+          Public data works without sign-in. For live quotes, chains, and Greeks:
+          {client === 'claude' && <> run <code>/mcp</code>.</>}
+          {client === 'codex' && <> run <code>codex mcp login {MCP_SERVER_NAME}</code>.</>}
+          {client === 'agy' && <> authenticate this server in Antigravity.</>}
+          {client === 'grok' && <> authenticate this server in Grok.</>}
+          {client === 'other' && <> authenticate this server in your client (in Muse: <code>muse mcp login {MCP_SERVER_NAME}</code>).</>}
         </p>
       </details>
 
       <details className="connect-step connect-fold">
         <summary><h2>Signed-in computers</h2></summary>
-        <p>Every computer you have signed in and every token you have created. Revoke one to sign it out.</p>
         {signedIn
           ? <HeadlessTokens />
           : (
               <>
-                <p>Sign in to see your computers and create tokens.</p>
+                <p>Sign in to manage computers and tokens.</p>
                 {authError && (
                   <Alert variant="destructive">
                     <AlertTitle>Sign in is unavailable</AlertTitle>
@@ -368,11 +346,7 @@ function HeadlessTokens() {
         </ul>
       )}
 
-      <p>
-        For a job that runs with no one signed in, such as a scheduled script, create a token. It gets market
-        and research tools only, never your account. A computer you SSH into can use the install above
-        if your desktop session is logged in there; open the link it prints on your own computer.
-      </p>
+      <p>For unattended jobs: market and research only, no brokerage access.</p>
       <form
         className="connect-issue"
         onSubmit={(event) => {
@@ -423,12 +397,9 @@ function IssuedToken({ token }: { token: string }) {
     <>
       <Alert>
         <AlertTitle>Copy this now</AlertTitle>
-        <AlertDescription>
-          This is the only time this token is shown. If you lose it, revoke it and create another.
-        </AlertDescription>
+        <AlertDescription>Shown once. If lost, revoke it and create another.</AlertDescription>
       </Alert>
       <CopyBlock label="Your token" value={token} />
-      <p>Both blocks below already carry the token you just created.</p>
       <CopyBlock label="Claude Code" value={headlessCommand} />
       <CopyBlock label=".mcp.json" value={mcpConfig} />
     </>

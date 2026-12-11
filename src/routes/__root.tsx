@@ -88,10 +88,9 @@ export const Route = createRootRoute({
 /** An address that names no page: the site's own frame, and the one way back to the market. */
 function NotFoundPage() {
   return (
-    <SitePage intro="This address doesn't match a spicytrade page. It may have moved, or the link may be mistyped." title="Page not found">
+    <SitePage title="Page not found">
       <section>
-        <h2>Where to go instead</h2>
-        <p>The watchlist is at <Link to="/watch">/watch</Link>, the daily brief at <Link to="/brief">/brief</Link>, and agent setup at <Link to="/connect">/connect</Link>.</p>
+        <p>Try <Link to="/watch">Watch</Link>, <Link to="/brief">Brief</Link>, or <Link to="/connect">Connect</Link>.</p>
       </section>
     </SitePage>
   )

@@ -77,9 +77,23 @@ describe('selected market context', () => {
       symbol: 'SPY',
     })
 
-    expect(html).toContain('Nothing is on the calendar.')
-    expect(html).toContain('spicytrade tracks earnings, regulatory, clinical, investor day, product launch, conference and shareholder vote dates for SPY')
+    expect(html).toContain('No catalysts on file.')
     expect(html).not.toContain('Recommendation')
+  })
+
+  it('shows the 52-week range gauge in the focus header when reported and omits it when missing', () => {
+    const snapshot = marketSnapshotFixture()
+
+    const withRange = renderMarket(snapshot, { symbol: 'NVDA' })
+    expect(withRange).toContain('class="range-gauge"')
+    expect(withRange).toContain('52-week range')
+    expect(withRange).toContain('$86.62')
+    expect(withRange).toContain('$195.95')
+    expect(withRange).toContain('96%')
+    expect(withRange).toContain('96% of 52-week range, $86.62 to $195.95')
+
+    const withoutRange = renderMarket(snapshot, { symbol: 'SPCX' })
+    expect(withoutRange).not.toContain('class="range-gauge"')
   })
 })
 

@@ -112,7 +112,7 @@ export function SpiceApp() {
   // Reconnect is the feed healing itself. The top bar says Live or Snapshot; a banner
   // for the in-between states would flash on every tab wake.
   const visibleSnapshotWarning = [
-    collectionFailed ? 'Browser market storage failed. Reload to inspect the current state.' : undefined,
+    collectionFailed ? 'Browser storage failed; reload the page.' : undefined,
     market.warning,
   ].filter((warning): warning is string => Boolean(warning)).join(' ') || undefined
   // Live ticks move a ticker's own instant past the snapshot's, so the freshest reading in
@@ -263,8 +263,7 @@ function SnapshotUnavailable() {
     <section aria-live="polite" className="market-state">
       <Empty>
         <EmptyHeader>
-          <h2 className="market-state-title">Market data is unavailable</h2>
-          <EmptyDescription>spicytrade couldn&apos;t load the market snapshot.</EmptyDescription>
+          <h2 className="market-state-title">Market data unavailable</h2>
         </EmptyHeader>
         <Button onClick={() => window.location.reload()} size="sm" type="button" variant="outline">Try again</Button>
       </Empty>

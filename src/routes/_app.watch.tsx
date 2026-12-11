@@ -21,6 +21,7 @@ function WatchSkeleton() {
           <Skeleton className="skeleton-name" />
           <Skeleton className="skeleton-price" />
           <Skeleton className="skeleton-gauge" />
+          <Skeleton className="skeleton-gauge" />
         </div>
         {/* The loaded card's metric band, laid out as the card lays out a full tape. */}
         <div className="skeleton-main" style={tapeColumnsStyle(FULL_TAPE_LENGTH)}>

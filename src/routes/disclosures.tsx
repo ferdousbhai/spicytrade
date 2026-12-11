@@ -15,7 +15,7 @@ export const Route = createFileRoute('/disclosures')({
 
 function DisclosuresPage() {
   return (
-    <SitePage intro="What to know before acting on anything spicytrade shows you." title="Risk disclosures">
+    <SitePage title="Risk disclosures">
       <section>
         <h2>Not investment advice</h2>
         <p>spicytrade is software run by an individual. It is not a broker-dealer or registered investment adviser, and nothing on it, including the daily brief and its trade ideas, is a recommendation suited to your circumstances. Past performance does not predict future results.</p>

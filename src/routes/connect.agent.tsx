@@ -85,8 +85,7 @@ function ConnectAgentPage() {
       {viewer.phase === 'ready' && query.success && viewer.user === null && (
         <>
           <p>
-            A computer named <strong>{query.data.label}</strong> is asking to connect to spicytrade as
-            you. Sign in to continue, and you will be returned here.
+            <strong>{query.data.label}</strong> is asking to connect to spicytrade as you. Sign in to continue.
           </p>
           <GoogleSignInButton callbackURL={`/connect/agent${rawSearch}`} />
         </>
@@ -108,7 +107,7 @@ function ConnectAgentPage() {
                 : 'use spicytrade as you'}.
             </AlertDescription>
           </Alert>
-          <p>Enter the code shown in the terminal or agent you started this from.</p>
+          <p>Enter the code from your terminal or agent.</p>
           <p>
             <Input
               aria-label="Code from your terminal"

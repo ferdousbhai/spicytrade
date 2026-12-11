@@ -37,7 +37,7 @@ it('retries failed year reads and renews successful reads on the next market dat
 
   renderMarketScreen({ tickers: snapshot.tickers })
 
-  expect(await screen.findByText('Year charts are unavailable just now.')).toBeTruthy()
+  expect(await screen.findByText('Year charts unavailable.')).toBeTruthy()
   expect(document.querySelector('.watch-row .year-sparkline')).toBeNull()
 
   yearOk = true
@@ -49,7 +49,7 @@ it('retries failed year reads and renews successful reads on the next market dat
     window.dispatchEvent(new Event('focus'))
     expect(document.querySelector('.watch-row .year-sparkline')).not.toBeNull()
   })
-  expect(screen.queryByText('Year charts are unavailable just now.')).toBeNull()
+  expect(screen.queryByText('Year charts unavailable.')).toBeNull()
   const successfulReads = yearReads
   window.dispatchEvent(new Event('focus'))
   expect(yearReads).toBe(successfulReads)

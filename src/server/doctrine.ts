@@ -27,7 +27,7 @@ export function spiceMcpInstructions(signedIn: boolean): string {
   machine, do the setup yourself (${CONNECT_GUIDE_URL}) rather than hand it back.
 - Place from a live quote at tick-aligned mid (sell at mid or higher, buy at mid or lower). If
   still working after a short wait, replace one tick toward the market until it fills.
-- Parallel is fine when the tickets do not depend on each other — several sells at once is the
+- Parallel is fine when the tickets do not depend on each other; several sells at once is the
   usual case. A name that already has a live order is replaced or waited on, not doubled.
 - Resize with the live quote and available buying power. Planned size is not a fill quantity.`
     : `- You are on the public tier: quotes are the website's cached snapshot, priced as of its last

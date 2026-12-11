@@ -30,7 +30,7 @@ export function BriefScreen({ latest, listed, onSymbol }: {
       <div className="brief-screen">
         <section className="brief-empty">
           <h2>No brief yet</h2>
-          <p>The first brief lands with the next trading morning's run.</p>
+          <p>Publishes on the next trading morning.</p>
         </section>
       </div>
     )

@@ -15,7 +15,7 @@ export const Route = createFileRoute('/terms')({
 
 function TermsPage() {
   return (
-    <SitePage intro="The rules for using spicytrade." title="Terms of use">
+    <SitePage title="Terms of use">
       <p className="site-effective">Effective <time dateTime="2026-09-25">September 25, 2026</time></p>
       <section>
         <h2>1. Agreement</h2>

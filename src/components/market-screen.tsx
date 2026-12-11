@@ -20,7 +20,6 @@ import { cn } from '#/lib/utils'
 import { type BriefRecommendation, type DailyBrief } from '../domain/brief'
 import { latestSessionCandles, REGULAR_SESSION_MS, type CandlePoint } from '../domain/candle'
 import {
-  CATALYST_KIND_NAMES,
   catalystCountdown,
   catalystKindName,
   catalystLabel,
@@ -286,12 +285,6 @@ function termStructureLabel(term: IvTermStructure): string {
     : `Back +${formatMarketMetric(Math.abs(spread))} pts`
 }
 
-function yearRangeLabel(ticker: Pick<Ticker, 'price' | 'yearHigh' | 'yearLow'>): string | undefined {
-  const position = fiftyTwoWeekPosition(ticker)
-  if (position === undefined || ticker.yearLow === undefined || ticker.yearHigh === undefined) return undefined
-  return `${formatMarketPrice(ticker.yearLow)}–${formatMarketPrice(ticker.yearHigh)} · ${Math.round(position)}%`
-}
-
 function formatIfReported<T>(reading: T | undefined, format: (reading: T) => string): string | undefined {
   return reading === undefined ? undefined : format(reading)
 }
@@ -333,7 +326,6 @@ const FOCUS_TAPE: ReadonlyArray<[label: string, read: (ticker: Ticker, marketDay
   ['Lend', (ticker) => ticker.lendability],
   ['Vol', (ticker) => formatIfReported(ticker.volume, compactMetric)],
   ['Cap', (ticker) => formatIfReported(ticker.marketCap, (cap) => compactMetric(cap, '$'))],
-  ['52w', yearRangeLabel],
 ]
 
 /** The loading outline draws a full tape, so the loaded card can only be shorter, never jump. */
@@ -380,17 +372,15 @@ function matchesWatchFilter(
 }
 
 /** The table's empty state and the status line above a partial list say the same thing. */
-const SYMBOL_SEARCH_FAILED = 'Symbol search is unavailable. Showing the loaded list only.'
+const SYMBOL_SEARCH_FAILED = 'Symbol search unavailable; showing loaded list.'
 
 /** What an empty table says depends on how far the search got, not just that it found nothing. */
 function searchEmptyMessage(query: string, status: SymbolSearchState['status'], filter: WatchFilter): string {
-  if (!query) return filter === 'all' ? 'No option metrics are available for this list.' : 'No symbols match this filter.'
-  if (status === 'searching') return `Searching every listed symbol for "${query}"\u2026`
+  if (!query) return filter === 'all' ? 'No option metrics for this list.' : 'No symbols match this filter.'
+  if (status === 'searching') return `Searching for "${query}"\u2026`
   if (status === 'failed') return SYMBOL_SEARCH_FAILED
-  return 'No listed symbol matches your search.'
+  return 'No listed symbol matches.'
 }
-
-const CATALYST_SCOPE = `${CATALYST_KIND_NAMES.slice(0, -1).join(', ')} and ${CATALYST_KIND_NAMES.at(-1)}`
 
 /**
  * An empty calendar is one whose search is running, one whose search or read did not finish, one
@@ -402,41 +392,24 @@ function RunwayEmpty({
   failed,
   readFailed,
   searching,
-  symbol,
 }: {
   confirmedEmpty: boolean
   failed: boolean
   readFailed: boolean
   searching: boolean
-  symbol: string
 }) {
   const [heading, detail] = searching
-    ? [
-        'Looking for what’s coming.',
-        ` Nothing is on ${symbol}'s calendar yet, so spicytrade is searching for scheduled ${CATALYST_SCOPE} dates.`,
-      ]
+    ? ['Searching for catalysts\u2026', '']
     : failed
-    ? [
-        'The calendar search didn’t finish.',
-        ` spicytrade couldn't search for ${symbol}'s scheduled ${CATALYST_SCOPE} dates just now, so this calendar is unknown rather than empty.`,
-      ]
+    ? ['Catalyst search failed.', ' Calendar unknown.']
     : readFailed
-    ? [
-        'The calendar didn’t load.',
-        ` spicytrade couldn't read ${symbol}'s ${CATALYST_SCOPE} dates just now, so this calendar is unknown rather than empty.`,
-      ]
+    ? ['Calendar didn’t load.', ' Status unknown.']
     : confirmedEmpty
-    ? [
-        'Searched. Nothing scheduled.',
-        ` spicytrade just searched for ${symbol}'s ${CATALYST_SCOPE} dates and found none. A re-rating from here would have to come from something unannounced.`,
-      ]
-    : [
-        'Nothing is on the calendar.',
-        ` spicytrade tracks ${CATALYST_SCOPE} dates for ${symbol} and has none on file.`,
-      ]
+    ? ['Searched; no catalysts scheduled.', '']
+    : ['No catalysts on file.', '']
   return (
     <div className="runway-empty" aria-live="polite">
-      <p><strong>{heading}</strong><span className="runway-empty-detail">{detail}</span></p>
+      <p><strong>{heading}</strong>{detail}</p>
     </div>
   )
 }
@@ -506,17 +479,17 @@ function CatalystRunway({
               </ol>
               {searching && (
                 <p className="runway-searching" aria-live="polite">
-                  <span aria-hidden="true" /> Searching for more {CATALYST_SCOPE} dates…
+                  <span aria-hidden="true" /> Searching for more catalysts…
                 </p>
               )}
               {failed && !searching && (
                 <p className="runway-searching" aria-live="polite">
-                  The search for more {CATALYST_SCOPE} dates didn’t finish.
+                  Catalyst search didn’t finish.
                 </p>
               )}
               {readFailed && (
                 <p className="runway-searching" aria-live="polite">
-                  {symbol}’s full calendar didn’t load; these are the dates spicytrade already had.
+                  Full calendar didn’t load; showing stored dates.
                 </p>
               )}
             </>
@@ -527,7 +500,6 @@ function CatalystRunway({
               failed={failed}
               readFailed={readFailed}
               searching={searching}
-              symbol={symbol}
             />
           )}
     </section>
@@ -1022,6 +994,7 @@ export function MarketScreen({
   const metricsAge = useElapsedLabel(selected.metricsUpdatedAt)
   const selectedCatalyst = nextCatalysts.get(selected.symbol)
   const selectedRank = formatIfReported(selected.ivRank, formatMarketMetric)
+  const selectedRangePosition = fiftyTwoWeekPosition(selected)
 
   const focusCard = (
       <Card className={cn('instrument-focus', selectedVerdict)} aria-labelledby="selected-instrument-title">
@@ -1045,6 +1018,21 @@ export function MarketScreen({
               <Progress className="premium-axis" aria-label={`IV rank ${selected.ivRank} out of 100`} value={selected.ivRank} />
             )}
           </div>
+          {selectedRangePosition !== undefined && selected.yearLow !== undefined && selected.yearHigh !== undefined && (
+            <div className="range-gauge">
+              <span>52-week range</span>
+              <strong className="range-position">{Math.round(selectedRangePosition)}%</strong>
+              <Progress
+                aria-label={`${Math.round(selectedRangePosition)}% of 52-week range, ${formatMarketPrice(selected.yearLow)} to ${formatMarketPrice(selected.yearHigh)}`}
+                className="range-axis"
+                value={selectedRangePosition}
+              />
+              <div className="range-bounds">
+                <span>{formatMarketPrice(selected.yearLow)}</span>
+                <span>{formatMarketPrice(selected.yearHigh)}</span>
+              </div>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="focus-narrative">
           {/* What a reader reads, in reading order: the recommendation, what is coming, then the
@@ -1205,7 +1193,7 @@ export function MarketScreen({
         {/* The year's move rides the snapshot and stays; only the chart beside it is missing,
             and an empty chart slot must not read as a year with nothing in it. */}
         {yearCandles.failed && (
-          <p className="watch-status" role="status">Year charts are unavailable just now.</p>
+          <p className="watch-status" role="status">Year charts unavailable.</p>
         )}
         {narrow ? (
           <ol className="watch-list">

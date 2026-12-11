@@ -43,10 +43,7 @@ function AuthorizePage() {
     <AuthorizeFrame phase={viewer.phase} title="Connect your agent">
       {viewer.phase === 'ready' && viewer.user === null && (
         <>
-          <p>
-            An agent is asking to connect to spicytrade as you. Sign in to continue, and you will be
-            returned here automatically.
-          </p>
+          <p>Sign in to connect this agent to your spicytrade account.</p>
           <GoogleSignInButton callbackURL={`/authorize${rawSearch}`} />
         </>
       )}

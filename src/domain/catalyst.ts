@@ -4,7 +4,6 @@ import { EquitySymbolSchema } from './instrument'
 import { CitedSourceUrlSchema, HttpsSourceUrlSchema } from './https-url'
 import { IsoDateSchema } from './iso-date'
 import {
-  CATALYST_KIND_DISPLAY_NAMES,
   catalystKindName,
   catalystSourceLink,
   catalystTimingLabel,
@@ -246,11 +245,6 @@ export function catalystLabel(catalyst: Catalyst, now: Date): string {
   if (days === 0) return `${event} TODAY`
   return `${event} ${days}D`
 }
-
-export const CATALYST_KIND_NAMES: readonly string[] = CatalystKindSchema.options
-  .slice()
-  .sort((left, right) => KIND_PRIORITY[left] - KIND_PRIORITY[right])
-  .map((kind) => CATALYST_KIND_DISPLAY_NAMES[kind])
 
 export function catalystCountdown(catalyst: Catalyst, now: Date): string {
   const days = daysUntilCatalyst(catalyst, now)

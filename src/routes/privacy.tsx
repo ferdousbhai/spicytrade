@@ -15,7 +15,7 @@ export const Route = createFileRoute('/privacy')({
 
 function PrivacyPage() {
   return (
-    <SitePage intro="What spicytrade stores, what it never stores, and who else handles your data." title="Privacy policy">
+    <SitePage title="Privacy policy">
       <p className="site-effective">Effective <time dateTime="2026-09-25">September 25, 2026</time></p>
       <section>
         <h2>What spicytrade stores</h2>

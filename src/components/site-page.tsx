@@ -21,7 +21,7 @@ export function SitePage({
   title,
 }: {
   children: ReactNode
-  intro: string
+  intro?: string
   title: string
 }) {
   return (
@@ -39,7 +39,7 @@ export function SitePage({
       <main className="site-content" id="page-content">
         <header className="site-title">
           <h1>{title}</h1>
-          <p>{intro}</p>
+          {intro && <p>{intro}</p>}
         </header>
         <div className="site-prose">{children}</div>
       </main>

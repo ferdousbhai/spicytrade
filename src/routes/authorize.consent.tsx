@@ -120,19 +120,13 @@ function ConsentPage() {
       {viewer.phase === 'ready' && viewer.user !== null && destination !== null && (
         <>
           <p>
-            An agent is asking to connect to your spicytrade account, signed in as{' '}
-            <strong>{viewer.user.name}</strong>. It will be able to read live market data, option
-            chains and Greeks, and the shared research, to add symbols to the watchlist, and to record
-            catalysts and evidence that every spicytrade reader sees.
+            Signed in as <strong>{viewer.user.name}</strong>. This agent gets live quotes, option chains,
+            Greeks, watchlist additions, and public research writes (catalysts and evidence).
           </p>
           <DestinationNotice destination={destination} />
+          <p>No brokerage access; positions and orders require the local CLI.</p>
           <p>
-            It cannot reach your brokerage this way. Balances, positions and order placement need a
-            broker credential that stays on your own machine and is sent with each request.
-          </p>
-          <p>
-            Approve only if you started this from your own agent. Removing spicytrade from that agent
-            ends its use of this connection; to revoke it on spicytrade&apos;s side, email{' '}
+            Approve only if you started this. To revoke later, email{' '}
             <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
           </p>
           {failure && <p className="authorize-error">{failure}</p>}

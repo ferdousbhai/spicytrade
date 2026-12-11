@@ -70,7 +70,7 @@ describe('searching beyond the loaded watchlist', () => {
     const base = marketSnapshotFixture().tickers[0]!
     renderMarketScreen({ tickers: [{ ...base, symbol: 'MET', name: 'Metals Company' }] })
     fireEvent.change(screen.getByLabelText('Search all symbols'), { target: { value: 'META' } })
-    await waitFor(() => expect(screen.getByText('Symbol search is unavailable. Showing the loaded list only.')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Symbol search unavailable; showing loaded list.')).toBeTruthy())
     expect(screen.getByRole('button', { name: 'Pin MET' })).toBeTruthy()
   })
 
@@ -130,6 +130,6 @@ describe('searching beyond the loaded watchlist', () => {
 
     fireEvent.change(screen.getByLabelText('Search all symbols'), { target: { value: 'ZZZZ' } })
 
-    await waitFor(() => expect(screen.getByText('No listed symbol matches your search.')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('No listed symbol matches.')).toBeTruthy())
   })
 })

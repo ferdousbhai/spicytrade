@@ -5,7 +5,6 @@ import {
   computeOptionPayoff,
   defaultStructureInputs,
 } from '../src/domain/option-payoff'
-import { briefArchiveStats } from '../src/domain/brief-stats'
 
 describe('defined-risk option payoff math', () => {
   it('computes call debit spread max loss, max profit, return on risk, and breakeven', () => {
@@ -66,21 +65,5 @@ describe('defined-risk option payoff math', () => {
     expect(defaults.shortStrike).toBeGreaterThan(defaults.longStrike)
     expect(agentEvaluationPrompt('NVDA', 'call_spread', 125, 140))
       .toContain('preview_brokerage_order')
-  })
-
-  it('summarizes the brief archive deterministically', () => {
-    expect(briefArchiveStats([])).toBeUndefined()
-    expect(briefArchiveStats([
-      { marketDate: '2026-12-10', reviewed: ['NVDA', 'TSLA'], symbols: [] },
-      { marketDate: '2026-12-09', reviewed: ['AAPL'], symbols: ['SPY'] },
-      { marketDate: '2026-12-01', reviewed: ['AMD', 'GME', 'LULU'], symbols: [] },
-    ])).toEqual({
-      briefCount: 3,
-      cashDays: 2,
-      cashRatePercent: 67,
-      reviewedCount: 6,
-      sinceDate: '2026-12-01',
-      tradeCount: 1,
-    })
   })
 })

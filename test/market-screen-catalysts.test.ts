@@ -48,11 +48,11 @@ describe('reviewing a symbol with an empty calendar', () => {
 
     renderMarket('AAPL', [])
 
-    expect(screen.getByText(/spicytrade is searching for scheduled/)).toBeTruthy()
+    expect(screen.getByText('Searching for catalysts…')).toBeTruthy()
     await waitFor(() => expect(screen.getByText('AAPL analyst day')).toBeTruthy())
     expect(requested).toEqual(['AAPL'])
     // The found date is on the calendar now, not a promise of the next snapshot.
-    expect(screen.queryByText(/spicytrade is searching for scheduled/)).toBeNull()
+    expect(screen.queryByText('Searching for catalysts…')).toBeNull()
   })
 
   it('checks server freshness even when an event is already scheduled this month', async () => {
@@ -75,8 +75,8 @@ describe('reviewing a symbol with an empty calendar', () => {
 
     renderMarket('META', [])
 
-    expect(await screen.findByText('Searched. Nothing scheduled.')).toBeTruthy()
-    expect(screen.queryByText('Nothing is on the calendar.')).toBeNull()
+    expect(await screen.findByText('Searched; no catalysts scheduled.')).toBeTruthy()
+    expect(screen.queryByText('No catalysts on file.')).toBeNull()
   })
 
   it('does not claim a search found nothing when a receipt only refused one', async () => {
@@ -87,8 +87,8 @@ describe('reviewing a symbol with an empty calendar', () => {
 
     renderMarket('INTC', [])
 
-    expect(await screen.findByText('Nothing is on the calendar.')).toBeTruthy()
-    expect(screen.queryByText('Searched. Nothing scheduled.')).toBeNull()
+    expect(await screen.findByText('No catalysts on file.')).toBeTruthy()
+    expect(screen.queryByText('Searched; no catalysts scheduled.')).toBeNull()
   })
 
   it('shows the search running, then failed, each in its own words', async () => {
@@ -99,11 +99,11 @@ describe('reviewing a symbol with an empty calendar', () => {
 
     renderMarket('SPCX', [])
 
-    expect(await screen.findByText('Looking for what’s coming.')).toBeTruthy()
-    expect(screen.queryByText('Searched. Nothing scheduled.')).toBeNull()
+    expect(await screen.findByText('Searching for catalysts…')).toBeTruthy()
+    expect(screen.queryByText('Searched; no catalysts scheduled.')).toBeNull()
     answer(Response.json({ catalysts: [], ran: false, reason: 'failed' }))
-    expect(await screen.findByText('The calendar search didn’t finish.')).toBeTruthy()
-    expect(screen.queryByText('Searched. Nothing scheduled.')).toBeNull()
+    expect(await screen.findByText('Catalyst search failed.')).toBeTruthy()
+    expect(screen.queryByText('Searched; no catalysts scheduled.')).toBeNull()
   })
 
   it('treats a refresh request that errors as a failed search too', async () => {
@@ -113,7 +113,7 @@ describe('reviewing a symbol with an empty calendar', () => {
 
     renderMarket('AMD', [catalyst('AMD', 70)])
 
-    expect(await screen.findByText(/dates didn’t finish/)).toBeTruthy()
+    expect(await screen.findByText('Catalyst search didn’t finish.')).toBeTruthy()
   })
 })
 
@@ -134,7 +134,7 @@ describe('a thin calendar', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ catalysts: [], ran: true })))
 
     renderMarket('BE', [])
-    await screen.findByText('Searched. Nothing scheduled.')
+    await screen.findByText('Searched; no catalysts scheduled.')
     expect(screen.queryByRole('button', { name: /search/i })).toBeNull()
   })
 })
@@ -154,9 +154,9 @@ describe('a calendar read that fails', () => {
 
     renderMarket('IWM', [])
 
-    expect(await screen.findByText('The calendar didn’t load.')).toBeTruthy()
+    expect(await screen.findByText('Calendar didn’t load.')).toBeTruthy()
     // A search that bound nothing cannot vouch for a calendar whose other rows never arrived.
-    expect(screen.queryByText('Searched. Nothing scheduled.')).toBeNull()
+    expect(screen.queryByText('Searched; no catalysts scheduled.')).toBeNull()
 
     readOk = true
     // The failure text renders before React runs the passive effect that attaches the retry's
@@ -166,7 +166,7 @@ describe('a calendar read that fails', () => {
       window.dispatchEvent(new Event('focus'))
       expect(screen.queryByText('IWM analyst day')).not.toBeNull()
     })
-    expect(screen.queryByText('The calendar didn’t load.')).toBeNull()
+    expect(screen.queryByText('Calendar didn’t load.')).toBeNull()
   })
 
   it('keeps the dates it already had and says the rest did not load', async () => {
@@ -176,7 +176,7 @@ describe('a calendar read that fails', () => {
 
     renderMarket('SPY', [catalyst('SPY', 5)])
 
-    expect(await screen.findByText(/SPY’s full calendar didn’t load/)).toBeTruthy()
+    expect(await screen.findByText('Full calendar didn’t load; showing stored dates.')).toBeTruthy()
     expect(screen.getByText('SPY analyst day')).toBeTruthy()
   })
 })
@@ -197,7 +197,7 @@ describe('a calendar search that fails', () => {
 
     renderMarket('NVDA', [])
 
-    expect(await screen.findByText('The calendar search didn’t finish.')).toBeTruthy()
+    expect(await screen.findByText('Catalyst search failed.')).toBeTruthy()
     expect(requested).toEqual(['NVDA'])
 
     searchOk = true
@@ -211,7 +211,7 @@ describe('a calendar search that fails', () => {
     // than one retry; what matters is that every retry it did spend was for this symbol.
     expect(requested.length).toBeGreaterThanOrEqual(2)
     expect(requested.every((symbol) => symbol === 'NVDA')).toBe(true)
-    expect(screen.queryByText('The calendar search didn’t finish.')).toBeNull()
+    expect(screen.queryByText('Catalyst search failed.')).toBeNull()
   })
 })
 
