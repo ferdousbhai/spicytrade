@@ -1,15 +1,14 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 
 import { SitePage } from '../components/site-page'
-import { PRIVACY_EMAIL, pageTitle } from '../domain/site'
+import { PRIVACY_EMAIL, publicPageHead } from '../domain/site'
 
 export const Route = createFileRoute('/privacy')({
   component: PrivacyPage,
-  head: () => ({
-    meta: [
-      { title: pageTitle('Privacy') },
-      { name: 'description', content: 'What spicytrade stores, what it never stores, and who else handles your data.' },
-    ],
+  head: () => publicPageHead({
+    description: 'What spicytrade stores, what it never stores, and who else handles your data.',
+    path: '/privacy',
+    title: 'Privacy',
   }),
 })
 

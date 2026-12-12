@@ -1,31 +1,10 @@
 import type { DailyBrief } from '../domain/brief'
 import { issuerName } from '../domain/issuer-name'
 import type { PublicTicker } from '../domain/market'
-import { BRIEF_ARCHIVE_PATH, briefPagePath, pageTitle, SITE_NAME, SITE_ORIGIN, symbolPagePath } from '../domain/site'
+import { BRIEF_ARCHIVE_PATH, briefPagePath, publicPageHead, SITE_NAME, symbolPagePath } from '../domain/site'
 import { formatCalendarDay } from './ny-time'
 
-/**
- * The head of a server-rendered public page: its own title and description, the same pair for
- * link previews (overriding the site-wide ones the root sets), and its canonical address on the
- * product's one origin. No figure goes in a title or description: a search result keeps them
- * long after the price or the rank has moved.
- */
-function publicPageHead(page: { description: string; path: string; title: string }) {
-  const title = pageTitle(page.title)
-  const address = `${SITE_ORIGIN}${page.path}`
-  return {
-    links: [{ rel: 'canonical', href: address }],
-    meta: [
-      { title },
-      { name: 'description', content: page.description },
-      { property: 'og:title', content: title },
-      { property: 'og:description', content: page.description },
-      { property: 'og:url', content: address },
-      { name: 'twitter:title', content: title },
-      { name: 'twitter:description', content: page.description },
-    ],
-  }
-}
+export { publicPageHead }
 
 export function symbolPageHead(ticker: Pick<PublicTicker, 'name' | 'symbol'>) {
   return publicPageHead({

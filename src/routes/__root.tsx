@@ -5,7 +5,7 @@ import { SitePage } from '#/components/site-page'
 import { bootRecoveryScript } from '../boot-recovery'
 import geistLatinFont from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import appCss from '../styles.css?url'
-import { BRIEF_FEED_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN } from '../domain/site'
+import { BRIEF_FEED_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_OG_IMAGE_ALT, SITE_ORIGIN } from '../domain/site'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -41,13 +41,17 @@ export const Route = createRootRoute({
       { property: 'og:site_name', content: SITE_NAME },
       { property: 'og:title', content: SITE_NAME },
       { property: 'og:description', content: SITE_DESCRIPTION },
+      { property: 'og:url', content: `${SITE_ORIGIN}/watch` },
       { property: 'og:image', content: `${SITE_ORIGIN}/og-card.png` },
+      { property: 'og:image:type', content: 'image/png' },
       { property: 'og:image:width', content: '1200' },
       { property: 'og:image:height', content: '630' },
+      { property: 'og:image:alt', content: SITE_OG_IMAGE_ALT },
       { name: 'twitter:card', content: 'summary_large_image' },
       { name: 'twitter:title', content: SITE_NAME },
       { name: 'twitter:description', content: SITE_DESCRIPTION },
       { name: 'twitter:image', content: `${SITE_ORIGIN}/og-card.png` },
+      { name: 'twitter:image:alt', content: SITE_OG_IMAGE_ALT },
     ],
     links: [
       {

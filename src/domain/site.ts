@@ -12,6 +12,8 @@ export const WORDMARK = ['spicy', 'trade'] as const
 export const SITE_NAME = WORDMARK.join('')
 /** The one-sentence description the document head and link previews carry. */
 export const SITE_DESCRIPTION = 'Public options intelligence and market research with guarded order placement through your own brokerage credentials.'
+/** Accessible description for the site-wide share card (`public/og-card.png`). */
+export const SITE_OG_IMAGE_ALT = 'spicytrade: options IV, catalysts, daily briefs, and a guarded MCP server for tastytrade.'
 /** Where the MCP surface is served, on this origin and no other. */
 export const MCP_PATH = '/mcp'
 export const MCP_ENDPOINT = `${SITE_ORIGIN}${MCP_PATH}`
@@ -51,26 +53,64 @@ export function pageTitle(page: string): string {
   return `${page} | ${SITE_NAME}`
 }
 
+const MAX_META_DESCRIPTION_LENGTH = 200
+
+function normalizeDescription(value: string): string {
+  const collapsed = value.replace(/\s+/g, ' ').trim()
+  if (collapsed.length <= MAX_META_DESCRIPTION_LENGTH) return collapsed
+  const sliced = collapsed.slice(0, MAX_META_DESCRIPTION_LENGTH - 1)
+  const boundary = sliced.lastIndexOf(' ')
+  return `${(boundary > 120 ? sliced.slice(0, boundary) : sliced).replace(/[,:;.\s]+$/, '')}…`
+}
+
+/**
+ * Shared head metadata for a public page: title, normalized description, Open Graph and
+ * explicit Twitter preview tags (overriding root defaults), and its canonical address.
+ */
+export function publicPageHead(page: { description: string; path: string; title: string }) {
+  const title = pageTitle(page.title)
+  const description = normalizeDescription(page.description)
+  const address = `${SITE_ORIGIN}${page.path}`
+  return {
+    links: [{ href: address, rel: 'canonical' as const }],
+    meta: [
+      { title },
+      { content: description, name: 'description' },
+      { content: title, property: 'og:title' },
+      { content: description, property: 'og:description' },
+      { content: address, property: 'og:url' },
+      { content: title, name: 'twitter:title' },
+      { content: description, name: 'twitter:description' },
+    ],
+  }
+}
+
 /**
  * The application shell's views, named once: each view's own `head` titles it in the browser,
- * and the shell's `head` titles the document the server sends (`routes/_app.tsx` says why the
- * view's own cannot). `/watch` is in the sitemap and receives permanent redirects from `/`, so
- * it also declares its canonical address and `og:url` here; `/brief` stays out on purpose because
- * `/briefs/<date>` is the address to index (`server/sitemap.ts`).
+ * and the shell's `head` emits the same canonical, Open Graph, and Twitter metadata on the
+ * server (`routes/_app.tsx` says why the view's own cannot).
  */
-const APP_VIEW_NAMES = { '/brief': 'Brief', '/connect': 'Connect', '/watch': 'Watch' } as const
-export type AppViewPath = keyof typeof APP_VIEW_NAMES
+const APP_VIEWS = {
+  '/brief': {
+    description: 'Latest spicytrade daily options brief: trade theses, reviewed symbols, and cited market headlines.',
+    title: 'Brief',
+  },
+  '/connect': {
+    description: 'Connect your AI agent and tastytrade brokerage account to spicytrade over MCP with defined-risk order guards.',
+    title: 'Connect',
+  },
+  '/watch': {
+    description: SITE_DESCRIPTION,
+    title: 'Watch',
+  },
+} as const
+export type AppViewPath = keyof typeof APP_VIEWS
 
 export function isAppViewPath(path: string): path is AppViewPath {
-  return Object.hasOwn(APP_VIEW_NAMES, path)
+  return Object.hasOwn(APP_VIEWS, path)
 }
 
 export function appViewHead(path: AppViewPath) {
-  const title = { title: pageTitle(APP_VIEW_NAMES[path]) }
-  if (path !== '/watch') return { meta: [title] }
-  const address = `${SITE_ORIGIN}${path}`
-  return {
-    links: [{ href: address, rel: 'canonical' }],
-    meta: [title, { content: address, property: 'og:url' }],
-  }
+  const view = APP_VIEWS[path]
+  return publicPageHead({ description: view.description, path, title: view.title })
 }

@@ -6,10 +6,11 @@ import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { BriefArchivePage, BriefPage } from '../src/components/brief-page'
-import { briefArchiveHead, briefPageHead, symbolPageHead } from '../src/components/public-page-head'
+import { briefArchiveHead, briefPageHead, publicPageHead, symbolPageHead } from '../src/components/public-page-head'
 import { SymbolPage } from '../src/components/symbol-page'
 import { PublicTickerSchema } from '../src/domain/market'
 import { type SymbolPageData } from '../src/domain/public-page'
+import { Route as RootRoute } from '../src/routes/__root'
 import { dailyBriefFixture, marketSnapshotFixture } from './fixtures/market'
 
 afterEach(cleanup)
@@ -206,5 +207,27 @@ describe('public page heads', () => {
       reviewed: [{ decision: 'pass', reason: 'r', symbol: 'AMD' }, { decision: 'hold', reason: 'r', symbol: 'MU' }],
     }), 'description')).toBe('The spicytrade daily options brief for Aug 13, 2026: no trades, why AMD and MU were reviewed and left alone, with the morning\'s headlines.')
     expect(briefArchiveHead().links).toEqual([{ href: 'https://spicy.trade/briefs', rel: 'canonical' }])
+  })
+
+  it('emits image MIME and alt metadata on the root and caps long descriptions to 200 characters', () => {
+    // SAFETY: `__root` `head` takes no arguments.
+    const rootHead = RootRoute.options.head?.({} as never)
+    const rootMeta = rootHead && 'meta' in rootHead ? rootHead.meta : []
+    expect(rootMeta).toEqual(expect.arrayContaining([
+      { content: 'image/png', property: 'og:image:type' },
+      expect.objectContaining({ property: 'og:image:alt' }),
+      expect.objectContaining({ name: 'twitter:image:alt' }),
+    ]))
+
+    const longHead = publicPageHead({
+      description: `Line one\n${'word '.repeat(60)}`,
+      path: '/privacy',
+      title: 'Privacy',
+    })
+    const description = metaContent(longHead, 'description') ?? ''
+    expect(description.length).toBeLessThanOrEqual(200)
+    expect(description).not.toContain('\n')
+    expect(metaContent(longHead, 'og:url')).toBe('https://spicy.trade/privacy')
+    expect(metaContent(longHead, 'twitter:title')).toBe('Privacy | spicytrade')
   })
 })

@@ -1,15 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { SitePage } from '../components/site-page'
-import { pageTitle } from '../domain/site'
+import { publicPageHead } from '../domain/site'
 
 export const Route = createFileRoute('/disclosures')({
   component: DisclosuresPage,
-  head: () => ({
-    meta: [
-      { title: pageTitle('Risk disclosures') },
-      { name: 'description', content: 'Options risk, market data, AI-generated content, and order placement disclosures for spicytrade.' },
-    ],
+  head: () => publicPageHead({
+    description: 'Options risk, market data, AI-generated content, and order placement disclosures for spicytrade.',
+    path: '/disclosures',
+    title: 'Risk disclosures',
   }),
 })
 

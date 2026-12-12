@@ -54,18 +54,26 @@ it('uses a permanent 301 redirect from the root so crawlers index /watch as cano
   expect(isRedirect(caught) && caught.status).toBe(301)
 })
 
-it('keeps the snapshot preload alongside the canonical link in the app shell head for /watch', () => {
-  // SAFETY: `_app` `head` reads only the last matched route's `fullPath`.
-  const watchHead = AppRoute.options.head?.({ matches: [{ fullPath: '/watch' }] } as never)
-  expect(watchHead && 'links' in watchHead ? watchHead.links : []).toEqual(expect.arrayContaining([
-    expect.objectContaining({ rel: 'preload' }),
-    { href: 'https://spicy.trade/watch', rel: 'canonical' },
-  ]))
-  // SAFETY: `_app` `head` reads only the last matched route's `fullPath`.
-  const briefHead = AppRoute.options.head?.({ matches: [{ fullPath: '/brief' }] } as never)
-  expect(briefHead && 'links' in briefHead ? briefHead.links : []).not.toContainEqual(
-    expect.objectContaining({ rel: 'canonical' }),
-  )
+it('keeps the snapshot preload alongside canonical and social metadata in the app shell head', () => {
+  for (const [path, title] of [
+    ['/watch', 'Watch | spicytrade'],
+    ['/brief', 'Brief | spicytrade'],
+    ['/connect', 'Connect | spicytrade'],
+  ] as const) {
+    // SAFETY: `_app` `head` reads only the last matched route's `fullPath`.
+    const viewHead = AppRoute.options.head?.({ matches: [{ fullPath: path }] } as never)
+    expect(viewHead && 'links' in viewHead ? viewHead.links : []).toEqual(expect.arrayContaining([
+      expect.objectContaining({ rel: 'preload' }),
+      { href: `https://spicy.trade${path}`, rel: 'canonical' },
+    ]))
+    const meta = viewHead && 'meta' in viewHead ? viewHead.meta : []
+    expect(meta).toEqual(expect.arrayContaining([
+      { title },
+      { content: title, property: 'og:title' },
+      { content: `https://spicy.trade${path}`, property: 'og:url' },
+      { content: title, name: 'twitter:title' },
+    ]))
+  }
 })
 
 it('forwards the Brief view\'s old address, query and fragment kept, without leaving it in history', async () => {

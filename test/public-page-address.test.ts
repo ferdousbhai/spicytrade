@@ -35,16 +35,25 @@ describe('public page addresses', () => {
 })
 
 describe('application view titles', () => {
-  it('titles each shell view by its path and declares /watch as canonical', () => {
-    expect(isAppViewPath('/watch') && appViewHead('/watch')).toEqual({
-      links: [{ href: 'https://spicy.trade/watch', rel: 'canonical' }],
-      meta: [
-        { title: 'Watch | spicytrade' },
-        { content: 'https://spicy.trade/watch', property: 'og:url' },
-      ],
-    })
-    expect(isAppViewPath('/brief') && appViewHead('/brief')).toEqual({ meta: [{ title: 'Brief | spicytrade' }] })
-    expect(isAppViewPath('/connect') && appViewHead('/connect')).toEqual({ meta: [{ title: 'Connect | spicytrade' }] })
+  it('emits canonical, Open Graph, and explicit Twitter metadata for each shell view', () => {
+    for (const [path, title] of [
+      ['/watch', 'Watch | spicytrade'],
+      ['/brief', 'Brief | spicytrade'],
+      ['/connect', 'Connect | spicytrade'],
+    ] as const) {
+      expect(isAppViewPath(path)).toBe(true)
+      const head = appViewHead(path)
+      expect(head.links).toEqual([{ href: `https://spicy.trade${path}`, rel: 'canonical' }])
+      expect(head.meta).toEqual(expect.arrayContaining([
+        { title },
+        expect.objectContaining({ name: 'description' }),
+        { content: title, property: 'og:title' },
+        expect.objectContaining({ property: 'og:description' }),
+        { content: `https://spicy.trade${path}`, property: 'og:url' },
+        { content: title, name: 'twitter:title' },
+        expect.objectContaining({ name: 'twitter:description' }),
+      ]))
+    }
     for (const path of ['/', '/briefs', '/recommendations', '/watch/', 'toString', '__proto__']) expect(isAppViewPath(path)).toBe(false)
   })
 })
