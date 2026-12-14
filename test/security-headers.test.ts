@@ -28,7 +28,7 @@ describe('document security headers', () => {
       expect(sources).not.toContain("'unsafe-inline'")
       expect(sources).not.toContain("'unsafe-eval'")
     }
-    expect(directive(policy, 'connect-src')).toEqual(["'self'"])
+    expect(directive(policy, 'connect-src')).toEqual(["'self'", 'https://cloudflareinsights.com'])
   })
 
   it('closes framing, plugins, base rebinding, and form posts beyond the two sign-in hosts', () => {

@@ -15,7 +15,7 @@ export const Route = createFileRoute('/privacy')({
 function PrivacyPage() {
   return (
     <SitePage title="Privacy policy">
-      <p className="site-effective">Effective <time dateTime="2026-09-25">September 25, 2026</time></p>
+      <p className="site-effective">Effective <time dateTime="2026-12-14">December 14, 2026</time></p>
       <section>
         <h2>What spicytrade stores</h2>
         <p>If you sign in: your Google name, email, and profile picture link; your Google sign-in tokens, encrypted; your sessions, which may record your IP address and browser; your ticker favorites; the computers you sign in and the tokens you create (a name and a digest, never the token itself) and when each was last used; and the agent apps you approve. While you connect tastytrade, a pending record that holds no credential exists for a few minutes and is then deleted.</p>
@@ -32,7 +32,7 @@ function PrivacyPage() {
       </section>
       <section>
         <h2>Who else handles data</h2>
-        <p>Cloudflare hosts spicytrade, its database, and its request logs. Google handles sign-in, and when your profile picture is shown, your browser loads it directly from Google. tastytrade supplies market data and, on requests that present your credential, your account data and orders. Google Gemini and Yahoo Finance receive symbols and company names for research and price history, never your identity. The agent you connect receives what its tools return, under its provider&apos;s terms. spicytrade does not sell personal data or use it for advertising.</p>
+        <p>Cloudflare hosts spicytrade, its database, its request logs, and cookie-free Web Analytics for page views and load performance. Google handles sign-in, and when your profile picture is shown, your browser loads it directly from Google. tastytrade supplies market data and, on requests that present your credential, your account data and orders. Google Gemini and Yahoo Finance receive symbols and company names for research and price history, never your identity. The agent you connect receives what its tools return, under its provider&apos;s terms. spicytrade does not sell personal data or use it for advertising.</p>
       </section>
       <section>
         <h2>Your choices</h2>

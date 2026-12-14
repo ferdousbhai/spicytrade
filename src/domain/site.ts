@@ -27,6 +27,16 @@ export const SUPPORT_EMAIL = `support@${SITE_HOST}`
 export const PRIVACY_EMAIL = `privacy@${SITE_HOST}`
 export const LEGAL_EMAIL = `legal@${SITE_HOST}`
 
+/**
+ * Cloudflare Web Analytics for `spicy.trade`. Embedded manually with the document's per-request
+ * nonce (`__root.tsx`) instead of Cloudflare's edge auto-injection, so `'strict-dynamic'` stays
+ * closed to un-nonced scripts. The token is public (present in every document's HTML), and manual
+ * embeds post measurements to `cloudflareinsights.com/cdn-cgi/rum`.
+ */
+export const CLOUDFLARE_WEB_ANALYTICS_SCRIPT_URL = 'https://static.cloudflareinsights.com/beacon.min.js'
+export const CLOUDFLARE_WEB_ANALYTICS_CONNECT_ORIGIN = 'https://cloudflareinsights.com'
+export const CLOUDFLARE_WEB_ANALYTICS_BEACON = JSON.stringify({ token: 'a9302b6b0d4e4d1fb99cb7c01762dcfd' })
+
 /** The element the server fills with a plain snapshot reading on `/watch` (`server/watch-summary.ts`). */
 export const WATCH_SUMMARY_ID = 'watch-summary'
 

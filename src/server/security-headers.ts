@@ -1,3 +1,5 @@
+import { CLOUDFLARE_WEB_ANALYTICS_CONNECT_ORIGIN } from '../domain/site'
+
 /**
  * Where a signed-in browser may submit a form. Sign-in and the brokerage connection are both
  * driven by script today (`authClient.signIn.social`, the CLI's consent link), so nothing posts
@@ -11,6 +13,12 @@ const FORM_ACTION_HOSTS = [
   'https://my.tastytrade.com',
 ] as const
 
+/**
+ * Cloudflare Web Analytics's beacon intake (`__root.tsx`). Same-origin API reads and `/api/stream`
+ * stay on `'self'`; manual nonced embedding posts measurements here rather than to `/cdn-cgi/rum`.
+ */
+const CONNECT_HOSTS = [CLOUDFLARE_WEB_ANALYTICS_CONNECT_ORIGIN] as const
+
 /** Google profile photos, which `top-bar.tsx` shows as the account avatar. */
 const IMAGE_HOSTS = ['https://*.googleusercontent.com'] as const
 
@@ -22,20 +30,21 @@ export function createNonce(): string {
 
 /**
  * The document policy. Scripts run only when they carry this document's nonce, and whatever
- * those load (`'strict-dynamic'`): the router's entry module, its stream parts, and the boot
- * guard in `__root.tsx`. No other origin can ever run code here, so a tag added by a dependency
- * or injected at the edge (Web Analytics, Zaraz, Rocket Loader) is refused rather than handed
- * the session. `'self'` stays as the fallback for browsers that predate `'strict-dynamic'`.
- * The nonce is required: a document without one would fail to boot, which is the visible failure
- * a forgotten nonce should produce, rather than a quieter policy.
+ * those load (`'strict-dynamic'`): the router's entry module, its stream parts, the boot guard,
+ * and the Cloudflare Web Analytics beacon in `__root.tsx` (embedded manually with the nonce so
+ * Cloudflare's edge auto-injection, Zaraz, and Rocket Loader stay refused). No untrusted tag
+ * added by a dependency or injected at the edge can run code here. `'self'` stays as the fallback
+ * for browsers that predate `'strict-dynamic'`. The nonce is required: a document without one
+ * would fail to boot, which is the visible failure a forgotten nonce should produce, rather than
+ * a quieter policy.
  */
 export function documentContentSecurityPolicy(nonce: string): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
     "worker-src 'self'",
-    // Same-origin API reads and the `/api/stream` WebSocket only.
-    "connect-src 'self'",
+    // Same-origin API reads, the `/api/stream` WebSocket, and the Web Analytics beacon intake.
+    `connect-src 'self' ${CONNECT_HOSTS.join(' ')}`,
     `img-src 'self' data: ${IMAGE_HOSTS.join(' ')}`,
     // React and the UI kit set inline style attributes; styles cannot run code.
     "style-src 'self' 'unsafe-inline'",

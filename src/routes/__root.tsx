@@ -5,7 +5,15 @@ import { SitePage } from '#/components/site-page'
 import { bootRecoveryScript } from '../boot-recovery'
 import geistLatinFont from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import appCss from '../styles.css?url'
-import { BRIEF_FEED_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_OG_IMAGE_ALT, SITE_ORIGIN } from '../domain/site'
+import {
+  BRIEF_FEED_PATH,
+  CLOUDFLARE_WEB_ANALYTICS_BEACON,
+  CLOUDFLARE_WEB_ANALYTICS_SCRIPT_URL,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_OG_IMAGE_ALT,
+  SITE_ORIGIN,
+} from '../domain/site'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -117,6 +125,15 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <LegacyServiceWorkerRetirement />
 
         <Scripts />
+        {import.meta.env.PROD && (
+          <script
+            data-cf-beacon={CLOUDFLARE_WEB_ANALYTICS_BEACON}
+            nonce={nonce}
+            src={CLOUDFLARE_WEB_ANALYTICS_SCRIPT_URL}
+            suppressHydrationWarning
+            type="module"
+          />
+        )}
       </body>
     </html>
   )
