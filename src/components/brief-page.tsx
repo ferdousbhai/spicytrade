@@ -33,7 +33,7 @@ export function BriefPage({ page }: { page: BriefPageData }) {
   const { brief } = page
   const linked = new Set(page.symbolsWithPages)
   return (
-    <SitePage title={`Options brief, ${formatCalendarDay(brief.marketDate)}`}>
+    <SitePage activeNav="brief" title={`Options brief, ${formatCalendarDay(brief.marketDate)}`}>
       <section aria-label="About this brief">
         <p className="public-page-meta">
           Published <time dateTime={brief.publishedAt}>{nyDateTime.format(new Date(brief.publishedAt))}</time>
@@ -80,7 +80,7 @@ function archiveLine({ reviewed, symbols }: BriefArchiveEntry): string {
 /** The archive index (`/briefs`): every published market date, newest first, with its names. */
 export function BriefArchivePage({ briefs }: { briefs: BriefArchiveEntry[] }) {
   return (
-    <SitePage title="Daily options briefs">
+    <SitePage activeNav="brief" title="Daily options briefs">
       <section aria-label="Published briefs">
         {briefs.length
           ? (

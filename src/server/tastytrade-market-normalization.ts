@@ -136,7 +136,11 @@ function optionalPercentagePoints(value: JsonValue, field: string): number | und
   return percentagePoints(value, field)
 }
 
-function optionTermStructure(metrics: JsonObject, symbol: string): Ticker['ivTermStructure'] {
+function optionTermStructure(
+  metrics: JsonObject,
+  symbol: string,
+  observationDay: string,
+): Ticker['ivTermStructure'] {
   const value = metrics['option-expiration-implied-volatilities'] ?? metrics.optionExpirationImpliedVolatilities
   if (unreported(value)) return undefined
   if (!Array.isArray(value)) throw new CallerVisibleError(`TastytradeSnapshot:invalid-option-term-structure:${symbol}`)
@@ -161,6 +165,10 @@ function optionTermStructure(metrics: JsonObject, symbol: string): Ticker['ivTer
     const expiration = rawExpiration.slice(0, 10)
     if (!isValidIsoDate(expiration)) throw new CallerVisibleError(`TastytradeSnapshot:invalid-option-expiration:${symbol}`)
     if (impliedVolatility < 0) throw new CallerVisibleError(`TastytradeSnapshot:invalid-option-implied-volatility:${symbol}`)
+    // An expired contract is no longer a forward IV observation: over a weekend or Monday
+    // pre-market tastytrade can still return Friday's expired 0DTE row with 300%+ IV, which
+    // would fabricate extreme front-month inversion until the chain rolls.
+    if (expiration < observationDay) return []
     return [{
       chainType,
       expiration,
@@ -292,8 +300,6 @@ export function normalizeTastytradeMarketTicker(
     metrics['iv-hv-30-day-difference'] ?? metrics.ivHv30DayDifference,
     'iv-hv-30-day-difference',
   )
-  const ivTermStructure = optionTermStructure(metrics, symbol)
-  const earningsDate = earningsDateFromMetric(metrics)
   // The provider's own instant for the metrics. A quote is refused without one; metrics are
   // kept without one, since the readings are still the readings, but a malformed instant is
   // refused rather than replaced by the moment this Worker happened to ask.
@@ -303,6 +309,11 @@ export function normalizeTastytradeMarketTicker(
     throw new CallerVisibleError('TastytradeSnapshot:invalid-metrics-updated-at')
   }
   const metricsUpdatedAt = metricsUpdatedAtTime === undefined ? undefined : new Date(metricsUpdatedAtTime).toISOString()
+  const quoteDay = marketDate(new Date(updatedAt))
+  const metricsDay = metricsUpdatedAt === undefined ? quoteDay : marketDate(new Date(metricsUpdatedAt))
+  const observationDay = quoteDay >= metricsDay ? quoteDay : metricsDay
+  const ivTermStructure = optionTermStructure(metrics, symbol, observationDay)
+  const earningsDate = earningsDateFromMetric(metrics)
   const metricRecord: TastytradeMarketMetricRecord = {
     // The same upcoming, provider-visible date the live ticker carries. Storing the raw
     // reported value instead let a stored read show an earnings date the live path filtered
@@ -376,6 +387,7 @@ export function tickerFromStoredRecords(
   now = new Date(),
 ): Ticker {
   const change = projected(quote.price - quote.previousClose)
+  const today = marketDate(now)
   return {
     symbol,
     name: optionalText(
@@ -397,18 +409,22 @@ export function tickerFromStoredRecords(
     ivIndex5DayChange: projectedMetric(metric?.ivIndex5DayChange),
     historicalVolatility30Day: metric?.historicalVolatility30Day,
     ivHistoricalVolatility30DayDifference: metric?.ivHistoricalVolatility30DayDifference,
-    ivTermStructure: metric?.ivTermStructure && {
-      ...metric.ivTermStructure,
-      backIv: projected(metric.ivTermStructure.backIv),
-      frontIv: projected(metric.ivTermStructure.frontIv),
-    },
+    // A stored term pair outlives its front expiration once that contract expires, so drop it
+    // once frontExpiration is behind the current market day -- matching the live filter.
+    ivTermStructure: metric?.ivTermStructure && metric.ivTermStructure.frontExpiration >= today
+      ? {
+          ...metric.ivTermStructure,
+          backIv: projected(metric.ivTermStructure.backIv),
+          frontIv: projected(metric.ivTermStructure.frontIv),
+        }
+      : undefined,
     liquidity: metric?.liquidity,
     volume: quote.volume,
     yearHigh: quote.yearHigh,
     yearLow: quote.yearLow,
     // A stored row outlives the date it holds, so an earnings date the store was right about
     // when it was written is dropped once it is past -- the same filter the live path applies.
-    earningsDate: metric?.earningsDate && metric.earningsDate >= marketDate(now) ? metric.earningsDate : null,
+    earningsDate: metric?.earningsDate && metric.earningsDate >= today ? metric.earningsDate : null,
     updatedAt: quote.providerUpdatedAt,
     metricsUpdatedAt: metric?.providerUpdatedAt,
   }

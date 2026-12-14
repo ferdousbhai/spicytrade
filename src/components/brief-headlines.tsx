@@ -12,13 +12,15 @@ export function BriefHeadlines({ links }: { links: DailyBrief['links'] }) {
         {links.map((link) => {
           const url = new URL(link.url)
           return (
-            <li key={link.url}>
+            <li data-untitled={link.title ? undefined : 'true'} key={link.url}>
               {/* Title and snippet are third-party page text: React escapes them. With no
                   headline the host stands in as the title and the path follows on one
                   clipped line; nothing is derived from the slug, since that would put words
                   in the reader's view the page never said. The href keeps the whole URL. */}
               <a href={link.url} rel="noreferrer" target="_blank">
-                <span className="brief-headline-title">{link.title ?? url.host}<ArrowUpRight aria-hidden="true" /></span>
+                <span className="brief-headline-title">
+                  {link.title ?? url.host}<ArrowUpRight aria-hidden="true" />
+                </span>
                 {link.snippet && <span className="brief-headline-snippet">{link.snippet}</span>}
                 {link.title
                   ? <span className="brief-headline-host">{url.host}</span>

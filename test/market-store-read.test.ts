@@ -161,6 +161,7 @@ describe('stored market read model', () => {
       new Date('2026-10-30T13:31:00.000Z'),
     )
     expect(ticker.earningsDate).toBeNull()
+    expect(ticker.ivTermStructure).toBeUndefined()
   })
 
   it('grants the refresh claim to one caller and releases it only by expiry', async () => {

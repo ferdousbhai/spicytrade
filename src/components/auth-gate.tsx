@@ -139,7 +139,7 @@ export function GoogleSignInButton(
         size={compact ? 'sm' : 'auth'}
         title={compact ? signInError : undefined}
         type="button"
-        variant={compact ? 'default' : 'inverted'}
+        variant={compact ? 'outline' : 'inverted'}
       >
         {!compact && !submitting && <GoogleMark />}
         {submitting && <Spinner data-icon="inline-start" />}

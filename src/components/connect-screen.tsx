@@ -220,48 +220,39 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
 
   return (
     <section className="connect-screen">
-      <header>
-        <h1>Connect your agent</h1>
-        <p>Quotes, option chains, and research over MCP; add the local CLI for tastytrade positions and guarded orders.</p>
+      <header className="connect-hero-head">
+        <div>
+          <h1>Connect your agent</h1>
+          <p>Quotes, option chains, and research over MCP; add the local CLI for tastytrade positions and guarded orders.</p>
+        </div>
+        <ol className="connect-flow-strip" aria-label="Setup steps">
+          <li><span>01</span><strong>Paste prompt</strong></li>
+          <li><span>02</span><strong>Approve link</strong></li>
+          <li><span>03</span><strong>Keyring-backed trading</strong></li>
+        </ol>
       </header>
 
-      <aside className="connect-aside">
-        <section className="connect-step connect-guards">
-          <h2>Order guards</h2>
-          <p>
-            Defined risk only (no naked shorts), checked against live positions, market prices, and
-            a tastytrade dry run. spicytrade has no confirmation prompt; your agent handles confirmation.
-          </p>
-          {owner && (
-            <p className="connect-owner-note">
-              Owner tools: <code>read_watchlist</code> (provenance) and <code>manage_watchlist</code>{' '}
-              (add or remove).
-            </p>
-          )}
-        </section>
-      </aside>
-
-      <section className="connect-step">
-        <h2>Start in your agent</h2>
+      <section className="connect-card connect-card-featured">
+        <div className="connect-card-head">
+          <h2>Start in your agent</h2>
+          <span className="connect-badge">Recommended</span>
+        </div>
         <CopyBlock label="Prompt" value={CONNECT_PROMPT} />
         <p>Approve the link your agent prints; credentials stay in your OS keyring.</p>
         <p className="connect-note">macOS or Linux with local shell access only (not Windows).</p>
       </section>
 
-      <details className="connect-step connect-fold">
-        <summary><h2>Manual installation</h2></summary>
+      <section className="connect-card">
+        <h2>Manual installation</h2>
         <CopyBlock label="Terminal" value={INSTALL_COMMAND} />
         <p>
           Requires Node.js 22+ on macOS or Linux (with secret-tool and a keyring). Re-run to update;{' '}
           <code>spicytrade setup</code> to repair; <code>spicytrade uninstall</code> to remove.
         </p>
-      </details>
+      </section>
 
-      {/* Folded: the install is the path nearly every member wants, and these two made the page
-          several screens long on a phone. Native details keep the contents in the page for
-          find-in-page and assistive technology, and open on their own when a search lands inside. */}
-      <details className="connect-step connect-fold">
-        <summary><h2>Without installing</h2></summary>
+      <section className="connect-card">
+        <h2>Without installing</h2>
         {/* A request with no credential is served, not challenged (src/server/mcp.ts), so adding
             the server never starts a sign-in by itself. Sign-in is whatever the client does with
             the OAuth discovery documents spicytrade publishes, which varies by client. */}
@@ -278,25 +269,53 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
           {client === 'grok' && <> authenticate this server in Grok.</>}
           {client === 'other' && <> authenticate this server in your client (in Muse: <code>muse mcp login {MCP_SERVER_NAME}</code>).</>}
         </p>
-      </details>
+      </section>
 
-      <details className="connect-step connect-fold">
-        <summary><h2>Signed-in computers</h2></summary>
+      <section className="connect-card connect-guards">
+        <h2>Order guards</h2>
+        <ul className="guard-grid">
+          <li><strong>Defined risk</strong><span>Debit opens or verified closes only — no naked shorts.</span></li>
+          <li><strong>Live chain</strong><span>Exact OCC contract resolution against current quotes.</span></li>
+          <li><strong>Market guard</strong><span>Bounds fills against live bid/ask before routing.</span></li>
+          <li><strong>Broker dry run</strong><span>Clean tastytrade preflight check on every order.</span></li>
+        </ul>
+        <p className="connect-note">
+          spicytrade has no confirmation prompt; your agent handles confirmation.
+        </p>
+        {owner && (
+          <p className="connect-owner-note">
+            Owner tools: <code>read_watchlist</code> (provenance) and <code>manage_watchlist</code>{' '}
+            (add or remove).
+          </p>
+        )}
+      </section>
+
+      <section className="connect-card connect-computers-card" data-signed-in={signedIn ? 'true' : undefined}>
         {signedIn
-          ? <HeadlessTokens />
-          : (
+          ? (
               <>
-                <p>Sign in to manage computers and tokens.</p>
-                {authError && (
-                  <Alert variant="destructive">
-                    <AlertTitle>Sign in is unavailable</AlertTitle>
-                    <AlertDescription>{authError}</AlertDescription>
-                  </Alert>
-                )}
-                <GoogleSignInButton callbackURL="/connect" />
+                <h2>Signed-in computers</h2>
+                <HeadlessTokens />
               </>
+            )
+          : (
+              <div className="connect-signin-bar">
+                <div>
+                  <h2>Signed-in computers</h2>
+                  <p>Sign in to manage computers and headless tokens for unattended jobs.</p>
+                  {authError && (
+                    <Alert variant="destructive">
+                      <AlertTitle>Sign in is unavailable</AlertTitle>
+                      <AlertDescription>{authError}</AlertDescription>
+                    </Alert>
+                  )}
+                </div>
+                <div className="connect-signin-action">
+                  <GoogleSignInButton callbackURL="/connect" />
+                </div>
+              </div>
             )}
-      </details>
+      </section>
     </section>
   )
 }

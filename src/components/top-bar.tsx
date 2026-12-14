@@ -229,7 +229,7 @@ export function TopBar({
       </Link>
       <div className="top-actions">
         {status && (
-          <>
+          <div className="status-pill" data-tone={status.tone}>
             {/* A tooltip opens on hover and focus, which a touch screen has neither of, so a tap
                 toggles it too: this is the only place the session, clock and countdown appear. */}
             <Tooltip
@@ -263,7 +263,7 @@ export function TopBar({
             >
               {feed.label}
             </span>
-          </>
+          </div>
         )}
         {/* The age matters while quotes move; outside the session each reading's own age is stated on the card that shows it. */}
         {updated && marketState === 'open' && (

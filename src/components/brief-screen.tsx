@@ -1,5 +1,6 @@
 import { type DailyBrief } from '../domain/brief'
 import { marketDate } from '../domain/catalyst'
+import { formatMarketMetric, formatMarketPrice, volatilityVerdict, type Ticker, type VolatilityVerdict } from '../domain/market'
 import { BRIEF_ARCHIVE_PATH } from '../domain/site'
 import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
@@ -7,9 +8,24 @@ import { BriefReviewed } from './brief-review'
 import { Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime, nyTime } from './ny-time'
 
+const VERDICT_LABELS = {
+  cheap: 'Cheap',
+  fair: 'Fair',
+  rich: 'Expensive',
+  unavailable: '—',
+} satisfies Record<VolatilityVerdict, string>
+
 export function publishedLabel(brief: Pick<DailyBrief, 'marketDate' | 'publishedAt'>): string {
   const published = new Date(brief.publishedAt)
   return marketDate(published) === brief.marketDate ? nyTime.format(published) : nyDateTime.format(published)
+}
+
+function signedPercent(value: number): string {
+  return `${value > 0 ? '+' : ''}${formatMarketMetric(value)}%`
+}
+
+function directionTone(value: number): 'up' | 'down' | 'flat' {
+  return value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 }
 
 /**
@@ -20,10 +36,11 @@ export function publishedLabel(brief: Pick<DailyBrief, 'marketDate' | 'published
  * A name opens in Watch only when it is in `listed`, the market this tab holds: a brief can name
  * a symbol the watchlist does not carry, and selecting that one would fail.
  */
-export function BriefScreen({ latest, listed, onSymbol }: {
+export function BriefScreen({ latest, listed, onSymbol, tickers }: {
   latest?: DailyBrief
   listed: ReadonlySet<string>
   onSymbol: (symbol: string) => void
+  tickers?: readonly Ticker[]
 }) {
   if (!latest) {
     return (
@@ -35,12 +52,35 @@ export function BriefScreen({ latest, listed, onSymbol }: {
       </div>
     )
   }
+  const bySymbol = new Map((tickers ?? []).map((ticker) => [ticker.symbol, ticker]))
+  const decisionBySymbol = new Map<string, string>()
+  for (const rec of latest.recommendations) decisionBySymbol.set(rec.symbol, 'Trade')
+  for (const rev of latest.reviewed ?? []) {
+    if (!decisionBySymbol.has(rev.symbol)) decisionBySymbol.set(rev.symbol, rev.decision === 'hold' ? 'Held' : 'Pass')
+  }
+  const mentionedSymbols = [...decisionBySymbol.keys()]
+  const showBriefIndex = Boolean(tickers && mentionedSymbols.length > 0)
+  const reviewedCount = latest.reviewed?.length ?? 0
+
   return (
     <div className="brief-screen">
       <header className="brief-cover">
-        <h2 className="brief-date">
-          <time dateTime={latest.marketDate}>{formatCalendarDay(latest.marketDate)}</time>
-        </h2>
+        <div className="brief-cover-main">
+          <h2 className="brief-date">
+            <time dateTime={latest.marketDate}>{formatCalendarDay(latest.marketDate)}</time>
+          </h2>
+          <div className="brief-status-pills">
+            <span className="brief-stat-pill" data-active={latest.recommendations.length > 0 ? 'true' : undefined}>
+              {latest.recommendations.length} {latest.recommendations.length === 1 ? 'trade' : 'trades'}
+            </span>
+            {reviewedCount > 0 && (
+              <span className="brief-stat-pill">{reviewedCount} reviewed</span>
+            )}
+            {latest.links.length > 0 && (
+              <span className="brief-stat-pill">{latest.links.length} sources</span>
+            )}
+          </div>
+        </div>
         {/* One quiet line under the day: when it was published, by which model, and the way to
             the days before it. The cover already names the day, so a same-day publication shows
             only its time; a later republication keeps its own date, since that is the point of
@@ -55,8 +95,13 @@ export function BriefScreen({ latest, listed, onSymbol }: {
       </header>
       {/* The trade lines speak for themselves, so the section is named for assistive technology
           only; a day without one still says so in words, above the review that says why. */}
-      <section aria-label="Trades" className="brief-trades">
-        {latest.recommendations.length === 0 && <h2>No trades</h2>}
+      <section aria-label="Trades" className="brief-trades" data-empty={latest.recommendations.length === 0 ? 'true' : undefined}>
+        {latest.recommendations.length === 0 && (
+          <div className="brief-no-trades">
+            <h2>No trades</h2>
+            <p>Discipline held — setups reviewed below did not clear risk/reward.</p>
+          </div>
+        )}
         {latest.recommendations.map((recommendation, index) => (
           <RecommendationCard
             key={`${recommendation.symbol}-${index}`}
@@ -69,9 +114,68 @@ export function BriefScreen({ latest, listed, onSymbol }: {
         name={(symbol) => (listed.has(symbol)
           ? <button className="trade-link" onClick={() => onSymbol(symbol)} title={`Open ${symbol} in Watch`} type="button">{symbol}</button>
           : symbol)}
+        quote={(symbol) => {
+          const ticker = bySymbol.get(symbol)
+          if (!ticker) return null
+          const verdict = volatilityVerdict(ticker)
+          return (
+            <span className="brief-review-quote">
+              <strong>{formatMarketPrice(ticker.price)}</strong>
+              <span data-tone={directionTone(ticker.changePercent)}>{signedPercent(ticker.changePercent)}</span>
+              {ticker.ivRank !== undefined && (
+                <em className={`brief-iv-chip ${verdict}`}>IVR {formatMarketMetric(ticker.ivRank)}</em>
+              )}
+            </span>
+          )
+        }}
         reviewed={latest.reviewed}
       />
-      <BriefHeadlines links={latest.links} />
+      <div className="brief-rail">
+        <BriefHeadlines links={latest.links} />
+        {showBriefIndex && (
+          <section aria-label="Brief tickers live snapshot" className="brief-tickers-panel">
+            <div className="brief-section-head">
+              <h2>In this brief</h2>
+              <span className="brief-count-pill">{mentionedSymbols.length}</span>
+            </div>
+            <ul className="brief-tickers-list">
+              {mentionedSymbols.map((symbol) => {
+                const ticker = bySymbol.get(symbol)
+                const decision = decisionBySymbol.get(symbol)
+                if (!ticker) {
+                  return (
+                    <li className="brief-ticker-static" key={symbol}>
+                      <span className="brief-ticker-sym">{symbol}</span>
+                      <span className="brief-ticker-muted" />
+                      <span className="brief-ticker-muted" />
+                      <span className="brief-ticker-muted">{decision}</span>
+                    </li>
+                  )
+                }
+                const verdict = volatilityVerdict(ticker)
+                return (
+                  <li key={symbol}>
+                    <button
+                      className="brief-ticker-row"
+                      onClick={() => onSymbol(symbol)}
+                      type="button"
+                    >
+                      <span className="brief-ticker-sym">{symbol}</span>
+                      <span className="brief-ticker-price">{formatMarketPrice(ticker.price)}</span>
+                      <span className="brief-ticker-change" data-tone={directionTone(ticker.changePercent)}>
+                        {signedPercent(ticker.changePercent)}
+                      </span>
+                      <span className={`brief-ticker-iv ${verdict}`}>
+                        {ticker.ivRank !== undefined ? `${formatMarketMetric(ticker.ivRank)} · ${VERDICT_LABELS[verdict]}` : VERDICT_LABELS[verdict]}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+      </div>
       {/* Said once, at the foot of the brief. */}
       <Disclaimer className="brief-footer" />
     </div>

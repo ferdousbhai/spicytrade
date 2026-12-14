@@ -35,7 +35,7 @@ function BriefView() {
     <>
       <SnapshotPending skeleton={<BriefSkeleton />} />
       {snapshotReady && (
-        <BriefScreen latest={brief} listed={listed} onSymbol={chooseSymbol} />
+        <BriefScreen latest={brief} listed={listed} onSymbol={chooseSymbol} tickers={tickers} />
       )}
     </>
   )

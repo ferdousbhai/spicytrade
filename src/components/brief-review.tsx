@@ -10,15 +10,29 @@ const DECISION_LABELS = { hold: 'Held', pass: 'No trade' } as const satisfies Re
  * name looked at and left alone, with the reason. The reason is model text and React escapes it.
  * `name` draws the symbol, so each surface links it its own way.
  */
-export function BriefReviewed({ name, reviewed }: { name: (symbol: string) => ReactNode; reviewed: readonly BriefReview[] | undefined }) {
+export function BriefReviewed({
+  name,
+  quote,
+  reviewed,
+}: {
+  name: (symbol: string) => ReactNode
+  quote?: (symbol: string) => ReactNode
+  reviewed: readonly BriefReview[] | undefined
+}) {
   if (!reviewed?.length) return null
   return (
     <section aria-labelledby="brief-reviewed-title" className="brief-reviewed-section">
-      <h2 id="brief-reviewed-title">Reviewed</h2>
+      <div className="brief-section-head">
+        <h2 id="brief-reviewed-title">Reviewed</h2>
+        <span className="brief-count-pill">{reviewed.length}</span>
+      </div>
       <ul className="brief-reviewed">
         {reviewed.map((review, index) => (
-          <li key={`${review.symbol}-${index}`}>
-            <h3>{name(review.symbol)}<span>{DECISION_LABELS[review.decision]}</span></h3>
+          <li data-decision={review.decision} key={`${review.symbol}-${index}`}>
+            <div className="brief-review-head">
+              <h3>{name(review.symbol)}<span>{DECISION_LABELS[review.decision]}</span></h3>
+              {quote ? quote(review.symbol) : null}
+            </div>
             <p>{review.reason}</p>
           </li>
         ))}
