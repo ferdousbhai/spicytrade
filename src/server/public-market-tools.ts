@@ -8,7 +8,7 @@ import { textResult } from './agent-tool-result'
 import { type AppEnv } from './env'
 import { type BackgroundScheduler, edgeCache, servePublicSnapshot } from './public-snapshot-cache'
 import { servePublicSymbolSearch } from './public-symbol-search'
-import { MarketMetricsReadParameters, MAX_QUOTE_INSTRUMENTS, SymbolSearchQueryError, SymbolSearchQueryType } from './brokerage-read-contracts'
+import { MarketMetricsReadParameters, SymbolSearchQueryError, SymbolSearchQueryType } from './brokerage-read-contracts'
 import { CallerVisibleError } from './caller-visible-error'
 import { tickerSymbolsArgument } from './ticker-arguments'
 
@@ -28,13 +28,13 @@ import { tickerSymbolsArgument } from './ticker-arguments'
  * The trade is honest and stated on each tool: the tracked universe only, priced as of the last
  * refresh rather than this instant.
  *
- * Each tool takes the signed-in tool's own symbol schema and bound: these share their names and
- * answer the same question, so an agent must not find the anonymous tier accepts a different size
- * or spelling. Quotes take the signed-in quote budget; metrics reuse the signed-in parameters; the
+ * Each tool takes the signed-in tool's own symbol schema: these share their names and
+ * answer the same question, so an agent must not find the anonymous tier accepts a different
+ * spelling. Quotes take the signed-in symbol grammar; metrics reuse the signed-in parameters; the
  * search takes the signed-in query schema, which also keeps a query the route would empty out.
  */
 const PublicQuoteParameters = z.strictObject({
-  symbols: z.array(ModelTextEquitySymbolType).min(1).max(MAX_QUOTE_INSTRUMENTS),
+  symbols: z.array(ModelTextEquitySymbolType).min(1),
 })
 
 /** The shared query schema, advertised so an agent is never offered a query the route would refuse. */

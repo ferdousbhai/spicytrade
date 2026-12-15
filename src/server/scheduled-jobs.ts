@@ -1,10 +1,11 @@
 import { marketDate } from '../domain/catalyst'
+import { type CandlePoint } from '../domain/candle'
+import { chunked } from '../domain/chunked'
 import { isCashOpenMinute } from '../domain/market'
 import { type AppEnv } from './env'
 import { MARKET_FEED_INSTANCE, MAX_DAILY_CANDLE_SYMBOLS } from './market-feed-contracts'
 import { loadStoredPublicMarketUniverse } from './public-market-universe'
 import { ConfigurationError } from './secrets'
-import { readStoredMarketRecords } from './tastytrade-market-store'
 import { replaceYearCandles } from './year-candle-store'
 
 /**
@@ -37,32 +38,19 @@ export async function refreshYearCandles(env: AppEnv, asOf = new Date()): Promis
   // tick's failure log says which one, rather than logging a count of zero that reads as success.
   if (!env.DB) throw new ConfigurationError('BindingMissing', 'DB')
   if (!env.MARKET_FEED) throw new ConfigurationError('BindingMissing', 'MARKET_FEED')
-  const symbols = await yearCandleSymbols(env)
+  const { symbols } = await loadStoredPublicMarketUniverse(env)
   if (!symbols.length) return { status: 'refreshed', symbolCount: 0 }
-  const result = await env.MARKET_FEED.getByName(MARKET_FEED_INSTANCE).readDailyCandles(symbols)
-  const series = new Map(result.series.map(({ symbol, closes }) => [symbol, closes]))
+  const feed = env.MARKET_FEED.getByName(MARKET_FEED_INSTANCE)
+  const series = new Map<string, readonly CandlePoint[]>()
+  // The published universe grows independently of what one DXLink daily-candle read admits;
+  // page it into feed-sized chunks and merge them before writing the full universe atomically.
+  for (const chunk of chunked(symbols, MAX_DAILY_CANDLE_SYMBOLS)) {
+    const result = await feed.readDailyCandles(chunk)
+    for (const { symbol, closes } of result.series) series.set(symbol, closes)
+  }
   await replaceYearCandles(env.DB, marketDate(asOf), symbols, series)
   // The count is what was stored: a series that arrived empty retires its row rather than
   // refreshing it, so it is not a refreshed symbol.
-  const symbolCount = result.series.filter(({ closes }) => closes.length > 0).length
+  const symbolCount = [...series.values()].filter((closes) => closes.length > 0).length
   return { status: 'refreshed', symbolCount }
-}
-
-/**
- * The names one year read covers. The published universe can hold up to `MAX_WATCHLIST_SYMBOLS`,
- * but one read admits only `MAX_DAILY_CANDLE_SYMBOLS`; asking for the whole list refused the
- * refresh the moment the list -- which grows on its own through visitor search -- outgrew the
- * read. Which names get a year series is public (the replace retires every other row), so the
- * budget is chosen only from what a reader already sees: the published universe, ordered by the
- * stored snapshot volume, most first, with ties and a missing volume falling back to the
- * alphabet. Taking the head of the private ranking instead published which names the owner
- * added, a trade touched, or a private broker list carried.
- */
-async function yearCandleSymbols(env: AppEnv): Promise<string[]> {
-  const { symbols } = await loadStoredPublicMarketUniverse(env)
-  const { quotes } = await readStoredMarketRecords(env, symbols)
-  const volume = (symbol: string) => quotes.get(symbol)?.volume ?? -1
-  return [...symbols]
-    .sort((left, right) => volume(right) - volume(left) || (left < right ? -1 : left > right ? 1 : 0))
-    .slice(0, MAX_DAILY_CANDLE_SYMBOLS)
 }

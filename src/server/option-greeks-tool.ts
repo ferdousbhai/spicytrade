@@ -1,6 +1,7 @@
 import { type AgentTool } from '../domain/agent-tool'
 import { z } from 'zod'
 
+import { chunked } from '../domain/chunked'
 import {
   distinctTuples,
   EquityOptionTupleSchema,
@@ -20,7 +21,7 @@ import { resolveEquityOptionTuples } from './option-contract'
 import { CallerVisibleError } from './caller-visible-error'
 
 export const ExactOptionGreeksReadParameters = z.strictObject({
-  contracts: z.array(EquityOptionTupleSchema).min(1).max(MAX_OPTION_GREEKS_CONTRACTS),
+  contracts: z.array(EquityOptionTupleSchema).min(1),
 })
 
 type ExactOptionGreeksReadInput = z.infer<typeof ExactOptionGreeksReadParameters>
@@ -51,17 +52,29 @@ export async function readExactOptionGreeks(
     throw new CallerVisibleError('Requested option contracts did not resolve to unique market-data instruments.')
   }
   if (!env.MARKET_FEED) throw new CallerVisibleError('Live option Greeks are unavailable.')
-  const observation = OptionGreeksReadResultSchema.parse(
-    await env.MARKET_FEED.getByName(MARKET_FEED_INSTANCE).readOptionGreeks(streamerSymbols),
-  )
-  const byStreamerSymbol = new Map(observation.greeks.map((greeks) => [greeks.streamerSymbol, greeks]))
-  // The streamer symbols are unique, so the right count with every one present is an exact match.
-  if (observation.greeks.length !== streamerSymbols.length
-    || streamerSymbols.some((symbol) => !byStreamerSymbol.has(symbol))) {
-    throw new CallerVisibleError('Live option Greeks returned an incomplete or mismatched observation.')
+  const incompleteObservation = () => new CallerVisibleError('Live option Greeks returned an incomplete or mismatched observation.')
+  const feed = env.MARKET_FEED.getByName(MARKET_FEED_INSTANCE)
+  const byStreamerSymbol = new Map<string, OptionGreeksEvent>()
+  let asOf: string | undefined
+  for (const chunk of chunked(streamerSymbols, MAX_OPTION_GREEKS_CONTRACTS)) {
+    const observation = OptionGreeksReadResultSchema.parse(
+      await feed.readOptionGreeks(chunk),
+    )
+    const chunkRequested = new Set(chunk)
+    const seen = new Set<string>()
+    for (const greeks of observation.greeks) {
+      if (!chunkRequested.has(greeks.streamerSymbol) || seen.has(greeks.streamerSymbol)) {
+        throw incompleteObservation()
+      }
+      seen.add(greeks.streamerSymbol)
+      byStreamerSymbol.set(greeks.streamerSymbol, greeks)
+    }
+    if (seen.size !== chunk.length) throw incompleteObservation()
+    if (asOf === undefined || observation.asOf < asOf) asOf = observation.asOf
   }
+  if (asOf === undefined || byStreamerSymbol.size !== streamerSymbols.length) throw incompleteObservation()
   return {
-    asOf: observation.asOf,
+    asOf,
     contracts: resolved.map(({ expiry, optionType, strike, underlying, sharesPerContract, streamerSymbol, symbol }) => ({
       expiry,
       optionType,

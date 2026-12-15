@@ -49,13 +49,6 @@ import { MCP_PATH } from '../domain/site'
 import { errorName, toError } from '../domain/failure'
 
 /**
- * A thesis is the user's own words for one idea, pasted into a prompt the agent then works from.
- * The bound is a budget on that injected context, not a policy about ideas: a few paragraphs,
- * which is what the prompt's own reasoning steps are sized for.
- */
-const MAX_THESIS_LENGTH = 2_000
-
-/**
  * The web app as a tool surface for whatever agent a caller runs on their own machine: every
  * member, the owner, and an anonymous caller at the public tier. Agent loops do not run in this
  * Worker any more — a year of closes, a grown conversation, and a 128 MB
@@ -182,7 +175,7 @@ function createSpiceMcpServer(
     {
       argsSchema: z.object({
         symbol: EquitySymbolSchema.describe('Underlying ticker'),
-        thesis: z.string().min(1).max(MAX_THESIS_LENGTH).describe('The case to test, in the user\'s own words'),
+        thesis: z.string().min(1).describe('The case to test, in the user\'s own words'),
       }),
       description: caller.signedIn
         ? 'Test a trade idea against evidence, timing, and what the order guards will admit.'

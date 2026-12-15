@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type AppEnv } from '../src/server/env'
+import { MAX_OPTION_GREEKS_CONTRACTS } from '../src/server/market-feed-contracts'
 import {
   createExactOptionGreeksReadTool,
   ExactOptionGreeksReadParameters,
@@ -104,6 +105,53 @@ describe('exact option Greeks tool', () => {
     const smuggledStreamerSymbol = { ...contracts[0], streamerSymbol: '.ATTACKER' }
     await expect(readExactOptionGreeks(env, { contracts: [smuggledStreamerSymbol] })).rejects.toThrow()
     expect(createExactOptionGreeksReadTool(env).name).toBe('read_option_greeks')
+  })
+
+  it('reads past ten contracts in one DO call and chunks past MAX_OPTION_GREEKS_CONTRACTS', async () => {
+    const total = MAX_OPTION_GREEKS_CONTRACTS + 1
+    const strikes = Array.from({ length: total }, (_, index) => 100 + index)
+    mocks.tastyRequest.mockResolvedValue({
+      data: {
+        items: strikes.map((strike) => ({
+          active: true,
+          'expiration-date': '2026-08-14',
+          'instrument-type': 'Equity Option',
+          'option-chain-type': 'Standard',
+          'option-type': 'C',
+          'root-symbol': 'NVDAW',
+          'shares-per-contract': 100,
+          'streamer-symbol': `.NVDA260814C${strike}`,
+          'strike-price': String(strike),
+          symbol: `NVDA  260814C00${String(strike).padStart(3, '0')}000`,
+          'underlying-symbol': 'NVDA',
+        })),
+      },
+    })
+    const readOptionGreeks = vi.fn(async (streamerSymbols: readonly string[]) => ({
+      asOf: '2026-08-13T14:00:00.100Z',
+      greeks: streamerSymbols.map((symbol) => observation(symbol, 0.5)),
+      impliedVolatilityUnit: 'decimal_ratio' as const,
+      source: 'tastytrade-dxlink' as const,
+    }))
+    const env: AppEnv = {
+      MARKET_FEED: { getByName: vi.fn(() => ({ fetch: vi.fn(), readDailyCandles: vi.fn(), readOptionGreeks })) },
+    }
+    const tuples = strikes.map((strike) => ({
+      expiry: '2026-08-14', optionType: 'C' as const, strike, underlying: 'NVDA',
+    }))
+
+    // Twenty strikes fit in one DO RPC call.
+    const twenty = await readExactOptionGreeks(env, { contracts: tuples.slice(0, 20) })
+    expect(readOptionGreeks).toHaveBeenCalledTimes(1)
+    expect(twenty.contracts).toHaveLength(20)
+
+    // Past the DO RPC bound chunks cleanly across batches while preserving order.
+    readOptionGreeks.mockClear()
+    const chunkedResult = await readExactOptionGreeks(env, { contracts: tuples })
+    expect(readOptionGreeks).toHaveBeenCalledTimes(2)
+    expect(readOptionGreeks.mock.calls[0]?.[0]).toHaveLength(MAX_OPTION_GREEKS_CONTRACTS)
+    expect(readOptionGreeks.mock.calls[1]?.[0]).toHaveLength(1)
+    expect(chunkedResult.contracts.map((contract) => contract.strike)).toEqual(strikes)
   })
 
   it('fails closed on incomplete or mismatched DO observations', async () => {

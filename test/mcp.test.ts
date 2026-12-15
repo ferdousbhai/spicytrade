@@ -386,6 +386,16 @@ describe('MCP guidance surface', () => {
         params: { arguments: { symbol: 'NVDA', thesis: 'Supply eases' }, name: 'evaluate_trade_idea' },
       }), env, executionContext)
       expect(JSON.stringify(await mcpPayload(prompt))).not.toMatch(/read_account|account's/)
+
+      const longThesis = 'Detailed trade thesis paragraph. '.repeat(90)
+      expect(longThesis.length).toBeGreaterThan(2_000)
+      const longPrompt = await handleMcpRequest(mcpRequest({
+        id: 44,
+        jsonrpc: '2.0',
+        method: 'prompts/get',
+        params: { arguments: { symbol: 'NVDA', thesis: longThesis }, name: 'evaluate_trade_idea' },
+      }), env, executionContext)
+      expect(JSON.stringify(await mcpPayload(longPrompt))).toContain(longThesis)
     } finally {
       store.close()
     }

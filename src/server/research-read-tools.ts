@@ -8,22 +8,20 @@ import { dailyBriefReadResult, READ_DAILY_BRIEF, type DailyBriefReadResult } fro
 import { addDays, IsoDateType, isValidIsoDate } from '../domain/iso-date'
 import { type AppEnv } from './env'
 import { textResult } from './agent-tool-result'
-import { MAX_MARKET_SYMBOLS } from './brokerage-read-contracts'
 import { CATALYST_PROVIDER, CATALYST_RUN_BUDGET_MS } from './catalyst-refresh'
 import { CALENDAR_EVENT_RANK, CATALYST_COLUMNS, CURRENT_CATALYSTS } from './catalysts'
 import { readDailyBriefBefore, readLatestDailyBrief } from './daily-brief-store'
 import { CallerVisibleError } from './caller-visible-error'
-import { d1RowPlaceholders } from './d1-limits'
 
-// A catalyst call shares the normal market-read batch budget. The row ceiling is a model-context
-// budget and is observable through `truncated`; it counts events, each one row once folded. The
+// The row ceiling is a model-context budget and is observable through `truncated`; it counts
+// events, each one row once folded. The symbol list rides as one JSON parameter (`json_each`), so
+// arbitrary watchlists are queried cleanly without hitting D1's bound-parameter ceiling. The
 // horizon is the research producers' own: each refuses an event past `CATALYST_HORIZON_DAYS` at
 // its write boundary, so an omitted horizon asks for every row they could have written. The
 // broker's earnings feed is the exception -- it is stored as reported, with no horizon check
 // (catalysts.ts) -- so a wider read could return an earnings row this one leaves out; a next
 // quarterly report falls well inside the window, so that row is rare and far off. The agent can
 // narrow the horizon for a follow-up.
-const MAX_CATALYST_SYMBOLS = MAX_MARKET_SYMBOLS
 /**
  * Measured, not guessed: a stored row with its title, description and source URL serializes to
  * roughly 350 characters, so sixty rows is about 21,000 characters -- some 5,000 tokens of the
@@ -40,7 +38,7 @@ const CatalystReadParameters = z.strictObject({
   horizonDays: z.number().int().min(1).max(CATALYST_HORIZON_DAYS)
     .describe(`Calendar days ahead; default and maximum ${CATALYST_HORIZON_DAYS}.`)
     .optional(),
-  symbols: z.array(ModelTextEquitySymbolType).min(1).max(MAX_CATALYST_SYMBOLS),
+  symbols: z.array(ModelTextEquitySymbolType).min(1),
 })
 
 /**
@@ -110,7 +108,7 @@ export async function readCatalysts(
   now = new Date(),
 ): Promise<CatalystReadResult> {
   if (!env.DB) throw new CallerVisibleError('Catalyst data is unavailable.')
-  if (!requestedSymbols.length || requestedSymbols.length > MAX_CATALYST_SYMBOLS) {
+  if (!requestedSymbols.length) {
     throw new CallerVisibleError('Catalyst symbols are invalid.')
   }
   const normalized: string[] = []
@@ -126,6 +124,7 @@ export async function readCatalysts(
     throw new CallerVisibleError('Catalyst horizon is invalid.')
   }
   const start = marketDate(now)
+  const symbolsJson = JSON.stringify(symbols)
   // The ceiling counts events, not rows, exactly as the snapshot's per-symbol cap does: a row cap
   // could cut inside one event's sightings and keep an estimated one while dropping the confirmed
   // one `distinctCatalysts` would have shown. Every sighting of a kept event is returned for the
@@ -138,12 +137,12 @@ export async function readCatalysts(
        SELECT ${CATALYST_COLUMNS},
            ${CALENDAR_EVENT_RANK} AS nearest
          FROM ${CURRENT_CATALYSTS}
-         WHERE symbol IN ${d1RowPlaceholders(symbols.length)}
+         WHERE symbol IN (SELECT value FROM json_each(?))
            AND event_date BETWEEN ? AND ?
      )
      WHERE nearest <= ?
      ORDER BY date ASC, symbol ASC, id ASC`,
-  ).bind(...symbols, start, addDays(start, horizonDays), MAX_CATALYSTS + 1).all()
+  ).bind(symbolsJson, start, addDays(start, horizonDays), MAX_CATALYSTS + 1).all()
   if (!Array.isArray(result.results)) throw new CallerVisibleError('Catalyst data returned an invalid response.')
   const ranked = RankedCatalystSchema.array().parse(result.results)
   const truncated = ranked.some((row) => row.nearest > MAX_CATALYSTS)
@@ -154,8 +153,8 @@ export async function readCatalysts(
   const runs = await env.DB.prepare(
     `SELECT symbol, status AS state, ran_at AS "ranAt"
      FROM catalyst_runs
-     WHERE source_provider = ? AND symbol IN ${d1RowPlaceholders(symbols.length)}`,
-  ).bind(CATALYST_PROVIDER, ...symbols).all()
+     WHERE source_provider = ? AND symbol IN (SELECT value FROM json_each(?))`,
+  ).bind(CATALYST_PROVIDER, symbolsJson).all()
   if (!Array.isArray(runs.results)) throw new CallerVisibleError('Catalyst data returned an invalid response.')
   const receipts = new Map(CatalystRunRowSchema.array().parse(runs.results).map((run) => [run.symbol, run]))
   const abandonedBefore = new Date(now.getTime() - CATALYST_RUN_BUDGET_MS).toISOString()

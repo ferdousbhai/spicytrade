@@ -12,11 +12,11 @@ export function invalidResponse(label: string): never {
   throw new CallerVisibleError(`${label} returned an invalid response.`)
 }
 
-export function itemEnvelope(payload: JsonValue, label: string, maximumRows: number): ItemEnvelope {
+export function itemEnvelope(payload: JsonValue, label: string, maximumRows?: number): ItemEnvelope {
   const body = jsonObject(payload)
   const data = jsonObject(body?.data ?? payload)
   const candidate = envelopeRows(payload)
-  if (!candidate || candidate.length > maximumRows) return invalidResponse(label)
+  if (!candidate || (maximumRows !== undefined && candidate.length > maximumRows)) return invalidResponse(label)
   const rows = candidate.map((value) => jsonObject(value) ?? invalidResponse(label))
 
   const rawPagination = body?.pagination ?? data?.pagination
@@ -34,7 +34,7 @@ export function optionalText(
   row: JsonObject,
   keys: readonly string[],
   label: string,
-  maxLength: number,
+  maxLength?: number,
 ): string | undefined {
   for (const key of keys) {
     const value = row[key]
@@ -42,7 +42,7 @@ export function optionalText(
     const raw = z.string().safeParse(value).data
     if (raw === undefined) return invalidResponse(label)
     const normalized = raw.trim()
-    if (!normalized || normalized.length > maxLength) return invalidResponse(label)
+    if (!normalized || (maxLength !== undefined && normalized.length > maxLength)) return invalidResponse(label)
     return normalized
   }
   return undefined
@@ -52,7 +52,7 @@ export function requiredText(
   row: JsonObject,
   keys: readonly string[],
   label: string,
-  maxLength: number,
+  maxLength?: number,
 ): string {
   return optionalText(row, keys, label, maxLength) ?? invalidResponse(label)
 }

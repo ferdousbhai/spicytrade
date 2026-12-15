@@ -144,6 +144,77 @@ describe('brokerage context', () => {
     await expect(loadBrokerageContext({}, brokerCredential)).rejects.toThrow('incomplete-orders')
   })
 
+  it('paginates positions and live orders across multiple broker pages', async () => {
+    const allPositions = Array.from({ length: BROKER_ACCOUNT_PAGE_SIZE + 50 }, (_, index) => ({
+      symbol: `POS${index}`, 'underlying-symbol': 'SPY', quantity: '1',
+      'quantity-direction': 'Long', 'instrument-type': 'Equity',
+    }))
+    const allOrders = Array.from({ length: BROKER_ACCOUNT_PAGE_SIZE + 10 }, (_, index) => ({
+      id: String(index + 1), status: 'Live', 'order-type': 'Limit', price: '1.20',
+      'price-effect': 'Debit', 'time-in-force': 'Day',
+      legs: [{ action: 'Buy to Open', quantity: '1', symbol: `ORD${index}`, 'instrument-type': 'Equity' }],
+    }))
+    tastytrade.tastyRequest.mockImplementation((_env, path: string) => {
+      const offset = Number(new URLSearchParams(path.split('?')[1] ?? '').get('page-offset') ?? '0')
+      if (path.includes('/positions')) {
+        const start = offset * BROKER_ACCOUNT_PAGE_SIZE
+        return Promise.resolve({
+          data: { items: allPositions.slice(start, start + BROKER_ACCOUNT_PAGE_SIZE) },
+          pagination: { 'total-items': allPositions.length },
+        })
+      }
+      if (path.includes('/orders/live')) {
+        const start = offset * BROKER_ACCOUNT_PAGE_SIZE
+        // Exercise unpaginated-metadata termination (short second page without `pagination`).
+        return Promise.resolve({
+          data: { items: allOrders.slice(start, start + BROKER_ACCOUNT_PAGE_SIZE) },
+        })
+      }
+      return Promise.resolve(payloadFor(path))
+    })
+
+    const context = await loadBrokerageContext({}, brokerCredential)
+    expect(context.positions).toHaveLength(allPositions.length)
+    expect(context.positions.at(-1)?.symbol).toBe(`POS${allPositions.length - 1}`)
+    expect(context.orders).toHaveLength(allOrders.length)
+    expect(context.orders.at(-1)?.id).toBe(String(allOrders.length))
+  })
+
+  it('fails closed when declared total changes mid-pagination or a later page comes back empty', async () => {
+    tastytrade.tastyRequest.mockImplementation((_env, path: string) => {
+      if (path.includes('/positions')) {
+        const offset = Number(new URLSearchParams(path.split('?')[1] ?? '').get('page-offset') ?? '0')
+        if (offset === 0) {
+          return Promise.resolve({
+            data: { items: Array.from({ length: BROKER_ACCOUNT_PAGE_SIZE }, (_, index) => ({
+              symbol: `POS${index}`, 'underlying-symbol': 'SPY', quantity: '1',
+              'quantity-direction': 'Long', 'instrument-type': 'Equity',
+            })) },
+            pagination: { 'total-items': BROKER_ACCOUNT_PAGE_SIZE + 5 },
+          })
+        }
+        return Promise.resolve({
+          data: { items: [{ symbol: 'EXTRA', 'underlying-symbol': 'SPY', quantity: '1', 'quantity-direction': 'Long', 'instrument-type': 'Equity' }] },
+          pagination: { 'total-items': BROKER_ACCOUNT_PAGE_SIZE + 6 },
+        })
+      }
+      return Promise.resolve(payloadFor(path))
+    })
+    await expect(loadBrokerageContext({}, brokerCredential)).rejects.toThrow('incomplete-positions')
+
+    tastytrade.tastyRequest.mockImplementation((_env, path: string) => {
+      if (path.includes('/positions')) {
+        const offset = Number(new URLSearchParams(path.split('?')[1] ?? '').get('page-offset') ?? '0')
+        return Promise.resolve({
+          data: { items: offset === 0 ? [{ symbol: 'POS0', 'underlying-symbol': 'SPY', quantity: '1', 'quantity-direction': 'Long', 'instrument-type': 'Equity' }] : [] },
+          pagination: { 'total-items': 2 },
+        })
+      }
+      return Promise.resolve(payloadFor(path))
+    })
+    await expect(loadBrokerageContext({}, brokerCredential)).rejects.toThrow('incomplete-positions')
+  })
+
   it('rejects a malformed declared pagination total', async () => {
     tastytrade.tastyRequest.mockImplementation((_env, path: string) => {
       if (path.includes('/positions')) {

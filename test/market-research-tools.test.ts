@@ -149,6 +149,29 @@ describe('market research tools', () => {
     expect(result.studyAlignment).toContain('prices.date[firstPriceIndex + i]')
   })
 
+  it('computes more than five distinct studies in a single call', async () => {
+    const provider = priceProvider(historyRows(30))
+    const result = await readPriceHistory({
+      endDate: '2026-07-30',
+      limit: 5,
+      startDate: '2026-07-01',
+      studies: [
+        { kind: 'SMA', period: 5 },
+        { kind: 'SMA', period: 10 },
+        { kind: 'SMA', period: 20 },
+        { kind: 'EMA', period: 5 },
+        { kind: 'EMA', period: 10 },
+        { kind: 'RSI', period: 14 },
+        { kind: 'BBANDS', period: 10, standardDeviations: 2 },
+        { fastPeriod: 5, kind: 'MACD', signalPeriod: 3, slowPeriod: 10 },
+      ],
+      symbol: 'AAPL',
+    }, provider, now)
+
+    expect(result.studies).toHaveLength(8)
+    expect(provider.readDaily).toHaveBeenCalledTimes(1)
+  })
+
   it('states a study that has no value in the returned window instead of padding it', async () => {
     const result = await readPriceHistory({
       studies: [{ kind: 'SMA', period: 20 }],

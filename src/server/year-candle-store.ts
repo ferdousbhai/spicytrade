@@ -1,8 +1,12 @@
 import { z } from 'zod'
 
 import { CandlePointSchema, MAX_YEAR_CANDLES, type CandlePoint } from '../domain/candle'
+import { chunked } from '../domain/chunked'
 import { EquitySymbolSchema } from '../domain/instrument'
-import { d1InListChunks, d1RowPlaceholders } from './d1-limits'
+import { d1InListChunks, d1RowPlaceholders, rowsPerD1Statement } from './d1-limits'
+
+const YEAR_CANDLE_BOUND_PARAMETERS_PER_ROW = 4
+const YEAR_CANDLE_ROWS_PER_STATEMENT = rowsPerD1Statement(YEAR_CANDLE_BOUND_PARAMETERS_PER_ROW)
 
 const StoredClosesSchema = z.array(CandlePointSchema).max(MAX_YEAR_CANDLES)
 
@@ -90,25 +94,29 @@ export async function readYearCandleSeries(
   return { asOf, series }
 }
 
-function yearCandlesUpsertStatement(
+function yearCandlesUpsertStatements(
   db: D1Database,
-  symbol: string,
   asOf: string,
-  closes: readonly CandlePoint[],
-): D1PreparedStatement {
-  const stored = StoredClosesSchema.parse(closes)
-  return db.prepare(
-    `INSERT INTO year_candles (symbol, as_of, closes_json, year_ago_close)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(symbol) DO UPDATE SET
-       as_of = excluded.as_of,
-       closes_json = excluded.closes_json,
-       year_ago_close = excluded.year_ago_close`,
-  ).bind(
-    EquitySymbolSchema.parse(symbol),
-    asOf,
-    JSON.stringify(stored),
-    stored[0]?.close ?? null,
+  entries: ReadonlyArray<readonly [string, readonly CandlePoint[]]>,
+): D1PreparedStatement[] {
+  const rows = entries.map(([symbol, closes]) => {
+    const stored = StoredClosesSchema.parse(closes)
+    return [
+      EquitySymbolSchema.parse(symbol),
+      asOf,
+      JSON.stringify(stored),
+      stored[0]?.close ?? null,
+    ] as const
+  })
+  return chunked(rows, YEAR_CANDLE_ROWS_PER_STATEMENT).map((chunk) =>
+    db.prepare(
+      `INSERT INTO year_candles (symbol, as_of, closes_json, year_ago_close)
+       VALUES ${chunk.map(() => d1RowPlaceholders(YEAR_CANDLE_BOUND_PARAMETERS_PER_ROW)).join(', ')}
+       ON CONFLICT(symbol) DO UPDATE SET
+         as_of = excluded.as_of,
+         closes_json = excluded.closes_json,
+         year_ago_close = excluded.year_ago_close`,
+    ).bind(...chunk.flatMap((row) => row)),
   )
 }
 
@@ -128,13 +136,12 @@ export async function replaceYearCandles(
   series: ReadonlyMap<string, readonly CandlePoint[]>,
 ): Promise<void> {
   const requested = requestedSymbols.map((symbol) => EquitySymbolSchema.parse(symbol))
+  const nonEmpty = [...series].filter(([, closes]) => closes.length > 0)
   const arrivedEmpty = [...series]
     .filter(([, closes]) => closes.length === 0)
     .map(([symbol]) => EquitySymbolSchema.parse(symbol))
   await db.batch([
-    ...[...series]
-      .filter(([, closes]) => closes.length > 0)
-      .map(([symbol, closes]) => yearCandlesUpsertStatement(db, symbol, asOf, closes)),
+    ...yearCandlesUpsertStatements(db, asOf, nonEmpty),
     db.prepare('DELETE FROM year_candles WHERE symbol NOT IN (SELECT value FROM json_each(?))')
       .bind(JSON.stringify(requested)),
     db.prepare('DELETE FROM year_candles WHERE symbol IN (SELECT value FROM json_each(?))')

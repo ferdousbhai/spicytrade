@@ -325,7 +325,12 @@ async function reconcileUnderLease(
   const intended = fingerprint.payload
   const replacedOrderId = fingerprint.action.kind === 'replace_order' ? fingerprint.action.orderId : undefined
   const startDate = new Date(submittedAt.getTime() - ORDER_HISTORY_DATE_MARGIN_MS).toISOString().slice(0, 10)
-  const history = await adapter.readOrderHistory(env, ref, { startDate }, credential)
+  // Bound the upper calendar date by the submission's transport budget plus one full day for
+  // broker timezone differences, so later trading activity never enters the reconciliation query.
+  const endDate = new Date(
+    submittedAt.getTime() + SUBMISSION_TRANSPORT_BUDGET_MS + ORDER_HISTORY_DATE_MARGIN_MS,
+  ).toISOString().slice(0, 10)
+  const history = await adapter.readOrderHistory(env, ref, { endDate, startDate }, credential)
   const submission = { claimed: stored.resolved_payload_json !== null, submittedAt }
   const matches = await unclaimedOrders(
     db,

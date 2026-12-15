@@ -8,6 +8,7 @@ import { createResearchReadTools, readCatalysts } from '../src/server/research-r
 import { dailyBriefFixture } from './fixtures/market'
 import { unsupportedDatabase, unsupportedStatement } from './fake-d1'
 import { migrationStore } from './sqlite-d1'
+import { symbolAt } from './symbols'
 
 function d1WithResults(results: unknown[]) {
   const all = vi.fn().mockResolvedValue({ results })
@@ -37,7 +38,7 @@ describe('research read tools', () => {
     expect(result.catalysts[0]).not.toHaveProperty('id')
     expect(result.catalysts[0]).not.toHaveProperty('nearest')
     expect(db.prepare).toHaveBeenCalledWith(expect.stringContaining('event_date BETWEEN ? AND ?'))
-    expect(db.bind).toHaveBeenCalledWith('NVDA', '2026-08-13', '2026-09-12', 61)
+    expect(db.bind).toHaveBeenCalledWith(JSON.stringify(['NVDA']), '2026-08-13', '2026-09-12', 61)
 
     const site = d1WithResults([catalyst])
     await expect(readUpcomingCatalysts(site.env, ['NVDA'], new Date('2026-08-13T12:00:00.000Z')))
@@ -149,14 +150,42 @@ describe('research read tools', () => {
     }
   })
 
-  it('rejects unbounded or malformed catalyst requests before D1', async () => {
+  it('rejects empty or malformed catalyst requests before D1', async () => {
     const db = d1WithResults([])
+    await expect(readCatalysts(db.env, [])).rejects.toThrow('symbols are invalid')
     await expect(readCatalysts(db.env, ['nvda'])).rejects.toThrow('symbols are invalid')
-    await expect(readCatalysts(db.env, Array.from({ length: 21 }, (_, index) => `A${index}`))).rejects.toThrow('symbols are invalid')
     // A horizon is refused rather than rounded or widened past what any producer may write.
     await expect(readCatalysts(db.env, ['NVDA'], 30.5)).rejects.toThrow('horizon is invalid')
     await expect(readCatalysts(db.env, ['NVDA'], CATALYST_HORIZON_DAYS + 1)).rejects.toThrow('horizon is invalid')
     expect(db.prepare).not.toHaveBeenCalled()
+  })
+
+  it('queries more than 100 symbols through json_each without hitting D1 parameter limits', async () => {
+    const store = await migrationStore()
+    try {
+      const env = { DB: store.database }
+      const symbols = Array.from({ length: 105 }, (_, index) => symbolAt(index))
+      const last = symbols.at(-1)!
+      await persistResearchCatalysts(env, 'gemini', [{
+        confidence: 'estimated',
+        date: '2026-09-25',
+        id: `gemini:${last}:conference:2026-09-25`,
+        kind: 'conference',
+        source: 'Gemini search · example.com',
+        sourceUrl: 'https://example.com/events',
+        symbol: last,
+        timing: 'unknown',
+        title: `${last} conference`,
+        updatedAt: '2026-09-21T17:54:02.486Z',
+      }], new Date('2026-09-21T18:00:00.000Z'))
+
+      const result = await readCatalysts(env, symbols, 60, new Date('2026-09-21T18:00:00.000Z'))
+      expect(result.symbols).toHaveLength(105)
+      expect(result.searches).toHaveLength(105)
+      expect(result.catalysts).toEqual([expect.objectContaining({ symbol: last, date: '2026-09-25' })])
+    } finally {
+      store.close()
+    }
   })
 
   it('reads the whole horizon a producer may write when none is asked for', async () => {
@@ -164,7 +193,7 @@ describe('research read tools', () => {
     const result = await readCatalysts(db.env, ['NVDA'], undefined, new Date('2026-08-13T12:00:00.000Z'))
 
     expect(result.horizonDays).toBe(CATALYST_HORIZON_DAYS)
-    expect(db.bind).toHaveBeenCalledWith('NVDA', '2026-08-13', '2027-02-09', 61)
+    expect(db.bind).toHaveBeenCalledWith(JSON.stringify(['NVDA']), '2026-08-13', '2027-02-09', 61)
   })
 })
 

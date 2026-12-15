@@ -6,7 +6,6 @@ import {
   marketDate,
   MAX_CATALYST_DESCRIPTION_LENGTH,
   MAX_CATALYST_TITLE_LENGTH,
-  MAX_CATALYSTS_PER_SYMBOL,
 } from '../domain/catalyst'
 import { MAX_CITED_SOURCE_URL_LENGTH } from '../domain/https-url'
 import { EquitySymbolSchema } from '../domain/instrument'
@@ -127,15 +126,13 @@ const CurationReadRowSchema = z.object({
   updatedAt: z.string(),
 })
 
+// Unlike the snapshot runway read, curation inspects every upcoming row for each audited symbol
+// so stale or duplicate catalysts past the UI ceiling can still be seen and retired.
 const CURATION_READ_QUERY =
   `SELECT id, source_provider, symbol, kind, title, description, event_date AS date, timing,
           confidence, source_url AS "sourceUrl", updated_at AS "updatedAt"
-     FROM (
-       SELECT *, DENSE_RANK() OVER (PARTITION BY symbol ORDER BY event_date ASC, kind ASC) AS nearest
-         FROM ${CURRENT_CATALYSTS}
-         WHERE event_date >= ? AND symbol IN (SELECT value FROM json_each(?))
-     )
-     WHERE nearest <= ?
+     FROM ${CURRENT_CATALYSTS}
+     WHERE event_date >= ? AND symbol IN (SELECT value FROM json_each(?))
      ORDER BY symbol ASC, date ASC, id ASC`
 
 function database(env: AppEnv): D1Database {
@@ -162,7 +159,7 @@ export async function readCatalystsForCuration(
   const symbols = [...new Set(z.array(EquitySymbolSchema).parse(untrustedSymbols))]
   if (!symbols.length) return []
   const result = await db.prepare(CURATION_READ_QUERY)
-    .bind(marketDate(now), JSON.stringify(symbols), MAX_CATALYSTS_PER_SYMBOL).all()
+    .bind(marketDate(now), JSON.stringify(symbols)).all()
   return CurationReadRowSchema.array().parse(result.results ?? []).map((row) => CatalystCurationItemSchema.parse({
     confidence: row.confidence,
     date: row.date,

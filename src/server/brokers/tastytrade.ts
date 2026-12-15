@@ -12,6 +12,7 @@ import {
   type BrokerPosition,
   type BrokerWorkingOrder,
 } from '../../domain/broker'
+import { MAX_PROVIDER_LABEL_LENGTH } from '../../domain/instrument'
 import {
   JsonArraySchema,
   jsonLooseText,
@@ -48,17 +49,15 @@ import {
 import {
   accountBalancesFromPayload,
   BROKER_ACCOUNT_PAGE_SIZE,
-  completeAccountRows,
   isWorkingOrderRecord,
+  parseAccountPage,
   workingOrderRecords,
 } from './tastytrade-payload'
 import { CallerVisibleError } from '../caller-visible-error'
 
-// The reconciliation history request asks for one page this wide; `readOrderHistory`
-// treats a page that did not fill as the whole history, so this is the completeness
-// boundary for deciding that an ambiguous submission never reached the broker. A named product
-// bound, the owner's choice: a hundred recent orders spans the reconciliation window
-// (`FINAL_ABSENCE_DELAY_MS`) many times over for any account spicytrade expects to reconcile.
+// Per-page size for paginated reconciliation order-history reads. `readOrderHistory` loops over
+// `page-offset` until every page in the bounded date window is read while still failing closed on
+// malformed, inconsistent, or repeating pagination.
 const RECONCILIATION_HISTORY_PAGE_SIZE = 100
 
 /** One account's REST path; the account number is encoded once, here. */
@@ -76,18 +75,62 @@ function detail(cause: unknown): string {
   return failureCode(error) ?? errorName(error)
 }
 
+type AccountCollectionOutcome =
+  | { error: BrokerSnapshotError }
+  | { rows: JsonObject[] }
+
 /**
- * `completeAccountRows` names its own failure (`TastytradeAccount:incomplete-positions`
- * and friends). Those names reach a caller-visible message through the portfolio guard and
- * the account snapshot tool, so they are carried verbatim and only tagged with which read
- * they came from.
+ * Fetch every page of one account collection (`positions`, `orders/live`, `complex-orders/live`).
+ * Transport failures propagate untouched; page-shape and completeness errors are returned so
+ * `loadAccountSnapshot` can report them in a deterministic order across concurrent reads.
  */
-function accountRows(payload: JsonValue, part: BrokerSnapshotPart): JsonObject[] {
-  try {
-    return completeAccountRows(payload, part)
-  } catch (cause) {
-    throw new BrokerSnapshotError(part, 'page', detail(cause))
+async function loadAccountCollection(
+  env: AppEnv,
+  ref: BrokerAccountRef,
+  endpoint: string,
+  part: Exclude<BrokerSnapshotPart, 'balances'>,
+  credential: BrokerCredential | undefined,
+): Promise<AccountCollectionOutcome> {
+  const incomplete = (): AccountCollectionOutcome => ({
+    error: new BrokerSnapshotError(part, 'page', `TastytradeAccount:incomplete-${part}`),
+  })
+  const rows: JsonObject[] = []
+  const seenPages = new Set<string>()
+  let expectedTotal: number | undefined
+  for (let pageOffset = 0; ; pageOffset += 1) {
+    const payload = await brokerApi().tastyRequest(
+      env,
+      accountPath(ref, `${endpoint}?per-page=${BROKER_ACCOUNT_PAGE_SIZE}&page-offset=${pageOffset}`),
+      {},
+      credential,
+    )
+    let page: { rows: JsonObject[]; total?: number }
+    try {
+      page = parseAccountPage(payload, part)
+    } catch (cause) {
+      return { error: new BrokerSnapshotError(part, 'page', detail(cause)) }
+    }
+    if (pageOffset === 0) expectedTotal = page.total
+    else if (page.total !== expectedTotal) return incomplete()
+    if (!page.rows.length) {
+      return expectedTotal !== undefined && rows.length !== expectedTotal ? incomplete() : { rows }
+    }
+    const signature = JSON.stringify(page.rows)
+    if (seenPages.has(signature)) return incomplete()
+    seenPages.add(signature)
+    rows.push(...page.rows)
+    if (expectedTotal !== undefined) {
+      if (rows.length > expectedTotal) return incomplete()
+      if (rows.length === expectedTotal) return { rows }
+    } else if (page.rows.length < BROKER_ACCOUNT_PAGE_SIZE) {
+      return { rows }
+    }
   }
+}
+
+function unwrapCollection(outcome: AccountCollectionOutcome): JsonObject[] {
+  if ('error' in outcome) throw outcome.error
+  return outcome.rows
 }
 
 function positionFromRecord(row: JsonObject): BrokerPosition | undefined {
@@ -119,8 +162,7 @@ function positionFromRecord(row: JsonObject): BrokerPosition | undefined {
   return position
 }
 
-function normalizedPositions(payload: JsonValue): BrokerPosition[] {
-  const rows = accountRows(payload, 'positions')
+function normalizedPositions(rows: readonly JsonObject[]): BrokerPosition[] {
   try {
     return rows.flatMap((row) => {
       const position = positionFromRecord(row)
@@ -139,10 +181,13 @@ function expandedOrders(rows: readonly JsonObject[], part: BrokerSnapshotPart): 
   }
 }
 
-function normalizedOrders(ordinaryPayload: JsonValue, complexPayload: JsonValue): BrokerWorkingOrder[] {
+function normalizedOrders(
+  ordinaryRows: readonly JsonObject[],
+  complexRows: readonly JsonObject[],
+): BrokerWorkingOrder[] {
   const expanded = [
-    ...expandedOrders(accountRows(ordinaryPayload, 'orders'), 'orders'),
-    ...expandedOrders(accountRows(complexPayload, 'complex-orders'), 'complex-orders'),
+    ...expandedOrders(ordinaryRows, 'orders'),
+    ...expandedOrders(complexRows, 'complex-orders'),
   ]
   return [...new Map(expanded.map((order) => [order.id, order])).values()]
 }
@@ -165,15 +210,15 @@ async function loadAccountSnapshot(
   // Transport failures propagate untouched. "The broker would not answer" is a different
   // fact from "the broker answered something we refuse to believe", and only the second
   // arrives as a BrokerSnapshotError; callers report them differently.
-  const [positionPayload, balancePayload, orderPayload, complexOrderPayload] = await Promise.all([
-    brokerApi().tastyRequest(env, accountPath(ref, `positions?per-page=${BROKER_ACCOUNT_PAGE_SIZE}`), {}, credential),
+  const [positionOutcome, balancePayload, orderOutcome, complexOrderOutcome] = await Promise.all([
+    loadAccountCollection(env, ref, 'positions', 'positions', credential),
     brokerApi().tastyRequest(env, accountPath(ref, 'balances'), {}, credential),
-    brokerApi().tastyRequest(env, accountPath(ref, `orders/live?per-page=${BROKER_ACCOUNT_PAGE_SIZE}`), {}, credential),
-    brokerApi().tastyRequest(env, accountPath(ref, `complex-orders/live?per-page=${BROKER_ACCOUNT_PAGE_SIZE}`), {}, credential),
+    loadAccountCollection(env, ref, 'orders/live', 'orders', credential),
+    loadAccountCollection(env, ref, 'complex-orders/live', 'complex-orders', credential),
   ])
   // Positions are parsed first, then balances, then orders, so the failure a caller sees is the
   // same whichever of the other pages is also malformed.
-  const positions = normalizedPositions(positionPayload)
+  const positions = normalizedPositions(unwrapCollection(positionOutcome))
   let balances
   try {
     balances = accountBalancesFromPayload(balancePayload, ref.accountNumber)
@@ -184,7 +229,7 @@ async function loadAccountSnapshot(
     asOf: new Date().toISOString(),
     balances,
     positions,
-    orders: normalizedOrders(orderPayload, complexOrderPayload),
+    orders: normalizedOrders(unwrapCollection(orderOutcome), unwrapCollection(complexOrderOutcome)),
   }
 }
 
@@ -192,8 +237,8 @@ function historyOrderLeg(value: JsonValue): BrokerHistoryOrderLeg {
   const label = 'Tastytrade order history'
   const row = jsonObject(value) ?? invalidResponse(label)
   return {
-    action: requiredText(row, ['action'], label, 64),
-    instrumentType: requiredText(row, ['instrument-type'], label, 64),
+    action: requiredText(row, ['action'], label, MAX_PROVIDER_LABEL_LENGTH),
+    instrumentType: requiredText(row, ['instrument-type'], label, MAX_PROVIDER_LABEL_LENGTH),
     quantity: finiteNumber(row.quantity, label),
     remainingQuantity: optionalNumber(row, ['remaining-quantity'], label),
     symbol: requiredText(row, ['symbol'], label, BROKER_SYMBOL_MAX_LENGTH),
@@ -206,23 +251,25 @@ function historyOrder(row: JsonObject): BrokerHistoryOrder {
   return {
     id: requiredIdentifier(row, 'id', label),
     legs: row.legs.map(historyOrderLeg),
-    orderType: requiredText(row, ['order-type'], label, 64),
+    orderType: requiredText(row, ['order-type'], label, MAX_PROVIDER_LABEL_LENGTH),
     price: optionalNumber(row, ['price'], label),
-    priceEffect: optionalText(row, ['price-effect'], label, 32),
+    priceEffect: optionalText(row, ['price-effect'], label, MAX_PROVIDER_LABEL_LENGTH),
     receivedAt: optionalTimestamp(row, ['received-at'], label),
-    rejectReason: optionalText(row, ['reject-reason'], label, 160),
+    // Broker rejection prose (margin, buying power, regulatory rules) can exceed short label widths
+    // and is read-only display text, never stored in D1; keep it intact rather than failing the page.
+    rejectReason: optionalText(row, ['reject-reason'], label),
     size: optionalNumber(row, ['size'], label),
-    status: requiredText(row, ['status'], label, 64),
-    timeInForce: requiredText(row, ['time-in-force'], label, 64),
-    underlyingInstrumentType: requiredText(row, ['underlying-instrument-type'], label, 64),
-    underlyingSymbol: requiredText(row, ['underlying-symbol'], label, 64),
+    status: requiredText(row, ['status'], label, MAX_PROVIDER_LABEL_LENGTH),
+    timeInForce: requiredText(row, ['time-in-force'], label, MAX_PROVIDER_LABEL_LENGTH),
+    underlyingInstrumentType: requiredText(row, ['underlying-instrument-type'], label, MAX_PROVIDER_LABEL_LENGTH),
+    underlyingSymbol: requiredText(row, ['underlying-symbol'], label, BROKER_SYMBOL_MAX_LENGTH),
     updatedAt: requiredTimestamp(row, ['updated-at'], label),
   }
 }
 
 function historyTransaction(row: JsonObject): BrokerHistoryTransaction {
   const label = 'Tastytrade transaction history'
-  const transactionType = requiredText(row, ['transaction-type'], label, 64)
+  const transactionType = requiredText(row, ['transaction-type'], label, MAX_PROVIDER_LABEL_LENGTH)
   const occurredAt = optionalTimestamp(row, ['executed-at'], label)
     ?? optionalDate(row, ['transaction-date'], label)
     ?? invalidResponse(label)
@@ -232,7 +279,7 @@ function historyTransaction(row: JsonObject): BrokerHistoryTransaction {
   const signedMoney = (valueKey: string, effectKey: string) => {
     const value = optionalNumber(row, [valueKey], label)
     if (value === undefined) return undefined
-    const effect = requiredText(row, [effectKey], label, 16)
+    const effect = requiredText(row, [effectKey], label, MAX_PROVIDER_LABEL_LENGTH)
     // tastytrade marks a zero-value row (an expiration, a receive/deliver) with effect `None`.
     // That is only coherent with a zero amount; `None` beside money that moved is refused.
     if (effect === 'None') return value === 0 ? 0 : invalidResponse(label)
@@ -240,18 +287,18 @@ function historyTransaction(row: JsonObject): BrokerHistoryTransaction {
     return effect === 'Debit' ? -Math.abs(value) : Math.abs(value)
   }
   return {
-    action: optionalText(row, ['action'], label, 64),
+    action: optionalText(row, ['action'], label, MAX_PROVIDER_LABEL_LENGTH),
     id: requiredIdentifier(row, 'id', label),
-    instrumentType: optionalText(row, ['instrument-type'], label, 64),
+    instrumentType: optionalText(row, ['instrument-type'], label, MAX_PROVIDER_LABEL_LENGTH),
     netValue: signedMoney('net-value', 'net-value-effect'),
     occurredAt,
     orderId,
     price: optionalNumber(row, ['price'], label),
     quantity: optionalNumber(row, ['quantity'], label),
     symbol: optionalText(row, ['symbol'], label, BROKER_SYMBOL_MAX_LENGTH),
-    transactionSubType: optionalText(row, ['transaction-sub-type'], label, 64),
+    transactionSubType: optionalText(row, ['transaction-sub-type'], label, MAX_PROVIDER_LABEL_LENGTH),
     transactionType,
-    underlyingSymbol: optionalText(row, ['underlying-symbol'], label, 64),
+    underlyingSymbol: optionalText(row, ['underlying-symbol'], label, BROKER_SYMBOL_MAX_LENGTH),
     value: signedMoney('value', 'value-effect'),
   }
 }
@@ -383,24 +430,56 @@ async function cancelOrder(
 async function readOrderHistory(
   env: AppEnv,
   ref: BrokerAccountRef,
-  options: { startDate: string },
+  options: { endDate?: string; startDate: string },
   credential: BrokerCredential | undefined,
 ): Promise<BrokerOrderHistoryPage> {
-  const payload = await brokerApi().tastyRequest(
-    env,
-    accountPath(ref, `orders?per-page=${RECONCILIATION_HISTORY_PAGE_SIZE}`)
-      + `&sort=Desc&start-date=${options.startDate}`,
-    {},
-    credential,
-  )
-  const { rows, totalItems } = itemEnvelope(payload, 'Tastytrade order history', RECONCILIATION_HISTORY_PAGE_SIZE)
-  // The history request asks for a full page, so a page that did not fill is the whole
-  // history. A declared total decides instead; one that cannot be read has already failed
-  // above, which keeps an ambiguous mutation quarantined rather than concluding it is absent.
-  const complete = totalItems !== undefined
-    ? totalItems <= rows.length
-    : rows.length < RECONCILIATION_HISTORY_PAGE_SIZE
-  return { complete, orders: rows.map(tastytradeOrderRecord) }
+  const orders: BrokerOrderRecord[] = []
+  const seenIds = new Set<string>()
+  const seenPages = new Set<string>()
+  let expectedTotal: number | undefined
+  for (let pageOffset = 0; ; pageOffset += 1) {
+    const query = new URLSearchParams({
+      'page-offset': String(pageOffset),
+      'per-page': String(RECONCILIATION_HISTORY_PAGE_SIZE),
+      sort: 'Desc',
+      'start-date': options.startDate,
+    })
+    if (options.endDate) query.set('end-date', options.endDate)
+    const payload = await brokerApi().tastyRequest(
+      env,
+      accountPath(ref, `orders?${query.toString()}`),
+      {},
+      credential,
+    )
+    const { rows, totalItems } = itemEnvelope(payload, 'Tastytrade order history', RECONCILIATION_HISTORY_PAGE_SIZE)
+    if (totalItems !== undefined && totalItems < rows.length) return invalidResponse('Tastytrade order history')
+    if (totalItems !== undefined) expectedTotal = Math.max(expectedTotal ?? 0, totalItems)
+    if (!rows.length) {
+      // An empty page ends pagination; if the broker declared more rows than we collected, keep
+      // `complete: false` so an ambiguous submission stays quarantined rather than concluding absence.
+      const complete = expectedTotal === undefined || orders.length >= expectedTotal
+      return { complete, orders }
+    }
+    const signature = JSON.stringify(rows)
+    if (seenPages.has(signature)) return { complete: false, orders }
+    seenPages.add(signature)
+    let added = 0
+    for (const row of rows) {
+      const record = tastytradeOrderRecord(row)
+      if (record.id !== undefined) {
+        if (seenIds.has(record.id)) continue
+        seenIds.add(record.id)
+      }
+      orders.push(record)
+      added += 1
+    }
+    if (pageOffset > 0 && added === 0) return { complete: false, orders }
+    if (expectedTotal !== undefined) {
+      if (orders.length >= expectedTotal) return { complete: true, orders }
+    } else if (rows.length < RECONCILIATION_HISTORY_PAGE_SIZE) {
+      return { complete: true, orders }
+    }
+  }
 }
 
 export const tastytradeAdapter: BrokerAdapter = {

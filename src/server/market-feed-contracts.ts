@@ -67,9 +67,9 @@ export const MarketFeedStatusSchema = z.object({
 
 export type MarketFeedStatus = z.infer<typeof MarketFeedStatusSchema>
 
-// One interactive Greeks RPC may briefly subscribe and wait for every requested contract;
-// bounding that fan-out keeps its timeout and returned model context predictable.
-export const MAX_OPTION_GREEKS_CONTRACTS = 10
+// One interactive Greeks RPC subscribes to these contracts on the shared DXLink socket,
+// derived from the same per-reader subscription budget the live stream uses.
+export const MAX_OPTION_GREEKS_CONTRACTS = MAX_LIVE_STREAM_SYMBOLS
 
 export const OptionStreamerSymbolSchema = z.string()
   .trim()
@@ -345,12 +345,9 @@ export function candleFeedPeriod(streamerSymbol: string): CandleFeedPeriod | und
 }
 
 /**
- * How many symbols one year-candle refresh reads. This is a named resource budget, not a
- * provider limit: the year store it fills is served whole in one public response, at up to
- * `MAX_YEAR_CANDLES` closes a symbol, and one read must collect a year snapshot per symbol
- * inside the relay's daily-candle timeout. It is deliberately not the browser's
- * `MAX_LIVE_STREAM_SYMBOLS` — that bounds one reader's socket, and borrowing it tied the cached
- * year to a browser setting. The value matches what the refresh has always read.
+ * How many symbols one daily-candle RPC reads from DXLink. This is a named per-request budget so
+ * one read finishes inside the relay's daily-candle timeout; scheduled refreshes page the full
+ * published universe into chunks of this size rather than truncating the store.
  */
 export const MAX_DAILY_CANDLE_SYMBOLS = 100
 

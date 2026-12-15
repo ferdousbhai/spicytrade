@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
+import { BROKER_SYMBOL_MAX_LENGTH } from '../src/domain/broker'
+import { MAX_PROVIDER_DESCRIPTION_LENGTH, MAX_PROVIDER_LABEL_LENGTH } from '../src/domain/instrument'
+import { BROKER_SYMBOL_CHUNK_SIZE, resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
+import { symbolAt } from './symbols'
 import { brokerCredential, stubBroker } from './broker-stub'
 import {
   findOptionContracts,
@@ -306,6 +309,34 @@ describe('brokerage read tools', () => {
     await expect(readAccountHistory({}, { type: 'orders' }, brokerCredential, now)).rejects.toThrow('invalid response')
   })
 
+  it('preserves long broker reject reasons and full-width symbols in order history', async () => {
+    const longReason = `${'Margin requirement exceeded for multi-leg spread. '.repeat(6)}End of notice.`
+    const wideUnderlying = 'U'.repeat(BROKER_SYMBOL_MAX_LENGTH)
+    expect(longReason.length).toBeGreaterThan(160)
+    tastytrade.tastyRequest.mockResolvedValue({
+      data: {
+        items: [{
+          id: 8,
+          legs: [{ action: 'Buy to Open', 'instrument-type': 'Equity', quantity: 1, symbol: 'SPY' }],
+          'order-type': 'Limit',
+          'reject-reason': longReason,
+          status: 'Rejected',
+          'time-in-force': 'Day',
+          'underlying-instrument-type': 'Equity',
+          'underlying-symbol': wideUnderlying,
+          'updated-at': '2026-08-12T14:30:00.000Z',
+        }],
+      },
+    })
+
+    const result = await readAccountHistory({}, { type: 'orders' }, brokerCredential, now)
+    expect(result.items).toEqual([expect.objectContaining({
+      id: '8',
+      rejectReason: longReason,
+      underlyingSymbol: wideUnderlying,
+    })])
+  })
+
   it('rejects order-only transaction filters and malformed history envelopes', async () => {
     await expect(readAccountHistory({}, {
       transactionType: 'Trade',
@@ -420,6 +451,19 @@ describe('brokerage read tools', () => {
     await expect(readMarketMetrics({}, ['NVDA'], now)).rejects.toThrow('invalid response')
   })
 
+  it('chunks market metrics across broker-sized symbol batches', async () => {
+    const symbols = Array.from({ length: BROKER_SYMBOL_CHUNK_SIZE + 5 }, (_, index) => symbolAt(index))
+    tastytrade.tastyRequest.mockImplementation(async (_env, path: string) => {
+      const requested = decodeURIComponent(path.split('symbols=')[1] ?? '').split(',')
+      return { data: { items: requested.map((symbol) => ({ symbol, 'implied-volatility-index': '0.30' })) } }
+    })
+
+    const result = await readMarketMetrics({}, symbols, now)
+    expect(tastytrade.tastyRequest).toHaveBeenCalledTimes(2)
+    expect(result.metrics.map((metric) => metric.symbol)).toEqual(symbols)
+    expect(result.missingSymbols).toEqual([])
+  })
+
   it('bounds and compacts symbol search results', async () => {
     tastytrade.tastyRequest.mockResolvedValue({ data: { items: [
       { symbol: 'AAPL', description: 'Apple Inc.', options: true, 'instrument-type': 'Equity', 'listed-market': 'NASDAQ' },
@@ -447,6 +491,32 @@ describe('brokerage read tools', () => {
     await expect(searchSymbols({}, 'A').then((result) => result.results.length)).resolves.toBe(DEFAULT_SEARCH_RESULTS)
     expect(toolInputSchema(createSymbolSearchTool({}).parameters))
       .toMatchObject({ properties: { limit: { description: `Maximum results to return. Defaults to ${DEFAULT_SEARCH_RESULTS}.` } } })
+  })
+
+  it('accepts broad broker search responses, limits past 20, and domain-width instrument text', async () => {
+    const longDescription = 'D'.repeat(MAX_PROVIDER_DESCRIPTION_LENGTH)
+    const longMarket = 'M'.repeat(MAX_PROVIDER_LABEL_LENGTH)
+    const longSymbol = 'S'.repeat(BROKER_SYMBOL_MAX_LENGTH)
+    const rows = Array.from({ length: 250 }, (_, index) => ({
+      description: index === 0 ? longDescription : `Instrument ${index}`,
+      'instrument-type': index === 0 ? longMarket : 'Equity',
+      'listed-market': index === 0 ? longMarket : 'NASDAQ',
+      options: true,
+      symbol: index === 0 ? longSymbol : `SYM${index}`,
+    }))
+    tastytrade.tastyRequest.mockResolvedValue({ data: { items: rows } })
+
+    const result = await searchSymbols({}, 'A', 25, now)
+    expect(result.totalResultCount).toBe(250)
+    expect(result.truncated).toBe(true)
+    expect(result.results).toHaveLength(25)
+    expect(result.results[0]).toEqual({
+      description: longDescription,
+      hasOptions: true,
+      instrumentType: longMarket,
+      listedMarket: longMarket,
+      symbol: longSymbol,
+    })
   })
 
   it('bounds the query exactly as the anonymous search_symbols does', async () => {
@@ -700,6 +770,39 @@ describe('brokerage read tools', () => {
     expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/option-chains/AAPL')
   })
 
+  it('lists every sorted expiration including distant LEAPS without truncation', async () => {
+    const dates = Array.from({ length: 20 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 8, 18 + index * 28))
+      return date.toISOString().slice(0, 10)
+    })
+    tastytrade.tastyRequest.mockResolvedValue({
+      data: {
+        items: [...dates].reverse().map((expiry) => ({
+          active: true,
+          'expiration-date': expiry,
+          'instrument-type': 'Equity Option',
+          'is-closing-only': false,
+          'option-chain-type': 'Standard',
+          'option-type': 'C',
+          'shares-per-contract': 100,
+          'strike-price': '200',
+          symbol: `SPY ${expiry} 200`,
+          'underlying-symbol': 'SPY',
+        })),
+      },
+    })
+
+    const result = await findOptionContracts({}, { underlying: 'SPY' }, now)
+    expect(result).toEqual({
+      asOf: now.toISOString(),
+      expirationDates: dates,
+      mode: 'expirations',
+      source: 'tastytrade',
+      truncated: false,
+    })
+    expect(tastytrade.tastyRequest).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects malformed option rows instead of silently returning an empty chain', async () => {
     tastytrade.tastyRequest.mockResolvedValue({ data: { items: [{
       active: true,
@@ -771,6 +874,28 @@ describe('brokerage read tools', () => {
     expect(tastytrade.tastyRequest).toHaveBeenCalledWith(
       {}, '/market-data/by-type?equity-option=AAPL%20%20260918C00200000',
     )
+  })
+
+  it('chunks instrument quotes across broker-sized batches past ten instruments', async () => {
+    const symbols = Array.from({ length: BROKER_SYMBOL_CHUNK_SIZE + 5 }, (_, index) => symbolAt(index))
+    tastytrade.tastyRequest.mockImplementation(async (_env, path: string) => {
+      const requested = new URLSearchParams(path.split('?')[1] ?? '').getAll('equity')
+      return {
+        data: {
+          items: requested.map((symbol) => ({
+            ask: 10.2,
+            bid: 10,
+            instrumentType: 'Equity',
+            symbol,
+            updatedAt: '2026-08-13T11:59:59.000Z',
+          })),
+        },
+      }
+    })
+
+    const result = await readInstrumentQuotes({}, { symbols }, now)
+    expect(tastytrade.tastyRequest).toHaveBeenCalledTimes(2)
+    expect(result.quotes.map((quote) => quote.symbol)).toEqual(symbols)
   })
 
   it('rejects crossed quotes', async () => {

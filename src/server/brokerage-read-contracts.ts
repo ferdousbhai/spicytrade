@@ -16,13 +16,9 @@ import { CallerVisibleError } from './caller-visible-error'
 
 // These are model-context budgets, not brokerage or trading policy. Read tools expose
 // pagination/truncation so the agent can make another narrow call instead of receiving
-// an unbounded account, search, or option-chain payload in one turn.
+// an unbounded account or option-chain payload in one turn.
 export const MAX_HISTORY_ITEMS = 50
-export const MAX_MARKET_SYMBOLS = 20
-export const MAX_SEARCH_RESULTS = 20
-export const MAX_OPTION_EXPIRATIONS = 12
 export const MAX_OPTION_CONTRACTS = 60
-export const MAX_QUOTE_INSTRUMENTS = 10
 /**
  * One history order carries its legs inline, so the row cap alone does not bound a page: this is
  * the per-row share of the same context budget. It is far wider than any order spicytrade builds (at
@@ -40,7 +36,6 @@ export const DEFAULT_ORDER_HISTORY_DAYS = 7
 export const DEFAULT_SEARCH_RESULTS = 10
 // Provider-envelope ceilings are substantially wider than returned context. They reject
 // anomalous upstream fan-out before normalization allocates or processes arbitrary rows.
-export const MAX_SEARCH_ROWS = 200
 export const MAX_CHAIN_ROWS = 50_000
 /**
  * Deliberately wider than an equity symbol: broker history may be filtered by a futures
@@ -93,7 +88,7 @@ export const AccountHistoryReadParameters = z.strictObject({
 })
 
 export const MarketMetricsReadParameters = z.strictObject({
-  symbols: z.array(ModelTextEquitySymbolType).min(1).max(MAX_MARKET_SYMBOLS)
+  symbols: z.array(ModelTextEquitySymbolType).min(1)
     .describe('Ticker symbols; a leading $ cashtag is read as the bare symbol.'),
 })
 
@@ -128,7 +123,7 @@ export function isSymbolSearchQuery(query: string): boolean {
 }
 
 export const SymbolSearchParameters = z.strictObject({
-  limit: z.number().int().min(1).max(MAX_SEARCH_RESULTS)
+  limit: z.number().int().min(1)
     .describe(`Maximum results to return. Defaults to ${DEFAULT_SEARCH_RESULTS}.`)
     .optional(),
   query: SymbolSearchQueryType,
@@ -143,8 +138,8 @@ export const OptionContractFindParameters = z.strictObject({
 })
 
 export const InstrumentQuoteReadParameters = z.strictObject({
-  contracts: z.array(EquityOptionTupleSchema).min(1).max(MAX_QUOTE_INSTRUMENTS).optional(),
-  symbols: z.array(ModelTextEquitySymbolType).min(1).max(MAX_QUOTE_INSTRUMENTS).optional(),
+  contracts: z.array(EquityOptionTupleSchema).min(1).optional(),
+  symbols: z.array(ModelTextEquitySymbolType).min(1).optional(),
 })
 
 export type AccountHistoryReadInput = z.infer<typeof AccountHistoryReadParameters>

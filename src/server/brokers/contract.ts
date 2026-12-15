@@ -132,7 +132,7 @@ export interface BrokerAdapter {
   readOrderHistory(
     env: AppEnv,
     ref: BrokerAccountRef,
-    options: { startDate: string },
+    options: { endDate?: string; startDate: string },
     credential: BrokerCredential | undefined,
   ): Promise<BrokerOrderHistoryPage>
 

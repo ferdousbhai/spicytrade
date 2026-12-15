@@ -12,8 +12,6 @@ import { toolInputSchema } from '../src/server/tool-input-schema'
 import {
   InstrumentQuoteReadParameters,
   MarketMetricsReadParameters,
-  MAX_MARKET_SYMBOLS,
-  MAX_QUOTE_INSTRUMENTS,
   SymbolSearchParameters,
   SymbolSearchQueryError,
 } from '../src/server/brokerage-read-contracts'
@@ -83,18 +81,20 @@ describe('anonymous quote and metric parameters', () => {
 
   it('accepts exactly what the signed-in tool of the same name accepts', () => {
     const quotes = parametersOf('read_instrument_quotes')
-    for (const count of [MAX_QUOTE_INSTRUMENTS, MAX_QUOTE_INSTRUMENTS + 1]) {
+    for (const count of [1, 15, 105]) {
+      expect(quotes.safeParse({ symbols: symbols(count) }).success).toBe(true)
       expect(quotes.safeParse({ symbols: symbols(count) }).success)
         .toBe(InstrumentQuoteReadParameters.safeParse({ symbols: symbols(count) }).success)
     }
-    expect(quotes.safeParse({ symbols: symbols(MAX_QUOTE_INSTRUMENTS) }).success).toBe(true)
-    expect(quotes.safeParse({ symbols: symbols(MAX_QUOTE_INSTRUMENTS + 1) }).success).toBe(false)
+    expect(quotes.safeParse({ symbols: [] }).success).toBe(false)
 
     const metrics = parametersOf('read_market_metrics')
-    for (const count of [MAX_MARKET_SYMBOLS, MAX_MARKET_SYMBOLS + 1]) {
+    for (const count of [1, 25, 105]) {
+      expect(metrics.safeParse({ symbols: symbols(count) }).success).toBe(true)
       expect(metrics.safeParse({ symbols: symbols(count) }).success)
         .toBe(MarketMetricsReadParameters.safeParse({ symbols: symbols(count) }).success)
     }
+    expect(metrics.safeParse({ symbols: [] }).success).toBe(false)
     expect(metrics.safeParse({ symbols: ['$nvda'] }).success).toBe(true)
   })
 })

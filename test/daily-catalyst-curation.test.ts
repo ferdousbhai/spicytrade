@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { MAX_CATALYSTS_PER_SYMBOL } from '../src/domain/catalyst'
+import { addDays } from '../src/domain/iso-date'
 import {
   applyDailyCatalystCuration,
   readCatalystsForCuration,
@@ -284,6 +286,36 @@ describe('daily catalyst curation', () => {
       expect(fetchSpy).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
+      store.close()
+    }
+  })
+
+  it('returns all upcoming catalysts for curation past the UI runway cap so rows beyond ten can be retired', async () => {
+    const store = await migrationStore()
+    try {
+      const env: AppEnv = { DB: store.database }
+      const total = MAX_CATALYSTS_PER_SYMBOL + 3
+      const rows = Array.from({ length: total }, (_, index) => {
+        const date = addDays('2027-01-05', index * 5)
+        return {
+          confidence: 'estimated' as const,
+          date,
+          id: `gemini:NVDA:conference:${date}`,
+          kind: 'conference' as const,
+          source: 'Gemini search · nvidia.com',
+          sourceUrl: 'https://www.nvidia.com/events',
+          symbol: 'NVDA',
+          timing: 'unknown' as const,
+          title: `Event ${index + 1}`,
+          updatedAt: NOW.toISOString(),
+        }
+      })
+      await persistResearchCatalysts(env, 'gemini', rows, NOW)
+
+      const visible = await readCatalystsForCuration(env, ['NVDA'], NOW)
+      expect(visible).toHaveLength(total)
+      expect(visible.at(-1)?.id).toBe(rows.at(-1)?.id)
+    } finally {
       store.close()
     }
   })

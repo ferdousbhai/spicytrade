@@ -163,8 +163,60 @@ describe('tastytrade order history for reconciliation', () => {
       .resolves.toEqual({ complete: false, orders: [] })
   })
 
+  it('paginates across page-offset with end-date and deduplicates boundary overlaps', async () => {
+    const broker = stubBroker()
+    const makeRow = (id: number) => ({
+      id,
+      legs: [{ action: 'Buy to Open', 'instrument-type': 'Equity', quantity: 1, symbol: 'SPY' }],
+      'order-type': 'Limit',
+      status: 'Filled',
+      'time-in-force': 'Day',
+    })
+    const page0 = Array.from({ length: 100 }, (_, index) => makeRow(150 - index))
+    // Order 51 repeats at the page boundary (shifted during descending pagination).
+    const page1 = [makeRow(51), ...Array.from({ length: 50 }, (_, index) => makeRow(50 - index))]
+    broker.tastyRequest.mockImplementation(async (_env, path: string) => {
+      const params = new URLSearchParams(path.split('?')[1] ?? '')
+      expect(params.get('start-date')).toBe('2026-09-01')
+      expect(params.get('end-date')).toBe('2026-09-03')
+      const offset = Number(params.get('page-offset'))
+      if (offset === 0) return { data: { items: page0 }, pagination: { 'total-items': 150 } }
+      if (offset === 1) return { data: { items: page1 }, pagination: { 'total-items': 150 } }
+      throw new Error(`Unexpected page-offset ${offset}`)
+    })
+    setBrokerApi(broker)
+
+    const result = await tastytradeAdapter.readOrderHistory(
+      {}, { accountNumber: 'TEST123', broker: 'tastytrade' },
+      { endDate: '2026-09-03', startDate: '2026-09-01' }, brokerCredential,
+    )
+    expect(result.complete).toBe(true)
+    expect(result.orders).toHaveLength(150)
+    expect(result.orders[0]?.id).toBe('150')
+    expect(result.orders.at(-1)?.id).toBe('1')
+    expect(broker.tastyRequest).toHaveBeenCalledTimes(2)
+  })
+
+  it('stays incomplete rather than looping when the broker repeats a full page', async () => {
+    const broker = stubBroker()
+    const fullPage = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1,
+      status: 'Filled',
+    }))
+    broker.tastyRequest.mockResolvedValue({ data: { items: fullPage } })
+    setBrokerApi(broker)
+
+    const result = await tastytradeAdapter.readOrderHistory(
+      {}, { accountNumber: 'TEST123', broker: 'tastytrade' }, { startDate: '2026-09-01' }, brokerCredential,
+    )
+    expect(result.complete).toBe(false)
+    expect(result.orders).toHaveLength(100)
+    expect(broker.tastyRequest).toHaveBeenCalledTimes(2)
+  })
+
   it('refuses a declared total it cannot read rather than guessing completeness', async () => {
     await expect(history({ data: { items: [] }, pagination: { 'total-items': null } })).rejects.toThrow('invalid response')
     await expect(history({ data: { items: [] }, pagination: { 'total-items': 'many' } })).rejects.toThrow('invalid response')
+    await expect(history({ data: { items: [{ id: 1 }] }, pagination: { 'total-items': 0 } })).rejects.toThrow('invalid response')
   })
 })

@@ -6,6 +6,7 @@ import {
   replaceYearCandles,
 } from '../src/server/year-candle-store'
 import { migrationStore, type SqliteD1Store } from './sqlite-d1'
+import { symbolAt } from './symbols'
 
 const closes = [
   { time: 1_786_000_000_000, sequence: 0, close: 100 },
@@ -89,6 +90,16 @@ describe('year candle store', () => {
       asOf: '2026-08-28',
       series: new Map([['NVDA', [100, 104]], ['SPY', [100, 104]]]),
     })
+  })
+  it('chunks multi-row upserts across D1 parameter limits for large universes', async () => {
+    const symbols = Array.from({ length: 120 }, (_, index) => symbolAt(index))
+    const series = new Map(symbols.map((symbol) => [symbol, closes]))
+    await replaceYearCandles(store.database, '2026-08-31', symbols, series)
+
+    const loaded = await readYearCandleSeries(store.database, symbols)
+    expect(loaded.asOf).toBe('2026-08-31')
+    expect(loaded.series.size).toBe(120)
+    expect(loaded.series.get(symbols.at(-1)!)).toEqual([100, 104])
   })
 })
 

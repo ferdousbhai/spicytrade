@@ -5,7 +5,6 @@ import {
   DEFAULT_MACD_SIGNAL_PERIOD,
   DEFAULT_MACD_SLOW_PERIOD,
   DEFAULT_STUDY_PERIOD,
-  MAX_PRICE_STUDIES,
   MAX_PRICE_STUDY_PERIOD,
   MIN_MACD_SLOW_PERIOD,
   MIN_STUDY_PERIOD,
@@ -144,7 +143,7 @@ function movingAverageConvergenceDivergence(
 
 export function normalizeStudies(inputs: StudyInput[] | undefined): NormalizedStudy[] {
   if (inputs === undefined) return []
-  if (!Array.isArray(inputs) || inputs.length > MAX_PRICE_STUDIES) throw new CallerVisibleError('Price studies are invalid.')
+  if (!Array.isArray(inputs)) throw new CallerVisibleError('Price studies are invalid.')
   const seen = new Set<string>()
   const remember = (key: string) => {
     if (seen.has(key)) throw new CallerVisibleError('Duplicate price studies are not allowed.')

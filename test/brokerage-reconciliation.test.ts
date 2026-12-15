@@ -150,16 +150,28 @@ describe('brokerage submission reconciliation', () => {
     const brokerRow: BrokerOrderRecord = tastytradeOrderRecord({
       ...orderBody, 'received-at': submittedAt, status: brokerStatus, 'updated-at': submittedAt,
     })
+    const readOrderHistory = vi.fn(async () => ({ complete: true, orders: [brokerRow] }))
     setBrokerAdapters({
       tastytrade: {
         ...tastytradeAdapter,
-        readOrderHistory: async () => ({ complete: true, orders: [brokerRow] }),
+        readOrderHistory,
         resolveAccountRef: async () => ({ accountNumber: 'TEST123', broker: 'tastytrade' }),
       },
     })
 
     await expect(reconcileUnknownBrokerageAction(env, brokerCredential))
       .resolves.toMatchObject({ providerOrderId: '42', status: outcome })
+    const submittedMs = Date.parse(submittedAt)
+    const dayMs = 24 * 60 * 60_000
+    expect(readOrderHistory).toHaveBeenCalledWith(
+      env,
+      { accountNumber: 'TEST123', broker: 'tastytrade' },
+      {
+        endDate: new Date(submittedMs + SUBMISSION_TRANSPORT_BUDGET_MS + dayMs).toISOString().slice(0, 10),
+        startDate: new Date(submittedMs - dayMs).toISOString().slice(0, 10),
+      },
+      brokerCredential,
+    )
     expect(brokerage.tastyRequest.mock.calls.length).toBe(chainReadsBefore)
     expect(store.sqlite.prepare('SELECT status, provider_order_id FROM broker_submissions').all())
       .toEqual([stored])

@@ -4,8 +4,7 @@ import { EquitySymbolType } from '../domain/instrument'
 import { IsoDateType } from '../domain/iso-date'
 
 /**
- * Provider rows are the allocation boundary; returned rows and study count are
- * smaller model-context budgets.
+ * Provider rows are the allocation boundary; returned rows are a smaller model-context budget.
  */
 export const MAX_PRICE_HISTORY_PROVIDER_ROWS = 4_000
 export const MAX_PRICE_HISTORY_RETURNED_ROWS = 250
@@ -16,7 +15,6 @@ export const MAX_PRICE_HISTORY_RETURNED_ROWS = 250
  * caller's request up front, instead of reaching the provider and reading as a bad response.
  */
 export const MAX_PRICE_HISTORY_SPAN_DAYS = MAX_PRICE_HISTORY_PROVIDER_ROWS
-export const MAX_PRICE_STUDIES = 5
 /**
  * What an omitted `limit` returns: about six months of daily bars, the recent trend a first read
  * is for, at under half the returned-row budget. A caller that wants the rest asks for it.
@@ -108,7 +106,7 @@ export const PriceHistoryReadParameters = z.strictObject({
     .describe('Start date in YYYY-MM-DD form. Defaults to one year before endDate. '
       + `The inclusive range spans at most ${MAX_PRICE_HISTORY_SPAN_DAYS} calendar days, whatever the interval.`)
     .optional(),
-  studies: z.array(PriceStudyParameters).max(MAX_PRICE_STUDIES)
+  studies: z.array(PriceStudyParameters)
     // The kinds are already literals in the schema, but they arrive as an `anyOf` of three
     // object branches and a model reading the flattened description misses them -- a first call
     // guesses `"sma"` or a bare string, and pays a round trip to be told. Naming them in prose

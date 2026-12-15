@@ -11,14 +11,13 @@ import {
 } from '../../domain/json-payload'
 import { BROKER_ORDER_ID_MAX_LENGTH, type BrokerBalances, type BrokerWorkingOrder } from '../../domain/broker'
 
-// Account reads request one large broker page. completeAccountRows rejects a reported
-// larger total or a full page without a total, so this is a completeness boundary. A named product
-// bound, the owner's choice: a defined-risk spicytrade account is expected to hold far fewer open rows,
-// and one that holds more fails the read visibly rather than showing a partial account.
+// Per-page size for paginated account snapshot reads (`positions`, `orders/live`,
+// `complex-orders/live`). Callers loop over `page-offset` until every page is collected while
+// failing closed on malformed or inconsistent pagination metadata.
 export const BROKER_ACCOUNT_PAGE_SIZE = 200
 
-/** Parse one complete account page; malformed or ambiguous pagination fails closed. */
-export function completeAccountRows(payload: JsonValue, label: string): JsonObject[] {
+/** Parse one paginated account page; malformed pagination metadata fails closed. */
+export function parseAccountPage(payload: JsonValue, label: string): { rows: JsonObject[]; total?: number } {
   const candidate = envelopeRows(payload)
   if (!candidate) throw new Error(`TastytradeAccount:invalid-${label}-collection`)
   const rows = candidate.map((item) => {
@@ -35,12 +34,17 @@ export function completeAccountRows(payload: JsonValue, label: string): JsonObje
     if (!pagination || (Object.hasOwn(pagination, 'total-items') && total === undefined)) {
       throw new Error(`TastytradeAccount:invalid-${label}-pagination`)
     }
+    if (Object.hasOwn(pagination, 'total-pages')) {
+      const pages = jsonNumber(pagination['total-pages'])
+      if (pages === undefined || !Number.isSafeInteger(pages) || pages < 0) {
+        throw new Error(`TastytradeAccount:invalid-${label}-pagination`)
+      }
+    }
   }
-  if ((total !== undefined && total !== rows.length)
-    || (total === undefined && rows.length >= BROKER_ACCOUNT_PAGE_SIZE)) {
+  if (total !== undefined && total < rows.length) {
     throw new Error(`TastytradeAccount:incomplete-${label}`)
   }
-  return rows
+  return total === undefined ? { rows } : { rows, total }
 }
 
 function matchesAccount(row: JsonObject, accountNumber: string): boolean {

@@ -2,7 +2,13 @@ import { chunked } from '../domain/chunked'
 import { expectedMovePercent, THIRTY_DAY_HORIZON } from '../domain/expected-move'
 import { type AgentTool } from '../domain/agent-tool'
 import { BROKER_SYMBOL_MAX_LENGTH } from '../domain/broker'
-import { EQUITY_SYMBOL_REGEX, EquitySymbolSchema, MAX_EQUITY_SYMBOL_LENGTH } from '../domain/instrument'
+import {
+  EQUITY_SYMBOL_REGEX,
+  EquitySymbolSchema,
+  MAX_EQUITY_SYMBOL_LENGTH,
+  MAX_PROVIDER_DESCRIPTION_LENGTH,
+  MAX_PROVIDER_LABEL_LENGTH,
+} from '../domain/instrument'
 
 import { type AppEnv } from './env'
 import {
@@ -16,12 +22,7 @@ import {
   InstrumentQuoteReadParameters,
   MAX_CHAIN_ROWS,
   MAX_HISTORY_ITEMS,
-  MAX_MARKET_SYMBOLS,
   MAX_OPTION_CONTRACTS,
-  MAX_OPTION_EXPIRATIONS,
-  MAX_QUOTE_INSTRUMENTS,
-  MAX_SEARCH_RESULTS,
-  MAX_SEARCH_ROWS,
   MarketMetricsReadParameters,
   OptionContractFindParameters,
   isSymbolSearchQuery,
@@ -193,7 +194,7 @@ function compactMetric(row: JsonObject): CompactMarketMetric {
     earningsDate: earnings ? optionalDate(earnings, ['expected-report-date'], label) : undefined,
     earningsEstimated: earnings ? optionalBoolean(earnings, ['estimated'], label) : undefined,
     earningsPerShare: optionalNumber(row, ['earnings-per-share'], label),
-    earningsTimeOfDay: earnings ? optionalText(earnings, ['time-of-day'], label, 32) : undefined,
+    earningsTimeOfDay: earnings ? optionalText(earnings, ['time-of-day'], label, MAX_PROVIDER_LABEL_LENGTH) : undefined,
     expectedMove30DayPercent: expectedMovePercent(impliedVolatility30Day ?? impliedVolatilityIndex, THIRTY_DAY_HORIZON),
     historicalVolatility30Day: optionalPercentPoints(row, ['historical-volatility-30-day'], label),
     impliedHistoricalVolatility30DayDifference: optionalPercentPoints(row, ['iv-hv-30-day-difference'], label),
@@ -222,20 +223,22 @@ export async function readMarketMetrics(
   now = new Date(),
 ): Promise<MarketMetricsReadResult> {
   const symbols = [...new Set(requestedSymbols.map((symbol) => symbol.trim().toUpperCase()))]
-  if (symbols.length < 1 || symbols.length > MAX_MARKET_SYMBOLS || symbols.some((symbol) => !EQUITY_SYMBOL_REGEX.test(symbol))) {
+  if (symbols.length < 1 || symbols.some((symbol) => !EQUITY_SYMBOL_REGEX.test(symbol))) {
     throw new CallerVisibleError('Market metric symbols are invalid.')
   }
-  const query = symbols.map(encodeURIComponent).join(',')
-  const envelope = itemEnvelope(
-    await brokerApi().tastyRequest(env, `/market-metrics?symbols=${query}`),
-    'Tastytrade market metrics',
-    MAX_MARKET_SYMBOLS,
-  )
-  const rows = envelope.rows.map(compactMetric)
   const bySymbol = new Map<string, CompactMarketMetric>()
-  for (const metric of rows) {
-    if (!symbols.includes(metric.symbol) || bySymbol.has(metric.symbol)) return invalidResponse('Tastytrade market metrics')
-    bySymbol.set(metric.symbol, metric)
+  for (const chunk of chunked(symbols, BROKER_SYMBOL_CHUNK_SIZE)) {
+    const query = chunk.map(encodeURIComponent).join(',')
+    const envelope = itemEnvelope(
+      await brokerApi().tastyRequest(env, `/market-metrics?symbols=${query}`),
+      'Tastytrade market metrics',
+      chunk.length,
+    )
+    const requested = new Set(chunk)
+    for (const metric of envelope.rows.map(compactMetric)) {
+      if (!requested.has(metric.symbol) || bySymbol.has(metric.symbol)) return invalidResponse('Tastytrade market metrics')
+      bySymbol.set(metric.symbol, metric)
+    }
   }
   return {
     asOf: now.toISOString(),
@@ -249,11 +252,11 @@ export async function readMarketMetrics(
 function compactSearchItem(row: JsonObject): SymbolSearchItem {
   const label = 'Tastytrade symbol search'
   return {
-    description: requiredText(row, ['description'], label, 200),
+    description: requiredText(row, ['description'], label, MAX_PROVIDER_DESCRIPTION_LENGTH),
     hasOptions: optionalBoolean(row, ['options'], label),
-    instrumentType: optionalText(row, ['instrument-type'], label, 64),
-    listedMarket: optionalText(row, ['listed-market'], label, 32),
-    symbol: requiredText(row, ['symbol'], label, 64),
+    instrumentType: optionalText(row, ['instrument-type'], label, MAX_PROVIDER_LABEL_LENGTH),
+    listedMarket: optionalText(row, ['listed-market'], label, MAX_PROVIDER_LABEL_LENGTH),
+    symbol: requiredText(row, ['symbol'], label, BROKER_SYMBOL_MAX_LENGTH),
   }
 }
 
@@ -265,7 +268,7 @@ function quoteFromRecord(
 ) {
   const label = 'Tastytrade market quote'
   const symbol = requiredText(row, ['symbol'], label, BROKER_SYMBOL_MAX_LENGTH)
-  const responseType = requiredText(row, ['instrumentType', 'instrument-type'], label, 64)
+  const responseType = requiredText(row, ['instrumentType', 'instrument-type'], label, MAX_PROVIDER_LABEL_LENGTH)
   if (symbol !== expectedSymbol || responseType !== instrumentType) return invalidResponse(label)
   const bid = optionalNumber(row, ['bid'], label)
   const ask = optionalNumber(row, ['ask'], label)
@@ -303,7 +306,6 @@ export async function readInstrumentQuotes(
   // as a broker that answered short.
   const contracts = distinctTuples(requestedContracts)
   if ((!symbols.length && !contracts.length)
-    || symbols.length + contracts.length > MAX_QUOTE_INSTRUMENTS
     || symbols.some((symbol) => !EQUITY_SYMBOL_REGEX.test(symbol))
     || contracts.some((contract) => !EQUITY_SYMBOL_REGEX.test(contract.underlying)
       || !isValidIsoDate(contract.expiry)
@@ -313,25 +315,38 @@ export async function readInstrumentQuotes(
     throw new CallerVisibleError('Quote instruments are invalid.')
   }
   const resolvedContracts = await resolveEquityOptionTuples(env, contracts)
-  const query = [
-    ...symbols.map((symbol) => `equity=${encodeURIComponent(symbol)}`),
-    ...resolvedContracts.map((contract) => `equity-option=${encodeURIComponent(contract.symbol)}`),
-  ].join('&')
-  const envelope = itemEnvelope(
-    await brokerApi().tastyRequest(env, `/market-data/by-type?${query}`),
-    'Tastytrade market quote',
-    MAX_QUOTE_INSTRUMENTS,
-  )
-  const bySymbol = new Map(envelope.rows.map((row) => [requiredText(row, ['symbol'], 'Tastytrade market quote', BROKER_SYMBOL_MAX_LENGTH), row]))
   const requested = [
-    ...symbols.map((symbol) => ({ instrumentType: 'Equity' as const, symbol })),
+    ...symbols.map((symbol) => ({
+      instrumentType: 'Equity' as const,
+      param: `equity=${encodeURIComponent(symbol)}`,
+      symbol,
+    })),
     ...resolvedContracts.map((contract) => ({
-      instrumentType: 'Equity Option' as const, symbol: contract.symbol, underlying: contract.underlying,
+      instrumentType: 'Equity Option' as const,
+      param: `equity-option=${encodeURIComponent(contract.symbol)}`,
+      symbol: contract.symbol,
+      underlying: contract.underlying,
     })),
   ]
+  const label = 'Tastytrade market quote'
+  const bySymbol = new Map<string, JsonObject>()
+  for (const chunk of chunked(requested, BROKER_SYMBOL_CHUNK_SIZE)) {
+    const query = chunk.map((instrument) => instrument.param).join('&')
+    const envelope = itemEnvelope(
+      await brokerApi().tastyRequest(env, `/market-data/by-type?${query}`),
+      label,
+      chunk.length,
+    )
+    const chunkSymbols = new Set(chunk.map((instrument) => instrument.symbol))
+    for (const row of envelope.rows) {
+      const symbol = requiredText(row, ['symbol'], label, BROKER_SYMBOL_MAX_LENGTH)
+      if (!chunkSymbols.has(symbol) || bySymbol.has(symbol)) return invalidResponse(label)
+      bySymbol.set(symbol, row)
+    }
+  }
   const quotes = requested.map((instrument) => {
     const row = bySymbol.get(instrument.symbol)
-    if (!row) return invalidResponse('Tastytrade market quote')
+    if (!row) return invalidResponse(label)
     return quoteFromRecord(
       row,
       instrument.symbol,
@@ -339,7 +354,7 @@ export async function readInstrumentQuotes(
       'underlying' in instrument ? instrument.underlying : undefined,
     )
   })
-  if (bySymbol.size !== quotes.length) return invalidResponse('Tastytrade market quote')
+  if (bySymbol.size !== quotes.length) return invalidResponse(label)
   return { asOf: now.toISOString(), quotes, source: 'tastytrade-rest-market-data' }
 }
 
@@ -351,19 +366,17 @@ export async function searchSymbols(
 ): Promise<SymbolSearchResult> {
   const query = requestedQuery.trim()
   if (!isSymbolSearchQuery(query)) throw new SymbolSearchQueryError()
-  const limit = boundedInteger(requestedLimit, DEFAULT_SEARCH_RESULTS, 1, MAX_SEARCH_RESULTS, 'Symbol search limit')
+  const limit = boundedInteger(requestedLimit, DEFAULT_SEARCH_RESULTS, 1, Number.MAX_SAFE_INTEGER, 'Symbol search limit')
   const envelope = itemEnvelope(
     await brokerApi().tastyRequest(env, `/symbols/search/${encodeURIComponent(query)}`),
     'Tastytrade symbol search',
-    MAX_SEARCH_ROWS,
   )
-  const rows = envelope.rows.map(compactSearchItem)
-  const results = rows.slice(0, limit)
+  const results = envelope.rows.slice(0, limit).map(compactSearchItem)
   return {
     asOf: now.toISOString(),
     results,
-    totalResultCount: rows.length,
-    truncated: rows.length > results.length,
+    totalResultCount: envelope.rows.length,
+    truncated: envelope.rows.length > results.length,
     source: 'tastytrade',
   }
 }
@@ -384,9 +397,9 @@ type OptionActivity = {
 
 function parseActiveStandardOption(row: JsonObject, underlying: string): ParsedOption | undefined {
   const label = 'Tastytrade option chain'
-  const instrumentType = requiredText(row, ['instrument-type'], label, 64)
-  const rowUnderlying = requiredText(row, ['underlying-symbol'], label, 64).toUpperCase()
-  const chainType = requiredText(row, ['option-chain-type'], label, 64)
+  const instrumentType = requiredText(row, ['instrument-type'], label, MAX_PROVIDER_LABEL_LENGTH)
+  const rowUnderlying = requiredText(row, ['underlying-symbol'], label, BROKER_SYMBOL_MAX_LENGTH).toUpperCase()
+  const chainType = requiredText(row, ['option-chain-type'], label, MAX_PROVIDER_LABEL_LENGTH)
   const active = optionalBoolean(row, ['active'], label)
   if (active === undefined) return invalidResponse(label)
   if (instrumentType !== 'Equity Option'
@@ -507,7 +520,6 @@ export async function findOptionContracts(
   const matching = discoverable.filter((contract) => (
     input.expiry === undefined || contract.expirationDate === input.expiry
   ))
-  const expirationDates = allExpirationDates.slice(0, MAX_OPTION_EXPIRATIONS)
   const mode = input.expiry === undefined && input.nearStrike === undefined && input.strike === undefined
     ? 'expirations'
     : 'contracts'
@@ -515,9 +527,9 @@ export async function findOptionContracts(
   if (mode === 'expirations') {
     return {
       ...base,
-      expirationDates,
+      expirationDates: allExpirationDates,
       mode,
-      truncated: expirationDates.length < allExpirationDates.length,
+      truncated: false,
     }
   }
   // Both orderings start by expiration, then distance from nearStrike when one was asked for.
