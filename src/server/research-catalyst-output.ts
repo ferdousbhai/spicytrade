@@ -41,6 +41,7 @@ export interface CatalystCandidateBinding {
  * it says which surface produced the date, beside the host it was read from.
  */
 const BOUND_CATALYST_LABELS = {
+  'daily-research': 'Daily research',
   gemini: 'Gemini search',
   'member-research': 'Member research',
 } satisfies Partial<Record<CatalystProvider, string>>

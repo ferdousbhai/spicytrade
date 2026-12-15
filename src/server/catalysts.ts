@@ -26,11 +26,12 @@ const CATALYST_ROWS_PER_STATEMENT = rowsPerD1Statement(CATALYST_BOUND_PARAMETERS
  * carries its producer too, which is what keeps it traceable to something that can refresh or
  * retract it — the property migration 0019 retired two tables for lacking.
  *
- * Only the producers that write today. The table's CHECK still admits the retired `dan`,
- * `daily-research` and `exa` values because their rows remain on the calendar and are read like
- * any other; nothing here writes under them again.
+ * Only the producers that write today. The table's CHECK still admits the retired `dan` and
+ * `exa` values because their rows remain on the calendar and are read like any other; nothing
+ * here writes under them again. `daily-research` is written only by the private spicy-workflow
+ * curation pass after this Worker re-reads every cited page itself.
  */
-export type CatalystProvider = 'tastytrade' | 'gemini' | 'member-research'
+export type CatalystProvider = 'tastytrade' | 'gemini' | 'member-research' | 'daily-research'
 
 export function catalystUpsertStatements(
   db: D1Database,
@@ -59,7 +60,8 @@ export function catalystUpsertStatements(
         description = excluded.description, event_date = excluded.event_date,
         timing = excluded.timing, confidence = excluded.confidence,
         source_label = excluded.source_label, source_url = excluded.source_url,
-        updated_at = excluded.updated_at, last_seen_at = excluded.last_seen_at
+        updated_at = excluded.updated_at, last_seen_at = excluded.last_seen_at,
+        retired_at = NULL, retired_reason = NULL
        WHERE excluded.last_seen_at >= catalysts.last_seen_at`,
     ).bind(...chunk.flatMap((catalyst) => [
       catalyst.id, provider, catalyst.symbol, catalyst.kind, catalyst.title,

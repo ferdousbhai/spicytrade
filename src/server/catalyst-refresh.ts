@@ -29,11 +29,12 @@ import { CallerVisibleError } from './caller-visible-error'
  * did not stay on the list answers `untracked` here rather than buying a search, which is the
  * bound working, not a fault.
  *
- * Completed searches hold their symbol for one day, whether they found events or an empty
- * calendar. This cost policy buys at most one search per tracked symbol per day; event timing
- * and later confirmations do not change the hold.
+ * Completed searches (and daily workflow curation audits in `daily_catalyst_audits`) hold their
+ * symbol for one week, whether they found events or an empty calendar. On-demand Gemini search
+ * now serves primarily as an immediate fallback for newly searched or uncurated tickers while the
+ * daily workflow handles recurring curation and cleanup without burning redundant daily searches.
  */
-export const CATALYST_REFRESH_INTERVAL_DAYS = 1
+export const CATALYST_REFRESH_INTERVAL_DAYS = 7
 export const CATALYST_PROVIDER: CatalystProvider = 'gemini'
 /** The `catalyst_runs.detail` CHECK in migration 0024 admits at most this many characters. */
 const MAX_RUN_DETAIL_LENGTH = 500
@@ -96,6 +97,14 @@ async function claimRun(
   now: Date,
 ): Promise<'claimed' | 'fresh' | 'failed'> {
   const cutoff = (ms: number) => new Date(now.getTime() - ms).toISOString()
+  const refreshCutoff = cutoff(CATALYST_REFRESH_INTERVAL_DAYS * 86_400_000)
+  // The daily workflow writes `daily_catalyst_audits` when it audits a symbol; skip buying a
+  // redundant on-demand Gemini search while that audit is still inside the refresh window.
+  const dailyAudit = await db.prepare(
+    'SELECT 1 AS fresh FROM daily_catalyst_audits WHERE symbol = ? AND audited_at > ?',
+  ).bind(symbol, refreshCutoff).first()
+  if (dailyAudit !== null) return 'fresh'
+
   const claim = await db.prepare(
     `INSERT INTO catalyst_runs (symbol, source_provider, ran_at, catalyst_count, status)
      VALUES (?, ?, ?, 0, 'running')
@@ -109,7 +118,7 @@ async function claimRun(
     symbol,
     CATALYST_PROVIDER,
     now.toISOString(),
-    cutoff(CATALYST_REFRESH_INTERVAL_DAYS * 86_400_000),
+    refreshCutoff,
     cutoff(CATALYST_RUN_BUDGET_MS),
     cutoff(CATALYST_FAILED_RETRY_MS),
   ).run()

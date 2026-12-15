@@ -2,14 +2,21 @@ import { WorkerEntrypoint } from 'cloudflare:workers'
 
 import { type DailyBrief, type DailyBriefSubmission } from '../domain/brief'
 import { publishBrief } from './brief-publish'
+import {
+  applyDailyCatalystCuration,
+  readCatalystsForCuration,
+  selectStaleWatchlistForCuration,
+  type CatalystCurationItem,
+  type DailyCatalystCurationResult,
+  type DailyCatalystCurationSubmission,
+  type StaleWatchlistCandidate,
+} from './daily-catalyst-curation'
 import { type AppEnv } from './env'
 
 /**
- * The one way a daily brief gets written. Reachable only over a service binding from another
- * Worker in this account, never over HTTP, so the producer needs no token and nothing public
- * can reach it. The caller is the private spicy-workflow Workflow; what it sends is treated as
- * untrusted model output: the type on the parameter is the caller's claim, and the store
- * re-parses the value against this Worker's own contract before anything is written.
+ * The private service-binding entrypoint reached only by the spicy-workflow Worker in this
+ * account, never over HTTP. Every payload arriving here is treated as untrusted model output and
+ * re-parsed against this Worker's own contracts and citation boundaries before anything is written.
  *
  * The class name, like the Worker name it is reached through, is fixed across rebrands: the
  * Workflow's service binding names this entrypoint, so renaming it breaks that repo's binding.
@@ -17,5 +24,21 @@ import { type AppEnv } from './env'
 export class BriefPublisher extends WorkerEntrypoint<AppEnv> {
   async publish(submission: DailyBriefSubmission): Promise<Pick<DailyBrief, 'id' | 'publishedAt'>> {
     return publishBrief(this.env, submission)
+  }
+
+  async readCatalysts(symbols: readonly string[]): Promise<CatalystCurationItem[]> {
+    return readCatalystsForCuration(this.env, symbols)
+  }
+
+  async selectStaleWatchlist(
+    options?: { excludeSymbols?: readonly string[]; limit?: number },
+  ): Promise<StaleWatchlistCandidate[]> {
+    return selectStaleWatchlistForCuration(this.env, options)
+  }
+
+  async curateCatalysts(
+    submission: DailyCatalystCurationSubmission,
+  ): Promise<DailyCatalystCurationResult> {
+    return applyDailyCatalystCuration(this.env, submission)
   }
 }
