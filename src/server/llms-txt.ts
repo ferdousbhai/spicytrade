@@ -47,8 +47,8 @@ server's own guards decide what is admissible.
 ## Pages
 
 - [Watch](${at('/watch')}): The market table and one symbol's detail.
-- [Brief](${at('/brief')}): The latest daily options brief: any trade it argues, each name it reviewed and left alone with the reason, and the morning's links.
-- [Brief archive](${at(BRIEF_ARCHIVE_PATH)}): Every published daily brief by market date, server-rendered, linking to one page per brief at \`${briefPagePath('YYYY-MM-DD')}\`.
+- [DD](${at('/dd')}): The latest daily options DD: high-conviction plays, setups on watch with entry triggers, names passed on, and primary links.
+- [DD & brief archive](${at(BRIEF_ARCHIVE_PATH)}): Every published daily issue by market date, server-rendered, linking to one page per issue at \`${briefPagePath('YYYY-MM-DD')}\`.
 - [Brief Atom feed](${at(BRIEF_FEED_PATH)}): Atom 1.0 feed of published daily options briefs.
 - [Symbol pages](${at('/sitemap.xml')}): One server-rendered page per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- price, IV rank and percentile, volatility, liquidity, and stored catalysts; the sitemap lists them all.
 - [Connect](${at('/connect')}): Setup commands for connecting an agent.

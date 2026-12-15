@@ -65,5 +65,19 @@ describe('defined-risk option payoff math', () => {
     expect(defaults.shortStrike).toBeGreaterThan(defaults.longStrike)
     expect(agentEvaluationPrompt('NVDA', 'call_spread', 125, 140))
       .toContain('preview_brokerage_order')
+
+    const leaps = defaultStructureInputs(100, 'leaps_call', 10)
+    expect(leaps.longStrike).toBe(110)
+    expect(leaps.shortStrike).toBeUndefined()
+    expect(leaps.debit).toBeGreaterThan(0)
+    expect(computeOptionPayoff({ debit: 12, kind: 'leaps_call', longStrike: 110, spotPrice: 100 })).toEqual({
+      breakevenMovePercent: 22,
+      breakevenPrice: 122,
+      maxLossDollars: 1200,
+      maxProfitDollars: undefined,
+      returnOnRiskPercent: undefined,
+      spreadWidth: undefined,
+    })
+    expect(agentEvaluationPrompt('MU', 'leaps_call', 110)).toContain('6-12m LEAPS call')
   })
 })

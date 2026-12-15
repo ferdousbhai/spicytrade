@@ -10,8 +10,10 @@ import {
 import { IsoDateSchema } from '../domain/iso-date'
 
 const StoredRowSchema = z.object({ payload_json: z.string() })
+const StoredArchiveRowSchema = z.object({ archived: z.number(), payload_json: z.string() })
 
 type StoredRow = z.infer<typeof StoredRowSchema>
+type StoredArchiveRow = z.infer<typeof StoredArchiveRowSchema>
 
 /** D1's row type is a claim, not a check: the row and its payload are both re-parsed on every read. */
 function parseStored(row: StoredRow): DailyBrief {
@@ -24,10 +26,13 @@ function parseStored(row: StoredRow): DailyBrief {
  * put the archive out of order. The id is `brief-<YYYY-MM-DD>` (the table's CHECK enforces it),
  * so its lexical order is market-date order and the primary key serves both reads.
  *
+ * Only non-archived (`archived = 0`) issues stand as the latest DD on `/dd`; archived legacy
+ * briefs stay readable through `/briefs` and `/briefs/<date>`.
+ *
  * The store owns only persistence shape; callers keep their audience-specific absence policy.
  */
 export async function readLatestDailyBrief(db: D1Database): Promise<DailyBrief | undefined> {
-  const row = await db.prepare('SELECT payload_json FROM daily_briefs ORDER BY id DESC LIMIT 1').first<StoredRow>()
+  const row = await db.prepare('SELECT payload_json FROM daily_briefs WHERE archived = 0 ORDER BY id DESC LIMIT 1').first<StoredRow>()
   return row ? parseStored(row) : undefined
 }
 
@@ -91,6 +96,15 @@ export async function listDailyBriefs(db: D1Database): Promise<DailyBrief[]> {
   return results.map(parseStored)
 }
 
+/** Every published brief with its archive flag, newest market date first, for the `/briefs` index. */
+export async function listDailyBriefRecords(db: D1Database): Promise<Array<{ archived: boolean; brief: DailyBrief }>> {
+  const { results } = await db.prepare('SELECT payload_json, archived FROM daily_briefs ORDER BY id DESC').all<StoredArchiveRow>()
+  return results.map((row) => {
+    const parsed = StoredArchiveRowSchema.parse(row)
+    return { archived: parsed.archived !== 0, brief: parseStored(parsed) }
+  })
+}
+
 /**
  * The publish boundary. What arrives is untrusted model output from the Workflow, typed only
  * by what the caller claims: it is re-parsed against the submission contract here, given its
@@ -105,9 +119,9 @@ export async function publishDailyBrief(db: D1Database, submission: DailyBriefSu
     publishedAt: now.toISOString(),
   })
   await db.prepare(
-    `INSERT INTO daily_briefs (id, published_at, payload_json)
-     VALUES (?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET published_at = excluded.published_at, payload_json = excluded.payload_json`,
+    `INSERT INTO daily_briefs (id, published_at, payload_json, archived)
+     VALUES (?, ?, ?, 0)
+     ON CONFLICT(id) DO UPDATE SET published_at = excluded.published_at, payload_json = excluded.payload_json, archived = 0`,
   ).bind(brief.id, brief.publishedAt, JSON.stringify(brief)).run()
   return brief
 }

@@ -1,10 +1,9 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
 /**
- * The Brief view answered at `/recommendations` until most days stopped carrying one, so
- * bookmarks, shared links and search results still point here. It forwards to `/brief` the way
- * `/` forwards to Watch (see `index.tsx`), on the server for direct visits and replacing the
- * history entry in the browser.
+ * The DD view answered at `/recommendations` and `/brief` before moving to `/dd`, so bookmarks,
+ * shared links and search results still point here. Forward permanently (301) to `/dd` the way
+ * `/` forwards to Watch (see `index.tsx`), replacing the history entry in the browser.
  */
 export const Route = createFileRoute('/recommendations')({
   beforeLoad: ({ location }) => {
@@ -12,7 +11,8 @@ export const Route = createFileRoute('/recommendations')({
       hash: location.hash || undefined,
       replace: true,
       search: location.search,
-      to: '/brief',
+      statusCode: 301,
+      to: '/dd',
     })
   },
 })

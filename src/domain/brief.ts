@@ -19,6 +19,11 @@ import { IsoDateSchema } from './iso-date'
  */
 
 const BRIEF_DIRECTIONS = ['bullish', 'bearish', 'neutral'] as const
+export const BRIEF_DIRECTION_LABELS = {
+  bearish: 'Bearish',
+  bullish: 'Bullish',
+  neutral: 'Neutral',
+} as const satisfies Record<(typeof BRIEF_DIRECTIONS)[number], string>
 /**
  * A thesis is untrusted model markdown rendered in full on the brief card, so this is its
  * rendering envelope: room for an argued page, not an essay the card was never laid out for.
@@ -26,6 +31,12 @@ const BRIEF_DIRECTIONS = ['bullish', 'bearish', 'neutral'] as const
 export const MAX_THESIS_LENGTH = BRIEF_ENVELOPE.thesis
 /** A trade line is one short line: `NVDA 1/16/26: Buy 150c Sell 170c` is the long case. */
 const MAX_TRADE_LABEL_LENGTH = BRIEF_ENVELOPE.trade
+/** A holding window pill on a play card, e.g. `6-12m LEAPS`. */
+const MAX_HORIZON_LENGTH = BRIEF_ENVELOPE.horizon
+/** One line naming what consensus is mispricing on a play card. */
+const MAX_VARIANT_LENGTH = BRIEF_ENVELOPE.variant
+/** One line naming the falsifiable invalidation condition on a play card. */
+const MAX_KILL_SWITCH_LENGTH = BRIEF_ENVELOPE.killSwitch
 /** A morning's hot page yields a few dozen links at most; more than this is a sweep, not a reading list. */
 const MAX_BRIEF_LINKS = BRIEF_ENVELOPE.links
 /**
@@ -43,27 +54,32 @@ const MAX_BRIEF_RECOMMENDATIONS = BRIEF_ENVELOPE.recommendations
 /** A model id as its runtime names it, one line on the cover beside the date. */
 const MAX_BRIEF_MODEL_LENGTH = BRIEF_ENVELOPE.model
 
+/*
+ * A headline, snippet, variant view, kill switch, watch note, or review reason is untrusted plain
+ * text: rendered as escaped text, never markup, and held to one line each. An over-length, blank,
+ * or multi-line value is refused rather than trimmed or cut; bounding it to this envelope is the
+ * producer's job, and a cut here would publish words the page or model never said.
+ */
+const BriefTextSchema = (maxLength: number) => z.string()
+  .max(maxLength)
+  .regex(/\S/, 'blank')
+  .regex(/^\P{Cc}*$/u, 'control character')
+
 export const BriefRecommendationSchema = z.strictObject({
   symbol: EquitySymbolSchema,
   /** Absent on an exit: closing a position is not a view on where the stock goes. */
   direction: z.enum(BRIEF_DIRECTIONS).optional(),
   /** The brief's one-line trade, as the producer rendered it from the legs it keeps. */
   trade: z.string().min(1).max(MAX_TRADE_LABEL_LENGTH),
+  /** Holding window for the thesis, e.g. `6-12m LEAPS`; absent on exits and legacy briefs. */
+  horizon: BriefTextSchema(MAX_HORIZON_LENGTH).optional(),
+  /** What consensus is getting wrong; absent on exits and legacy briefs. */
+  variant: BriefTextSchema(MAX_VARIANT_LENGTH).optional(),
+  /** Falsifiable event or metric that invalidates the thesis; absent on exits and legacy briefs. */
+  killSwitch: BriefTextSchema(MAX_KILL_SWITCH_LENGTH).optional(),
   /** Markdown, rendered by the site's own subset renderer; never HTML. */
   thesis: z.string().min(1).max(MAX_THESIS_LENGTH),
 })
-
-/*
- * A headline and its snippet are text the producer lifted from a third-party page, and a review's
- * reason is the model's own, so they are untrusted plain text: rendered as escaped text, never
- * markup, and held to one line each. An
- * over-length, blank, or multi-line value is refused rather than trimmed or cut — bounding it to
- * this envelope is the producer's job, and a cut here would publish words the page never said.
- */
-const BriefTextSchema = (maxLength: number) => z.string()
-  .max(maxLength)
-  .regex(/\S/, 'blank')
-  .regex(/^\P{Cc}*$/u, 'control character')
 
 /**
  * Both texts are optional: a producer that sends only the URL, and every brief stored before
@@ -73,6 +89,21 @@ export const BriefLinkSchema = z.strictObject({
   url: CitedSourceUrlSchema,
   title: BriefTextSchema(MAX_BRIEF_LINK_TITLE_LENGTH).optional(),
   snippet: BriefTextSchema(MAX_BRIEF_LINK_SNIPPET_LENGTH).optional(),
+})
+
+/*
+ * Setups with a genuine asymmetric thesis that lack only a concrete entry trigger (a price level,
+ * IV reset, or filing confirmation). Kept separate from passes so actionable near-misses do not
+ * get buried beside rejected names.
+ */
+const MAX_BRIEF_WATCHING = BRIEF_ENVELOPE.watching
+const MAX_BRIEF_WATCH_THESIS_LENGTH = BRIEF_ENVELOPE.watchThesis
+const MAX_BRIEF_WATCH_TRIGGER_LENGTH = BRIEF_ENVELOPE.watchTrigger
+export const BriefWatchSchema = z.strictObject({
+  symbol: EquitySymbolSchema,
+  direction: z.enum(BRIEF_DIRECTIONS),
+  thesis: BriefTextSchema(MAX_BRIEF_WATCH_THESIS_LENGTH),
+  trigger: BriefTextSchema(MAX_BRIEF_WATCH_TRIGGER_LENGTH),
 })
 
 /*
@@ -99,6 +130,8 @@ export const DailyBriefSubmissionSchema = z.strictObject({
   model: z.string().min(1).max(MAX_BRIEF_MODEL_LENGTH),
   links: z.array(BriefLinkSchema).max(MAX_BRIEF_LINKS),
   recommendations: z.array(BriefRecommendationSchema).max(MAX_BRIEF_RECOMMENDATIONS),
+  /** Asymmetric setups waiting on a concrete entry trigger; absent on legacy briefs. */
+  watching: z.array(BriefWatchSchema).max(MAX_BRIEF_WATCHING).optional(),
   /** Absent on every brief stored before reviews were sent. */
   reviewed: z.array(BriefReviewSchema).max(MAX_BRIEF_REVIEWED).optional(),
 })
@@ -114,6 +147,7 @@ export function dailyBriefId(marketDate: string): string {
 }
 
 export type BriefRecommendation = z.infer<typeof BriefRecommendationSchema>
+export type BriefWatch = z.infer<typeof BriefWatchSchema>
 export type DailyBriefSubmission = z.infer<typeof DailyBriefSubmissionSchema>
 export type DailyBrief = z.infer<typeof DailyBriefSchema>
 export type BriefReview = z.infer<typeof BriefReviewSchema>

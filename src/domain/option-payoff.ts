@@ -1,15 +1,16 @@
 /**
- * Pure expiration payoff math for the four defined-risk option structures spicytrade admits:
- * debit call vertical, debit put vertical, long call, and long put.
+ * Pure expiration payoff math for the defined-risk option structures spicytrade admits:
+ * debit call vertical, debit put vertical, 6-12m LEAPS call, long call, and long put.
  *
  * Used by the `/options/$symbol` payoff explorer as a hypothetical calculator anchored to stored
- * spot price and expected move — never presented as live broker quotes.
+ * spot price and expected move, never presented as live broker quotes.
  */
 
-export type OptionStructureKind = 'call_spread' | 'put_spread' | 'long_call' | 'long_put'
+export type OptionStructureKind = 'call_spread' | 'put_spread' | 'leaps_call' | 'long_call' | 'long_put'
 
 export const OPTION_STRUCTURE_LABELS = {
   call_spread: 'Call debit spread',
+  leaps_call: 'LEAPS call',
   long_call: 'Long call',
   long_put: 'Long put',
   put_spread: 'Put debit spread',
@@ -77,6 +78,12 @@ export function defaultStructureInputs(
       const actualWidth = round(longStrike - shortStrike, 2)
       return { debit: round(actualWidth * 0.4, 2), longStrike, shortStrike }
     }
+    case 'leaps_call': {
+      // Seed ~10% OTM with a ~12-month time-scaled hypothetical debit (sqrt(12) over a 30d move).
+      const leapsStrike = roundToIncrement(spotPrice * 1.1, step)
+      const annualMovePct = Math.min(85, movePct * Math.sqrt(12))
+      return { debit: round(Math.max(0.25, spotPrice * (annualMovePct / 300)), 2), longStrike: leapsStrike }
+    }
     case 'long_call':
       return { debit: round(Math.max(0.1, spotPrice * (movePct / 200)), 2), longStrike: atm }
     case 'long_put':
@@ -129,6 +136,7 @@ export function computeOptionPayoff(input: OptionStructureInput): OptionPayoffSu
         spreadWidth: width,
       }
     }
+    case 'leaps_call':
     case 'long_call': {
       const breakevenPrice = round(longStrike + debit, 2)
       return {
@@ -166,8 +174,10 @@ export function agentEvaluationPrompt(
     ? `a ${longStrike}/${shortStrike} call debit spread`
     : kind === 'put_spread' && shortStrike !== undefined
       ? `a ${longStrike}/${shortStrike} put debit spread`
-      : kind === 'long_call'
-        ? `a ${longStrike} long call`
-        : `a ${longStrike} long put`
+      : kind === 'leaps_call'
+        ? `a ${longStrike} 6-12m LEAPS call (checking open interest and bid-ask spread)`
+        : kind === 'long_call'
+          ? `a ${longStrike} long call`
+          : `a ${longStrike} long put`
   return `Using spicytrade, check live quotes, IV metrics, option chains, and catalysts for ${symbol}, evaluate ${structure}, and run preview_brokerage_order before placing anything.`
 }

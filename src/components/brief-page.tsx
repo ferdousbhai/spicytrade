@@ -1,19 +1,14 @@
 import { Link } from '@tanstack/react-router'
 
-import type { BriefRecommendation } from '../domain/brief'
+import { BRIEF_DIRECTION_LABELS } from '../domain/brief'
 import type { BriefArchiveEntry, BriefPageData } from '../domain/public-page'
 import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
 import { BriefReviewed } from './brief-review'
+import { BriefWatching } from './brief-watching'
 import { Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime } from './ny-time'
 import { SitePage } from './site-page'
-
-const DIRECTION_LABELS = {
-  bullish: 'Bullish',
-  bearish: 'Bearish',
-  neutral: 'Neutral',
-} as const satisfies Record<NonNullable<BriefRecommendation['direction']>, string>
 
 function BriefDayLink({ marketDate, label }: { label: string; marketDate: string }) {
   return (
@@ -24,16 +19,19 @@ function BriefDayLink({ marketDate, label }: { label: string; marketDate: string
 }
 
 /**
- * One published brief's own page (`/briefs/$date`): the trades, theses, review and headlines the
- * Brief view shows for the latest market date, as text in the document. The thesis goes
- * through the site's Markdown-subset renderer and every other model or third-party string is
- * escaped by React, exactly as on the brief screen.
+ * One published issue's own page (`/briefs/$date`): the plays, setups on watch, passes, and
+ * links as text in the document. The thesis goes through the site's Markdown-subset renderer and
+ * every other model or third-party string is escaped by React, exactly as on `/dd`.
  */
 export function BriefPage({ page }: { page: BriefPageData }) {
   const { brief } = page
   const linked = new Set(page.symbolsWithPages)
+  const linkSymbol = (symbol: string) => (linked.has(symbol)
+    ? <Link params={{ symbol }} to="/options/$symbol">{symbol}</Link>
+    : symbol)
+
   return (
-    <SitePage activeNav="brief" title={`Options brief, ${formatCalendarDay(brief.marketDate)}`}>
+    <SitePage activeNav="dd" title={`Options brief, ${formatCalendarDay(brief.marketDate)}`}>
       <section aria-label="About this brief">
         <p className="public-page-meta">
           Published <time dateTime={brief.publishedAt}>{nyDateTime.format(new Date(brief.publishedAt))}</time>
@@ -42,36 +40,39 @@ export function BriefPage({ page }: { page: BriefPageData }) {
         <nav aria-label="Brief archive" className="public-brief-nav">
           {page.olderMarketDate ? <BriefDayLink label="Previous" marketDate={page.olderMarketDate} /> : null}
           {page.newerMarketDate ? <BriefDayLink label="Next" marketDate={page.newerMarketDate} /> : null}
-          <Link to="/briefs">All briefs</Link>
+          <Link to="/briefs">All issues</Link>
         </nav>
       </section>
       {brief.recommendations.length === 0 && <section><h2>No trades</h2></section>}
       {brief.recommendations.map((recommendation, index) => (
         <section className="public-brief-trade" key={`${recommendation.symbol}-${index}`}>
           <h2>
-            {linked.has(recommendation.symbol)
-              ? <Link params={{ symbol: recommendation.symbol }} to="/options/$symbol">{recommendation.symbol}</Link>
-              : recommendation.symbol}
-            {recommendation.direction && ` · ${DIRECTION_LABELS[recommendation.direction]}`}
+            {linkSymbol(recommendation.symbol)}
+            {recommendation.direction && ` · ${BRIEF_DIRECTION_LABELS[recommendation.direction]}`}
           </h2>
           <RecommendationCard recommendation={recommendation} />
         </section>
       ))}
+      <BriefWatching
+        name={linkSymbol}
+        watching={brief.watching}
+      />
       <BriefReviewed
-        name={(symbol) => (linked.has(symbol) ? <Link params={{ symbol }} to="/options/$symbol">{symbol}</Link> : symbol)}
+        name={linkSymbol}
         reviewed={brief.reviewed}
       />
       <BriefHeadlines links={brief.links} />
-      {/* Said once, at the foot of the brief, in the words the brief screen closes on. */}
+      {/* Said once, at the foot of the issue, in the words the DD screen closes on. */}
       <Disclaimer className="public-page-disclaimer" />
     </SitePage>
   )
 }
 
-/** One archive line: the names traded, then the names reviewed, or that the day had neither. */
-function archiveLine({ reviewed, symbols }: BriefArchiveEntry): string {
+/** One archive line: the names traded, watched, and passed on, or that the day had none. */
+function archiveLine({ reviewed, symbols, watching }: BriefArchiveEntry): string {
   const said = [
     ...(symbols.length ? [symbols.join(', ')] : []),
+    ...(watching?.length ? [`Watching ${watching.join(', ')}`] : []),
     ...(reviewed.length ? [`Reviewed ${reviewed.join(', ')}`] : []),
   ]
   return said.length ? said.join(' · ') : 'No trades'
@@ -80,16 +81,19 @@ function archiveLine({ reviewed, symbols }: BriefArchiveEntry): string {
 /** The archive index (`/briefs`): every published market date, newest first, with its names. */
 export function BriefArchivePage({ briefs }: { briefs: BriefArchiveEntry[] }) {
   return (
-    <SitePage activeNav="brief" title="Daily options briefs">
+    <SitePage activeNav="dd" title="Daily options briefs">
       <section aria-label="Published briefs">
         {briefs.length
           ? (
             <ol className="public-brief-archive">
               {briefs.map((entry) => (
-                <li key={entry.marketDate}>
-                  <Link params={{ date: entry.marketDate }} to="/briefs/$date">
-                    <time dateTime={entry.marketDate}>{formatCalendarDay(entry.marketDate)}</time>
-                  </Link>
+                <li data-archived={entry.archived ? 'true' : undefined} key={entry.marketDate}>
+                  <span className="archive-date-wrap">
+                    <Link params={{ date: entry.marketDate }} to="/briefs/$date">
+                      <time dateTime={entry.marketDate}>{formatCalendarDay(entry.marketDate)}</time>
+                    </Link>
+                    {entry.archived && <em className="archive-legacy-pill">Legacy</em>}
+                  </span>
                   <span>{archiveLine(entry)}</span>
                 </li>
               ))}
@@ -97,7 +101,7 @@ export function BriefArchivePage({ briefs }: { briefs: BriefArchiveEntry[] }) {
           )
           : <p>No briefs yet.</p>}
         <nav aria-label="Brief links" className="public-brief-nav">
-          <Link to="/brief">Latest in app</Link>
+          <Link to="/dd">Latest DD</Link>
           <a href="/briefs/feed.xml">Atom feed</a>
         </nav>
       </section>

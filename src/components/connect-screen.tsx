@@ -274,7 +274,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
       <section className="connect-card connect-guards">
         <h2>Order guards</h2>
         <ul className="guard-grid">
-          <li><strong>Defined risk</strong><span>Debit opens or verified closes only — no naked shorts.</span></li>
+          <li><strong>Defined risk</strong><span>Debit opens or verified closes only; no naked shorts.</span></li>
           <li><strong>Live chain</strong><span>Exact OCC contract resolution against current quotes.</span></li>
           <li><strong>Market guard</strong><span>Bounds fills against live bid/ask before routing.</span></li>
           <li><strong>Broker dry run</strong><span>Clean tastytrade preflight check on every order.</span></li>

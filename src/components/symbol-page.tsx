@@ -105,7 +105,7 @@ function CatalystRow({ catalyst, index, now }: { catalyst: Catalyst; index: numb
   )
 }
 
-const STRUCTURE_KINDS: readonly OptionStructureKind[] = ['call_spread', 'put_spread', 'long_call', 'long_put']
+const STRUCTURE_KINDS: readonly OptionStructureKind[] = ['call_spread', 'put_spread', 'leaps_call', 'long_call', 'long_put']
 
 function parsePositiveInput(raw: string): number {
   const parsed = Number(raw)
@@ -120,7 +120,7 @@ function expirationPnl(
   shortStrike: number | undefined,
   debit: number,
 ): number {
-  const longIntrinsic = kind === 'long_call' || kind === 'call_spread'
+  const longIntrinsic = kind === 'long_call' || kind === 'leaps_call' || kind === 'call_spread'
     ? Math.max(0, s - longStrike)
     : Math.max(0, longStrike - s)
   const shortIntrinsic = shortStrike === undefined
@@ -436,18 +436,24 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
             </div>
           </div>
         )}
-        {showHeroRange && (
-          <div className="symbol-hero-stat">
-            <span className="symbol-hero-label">52-week range · {Math.round(rangePos)}%</span>
-            <div className="symbol-hero-range">
-              <span>{formatMarketPrice(ticker.yearLow!)}</span>
-              <span className="symbol-range-bar" aria-hidden="true">
-                <span style={{ width: `${Math.max(0, Math.min(100, rangePos))}%` }} />
+        {showHeroRange && (() => {
+          const drawdown = ticker.yearHigh! > 0 ? ((ticker.price - ticker.yearHigh!) / ticker.yearHigh!) * 100 : undefined
+          return (
+            <div className="symbol-hero-stat">
+              <span className="symbol-hero-label">
+                52-week range · {Math.round(rangePos)}%
+                {drawdown !== undefined && drawdown <= -1 ? ` (${Math.round(drawdown)}% off high)` : ''}
               </span>
-              <span>{formatMarketPrice(ticker.yearHigh!)}</span>
+              <div className="symbol-hero-range">
+                <span>{formatMarketPrice(ticker.yearLow!)}</span>
+                <span className="symbol-range-bar" aria-hidden="true">
+                  <span style={{ width: `${Math.max(0, Math.min(100, rangePos))}%` }} />
+                </span>
+                <span>{formatMarketPrice(ticker.yearHigh!)}</span>
+              </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
       </div>
     </div>
   )

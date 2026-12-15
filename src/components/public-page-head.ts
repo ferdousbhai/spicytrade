@@ -20,16 +20,18 @@ function namesPhrase(symbols: readonly string[]): string {
   return `${symbols.slice(0, -1).join(', ')} and ${symbols[symbols.length - 1]}`
 }
 
-export function briefPageHead(brief: Pick<DailyBrief, 'marketDate' | 'recommendations' | 'reviewed'>) {
+export function briefPageHead(brief: Pick<DailyBrief, 'marketDate' | 'recommendations' | 'reviewed' | 'watching'>) {
   const day = formatCalendarDay(brief.marketDate)
   const symbols = brief.recommendations.map((recommendation) => recommendation.symbol)
+  const watching = [...new Set((brief.watching ?? []).map((entry) => entry.symbol))]
   const reviewed = [...new Set((brief.reviewed ?? []).map((review) => review.symbol))]
   const said = [
     symbols.length ? `a trade line and thesis for ${namesPhrase(symbols)}` : 'no trades',
+    ...(watching.length ? [`${namesPhrase(watching)} on watch`] : []),
     ...(reviewed.length ? [`why ${namesPhrase(reviewed)} ${reviewed.length === 1 ? 'was' : 'were'} reviewed and left alone`] : []),
   ].join(', ')
   return publicPageHead({
-    description: `The ${SITE_NAME} daily options brief for ${day}: ${said}, with the morning's headlines.`,
+    description: `The ${SITE_NAME} daily options DD for ${day}: ${said}, with the morning's links.`,
     path: briefPagePath(brief.marketDate),
     title: symbols.length ? `Options brief for ${day}: ${symbols.join(', ')}` : `Options brief for ${day}`,
   })

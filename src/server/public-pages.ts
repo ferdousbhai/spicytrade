@@ -1,7 +1,7 @@
 import { upcomingCatalystsForSymbol } from '../domain/catalyst'
 import { type BriefArchiveEntry, type BriefPageData, type SymbolPageData } from '../domain/public-page'
 import { CallerVisibleError } from './caller-visible-error'
-import { listDailyBriefs, readAdjacentBriefDates, readDailyBriefOn } from './daily-brief-store'
+import { listDailyBriefRecords, readAdjacentBriefDates, readDailyBriefOn } from './daily-brief-store'
 import { type AppEnv } from './env'
 import { loadStoredPublicMarketUniverse } from './public-market-universe'
 import { brokerApi, loadStoredPublicSymbol } from './tastytrade'
@@ -48,6 +48,7 @@ export async function readBriefPage(env: AppEnv, marketDate: string): Promise<Br
   if (!brief) return null
   const mentioned = [
     ...brief.recommendations.map((recommendation) => recommendation.symbol),
+    ...(brief.watching ?? []).map((entry) => entry.symbol),
     ...(brief.reviewed ?? []).map((review) => review.symbol),
   ]
   if (!mentioned.length) {
@@ -83,13 +84,19 @@ async function symbolsWithPages(
   return listed.filter((symbol) => quoted.has(symbol))
 }
 
-/** Every published brief's market date, traded names and reviewed names, newest first. */
+/** Every published brief's market date, traded names, watched names, and reviewed names, newest first. */
 export async function readBriefArchive(env: AppEnv): Promise<BriefArchiveEntry[]> {
-  return (await listDailyBriefs(database(env))).map((brief) => ({
-    marketDate: brief.marketDate,
-    reviewed: [...new Set((brief.reviewed ?? []).map((review) => review.symbol))],
-    symbols: brief.recommendations.map((recommendation) => recommendation.symbol),
-  }))
+  return (await listDailyBriefRecords(database(env))).map(({ archived, brief }) => {
+    const watching = [...new Set((brief.watching ?? []).map((entry) => entry.symbol))]
+    const entry: BriefArchiveEntry = {
+      marketDate: brief.marketDate,
+      reviewed: [...new Set((brief.reviewed ?? []).map((review) => review.symbol))],
+      symbols: brief.recommendations.map((recommendation) => recommendation.symbol),
+    }
+    if (archived) entry.archived = true
+    if (watching.length) entry.watching = watching
+    return entry
+  })
 }
 
 /**

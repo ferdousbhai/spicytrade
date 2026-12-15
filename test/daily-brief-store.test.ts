@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BRIEF_ENVELOPE } from '../src/domain/brief-envelope'
 import { publishBrief } from '../src/server/brief-publish'
 import {
+  listDailyBriefRecords,
   listDailyBriefs,
   publishDailyBrief,
   readAdjacentBriefDates,
@@ -158,10 +159,28 @@ describe('daily brief store', () => {
     }
     store.close()
   })
+
+  it('hides archived legacy briefs from readLatestDailyBrief while keeping them readable in the archive', async () => {
+    const store = await migrationStore()
+    const legacy = await publishDailyBrief(store.database, { ...submission, marketDate: '2026-08-12' }, new Date('2026-08-12T13:35:00.000Z'))
+    store.sqlite.prepare("UPDATE daily_briefs SET archived = 1 WHERE id = 'brief-2026-08-12'").run()
+
+    await expect(readLatestDailyBrief(store.database)).resolves.toBeUndefined()
+    await expect(readDailyBriefOn(store.database, '2026-08-12')).resolves.toEqual(legacy)
+    await expect(listDailyBriefRecords(store.database)).resolves.toEqual([{ archived: true, brief: legacy }])
+
+    const fresh = await publishDailyBrief(store.database, submission, new Date('2026-08-13T13:35:00.000Z'))
+    await expect(readLatestDailyBrief(store.database)).resolves.toEqual(fresh)
+    await expect(listDailyBriefRecords(store.database)).resolves.toEqual([
+      { archived: false, brief: fresh },
+      { archived: true, brief: legacy },
+    ])
+    store.close()
+  })
 })
 
 describe('brief publisher watchlist admission', () => {
-  it('admits both recommended and reviewed brief symbols as prunable agent-discussion without downgrading stronger origins', async () => {
+  it('admits recommended, watching, and reviewed brief symbols as prunable agent-discussion without downgrading stronger origins', async () => {
     const store = await migrationStore()
     const env = { DB: store.database }
     vi.spyOn(console, 'info').mockImplementation(() => undefined)
@@ -173,6 +192,9 @@ describe('brief publisher watchlist admission', () => {
         { decision: 'pass', reason: 'Too extended into earnings.', symbol: 'GEV' },
         { decision: 'hold', reason: 'Thesis intact.', symbol: 'LULU' },
       ],
+      watching: [
+        { direction: 'bullish', symbol: 'RKLB', thesis: 'Neutron launch inflection.', trigger: 'Pullback under $22.' },
+      ],
     }, new Date('2026-08-13T13:35:00.000Z'))
 
     expect(result).toEqual({ id: 'brief-2026-08-13', publishedAt: '2026-08-13T13:35:00.000Z' })
@@ -181,8 +203,9 @@ describe('brief publisher watchlist admission', () => {
       { origin: 'agent-discussion', symbol: 'GEV' },
       { origin: 'agent-discussion', symbol: 'LULU' },
       { origin: 'trade-intent', symbol: 'NVDA' },
+      { origin: 'agent-discussion', symbol: 'RKLB' },
     ])
-    await expect(loadStoredPublicMarketUniverse(env)).resolves.toEqual({ symbols: ['GEV', 'LULU', 'NVDA'] })
+    await expect(loadStoredPublicMarketUniverse(env)).resolves.toEqual({ symbols: ['GEV', 'LULU', 'NVDA', 'RKLB'] })
     store.close()
   })
 

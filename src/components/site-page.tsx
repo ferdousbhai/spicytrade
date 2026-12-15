@@ -24,7 +24,7 @@ export function SitePage({
   layout = 'editorial',
   title,
 }: {
-  activeNav?: 'watch' | 'brief'
+  activeNav?: 'watch' | 'dd'
   children: ReactNode
   hero?: ReactNode
   intro?: string
@@ -43,9 +43,9 @@ export function SitePage({
             <Gauge aria-hidden="true" />
             <span>Watch</span>
           </Link>
-          <Link data-active={activeNav === 'brief' ? 'true' : undefined} to="/brief">
+          <Link data-active={activeNav === 'dd' ? 'true' : undefined} to="/dd">
             <Newspaper aria-hidden="true" />
-            <span>Brief</span>
+            <span>DD</span>
           </Link>
           <a href="/connect">
             <Plug aria-hidden="true" />

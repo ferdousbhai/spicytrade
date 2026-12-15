@@ -3,12 +3,12 @@ import type { ReactNode } from 'react'
 import type { BriefReview } from '../domain/brief'
 
 /** What each decision is called beside the name. */
-const DECISION_LABELS = { hold: 'Held', pass: 'No trade' } as const satisfies Record<BriefReview['decision'], string>
+const DECISION_LABELS = { hold: 'Held', pass: 'Pass' } as const satisfies Record<BriefReview['decision'], string>
 
 /**
- * The day's review, shared by the brief screen and a brief's own server-rendered page: every
- * name looked at and left alone, with the reason. The reason is model text and React escapes it.
- * `name` draws the symbol, so each surface links it its own way.
+ * Names researched and left alone (or open ledger positions held), shared by `/dd` and
+ * `/briefs/$date`. Styled compactly below Plays and Watching so passes stay scannable without
+ * overshadowing actionable setups.
  */
 export function BriefReviewed({
   name,
@@ -20,10 +20,11 @@ export function BriefReviewed({
   reviewed: readonly BriefReview[] | undefined
 }) {
   if (!reviewed?.length) return null
+  const hasHolds = reviewed.some((entry) => entry.decision === 'hold')
   return (
     <section aria-labelledby="brief-reviewed-title" className="brief-reviewed-section">
       <div className="brief-section-head">
-        <h2 id="brief-reviewed-title">Reviewed</h2>
+        <h2 id="brief-reviewed-title">{hasHolds ? 'Held & passed' : 'Passed'}</h2>
         <span className="brief-count-pill">{reviewed.length}</span>
       </div>
       <ul className="brief-reviewed">

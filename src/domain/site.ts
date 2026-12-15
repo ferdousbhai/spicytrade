@@ -101,13 +101,13 @@ export function publicPageHead(page: { description: string; path: string; title:
  * server (`routes/_app.tsx` says why the view's own cannot).
  */
 const APP_VIEWS = {
-  '/brief': {
-    description: 'Latest spicytrade daily options brief: trade theses, reviewed symbols, and cited market headlines.',
-    title: 'Brief',
-  },
   '/connect': {
     description: 'Connect your AI agent and tastytrade brokerage account to spicytrade over MCP with defined-risk order guards.',
     title: 'Connect',
+  },
+  '/dd': {
+    description: 'Daily options DD: high-conviction asymmetric plays, setups on watch with entry triggers, passed names, and primary sources.',
+    title: 'DD',
   },
   '/watch': {
     description: SITE_DESCRIPTION,

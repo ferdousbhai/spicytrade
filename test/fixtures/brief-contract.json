@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "cases": [
     {
       "name": "stock, options and ordered optional link previews",
@@ -229,16 +229,84 @@
           }
         ]
       }
+    },
+    {
+      "name": "asymmetric play metadata and watching triggers",
+      "input": {
+        "marketDate": "2026-10-15",
+        "model": "fixture-model",
+        "links": [],
+        "previews": {},
+        "recommendations": [
+          {
+            "ticker": "MU",
+            "horizon": "6-12m LEAPS",
+            "variant": "Market prices peak DRAM margins while HBM4 contracts lock in 2027 pricing.",
+            "killSwitch": "Gross margin falls below 42% on the next quarterly report.",
+            "thesis": "Long-dated call expression on HBM supply tightness.",
+            "legs": [
+              {
+                "action": "BUY_TO_OPEN",
+                "option_type": "C",
+                "strike": 110,
+                "expiry": "2027-06-18"
+              }
+            ]
+          }
+        ],
+        "watching": [
+          {
+            "ticker": "RKLB",
+            "direction": "bullish",
+            "thesis": "Neutron first launch unlocks medium-lift cadence\nagainst backlog already under contract.",
+            "trigger": "Enter 2027 LEAPS on a pullback under $22 or post-earnings IV reset below 65%."
+          }
+        ],
+        "openTickers": [],
+        "holds": [],
+        "reviewed": []
+      },
+      "submission": {
+        "marketDate": "2026-10-15",
+        "model": "fixture-model",
+        "links": [],
+        "recommendations": [
+          {
+            "symbol": "MU",
+            "direction": "bullish",
+            "trade": "Buy MU 110c 6/18/27",
+            "horizon": "6-12m LEAPS",
+            "variant": "Market prices peak DRAM margins while HBM4 contracts lock in 2027 pricing.",
+            "killSwitch": "Gross margin falls below 42% on the next quarterly report.",
+            "thesis": "Long-dated call expression on HBM supply tightness."
+          }
+        ],
+        "watching": [
+          {
+            "symbol": "RKLB",
+            "direction": "bullish",
+            "thesis": "Neutron first launch unlocks medium-lift cadence against backlog already under contract.",
+            "trigger": "Enter 2027 LEAPS on a pullback under $22 or post-earnings IV reset below 65%."
+          }
+        ],
+        "reviewed": []
+      }
     }
   ],
   "envelope": {
     "thesis": 4096,
     "trade": 80,
+    "horizon": 40,
+    "variant": 280,
+    "killSwitch": 280,
     "links": 50,
     "linkTitle": 200,
     "linkSnippet": 500,
     "recommendations": 10,
     "model": 80,
+    "watching": 12,
+    "watchThesis": 360,
+    "watchTrigger": 200,
     "reviewed": 50,
     "reviewReason": 500
   },

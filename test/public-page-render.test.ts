@@ -23,7 +23,7 @@ async function renderPage(page: ReactElement): Promise<HTMLElement> {
   // The router scrolls to the top after a load; jsdom has no viewport to scroll.
   vi.stubGlobal('scrollTo', () => undefined)
   const root = createRootRoute()
-  const paths = ['/watch', '/brief', '/terms', '/privacy', '/disclosures', '/briefs', '/briefs/$date', '/options/$symbol']
+  const paths = ['/watch', '/dd', '/terms', '/privacy', '/disclosures', '/briefs', '/briefs/$date', '/options/$symbol']
   const routes = [
     createRoute({ component: () => page, getParentRoute: () => root, path: '/' }),
     ...paths.map((path) => createRoute({ getParentRoute: () => root, path })),
@@ -112,10 +112,10 @@ describe('brief pages', () => {
   it('lists each name reviewed and left alone with the decision and the reason, after the trades', async () => {
     const container = await renderPage(createElement(BriefPage, { page }))
     const rows = [...container.querySelectorAll('.brief-reviewed li')].map((row) => row.textContent)
-    expect(rows).toEqual([`AMDNo tradeAlready up 40% on the news ${HOSTILE}`, 'MUHeldThe premise still stands.'])
+    expect(rows).toEqual([`AMDPassAlready up 40% on the news ${HOSTILE}`, 'MUHeldThe premise still stands.'])
     const text = container.textContent ?? ''
-    expect(text.indexOf('Buy TSLA 300p')).toBeLessThan(text.indexOf('Reviewed'))
-    expect(text.indexOf('Reviewed')).toBeLessThan(text.indexOf('Headlines'))
+    expect(text.indexOf('Buy TSLA 300p')).toBeLessThan(text.indexOf('Held & passed'))
+    expect(text.indexOf('Held & passed')).toBeLessThan(text.indexOf('Headlines'))
     // A reviewed name is linked on the same rule as a traded one: only when it has a page.
     expect(hrefs(container)).toContain('/options/AMD')
     expect(hrefs(container)).not.toContain('/options/MU')
@@ -162,20 +162,24 @@ describe('brief pages', () => {
     expect(container.textContent).not.toContain('Next')
   })
 
-  it('lists the archive newest first as given, linking each market date', async () => {
+  it('lists the archive newest first as given, linking each market date and marking legacy issues', async () => {
     const container = await renderPage(createElement(BriefArchivePage, {
       briefs: [
-        { marketDate: '2026-08-14', reviewed: ['AMD', 'MU'], symbols: [] },
-        { marketDate: '2026-08-13', reviewed: ['TSLA'], symbols: ['NVDA', 'BRK/B'] },
+        { marketDate: '2026-08-14', reviewed: ['AMD', 'MU'], symbols: [], watching: ['RKLB'] },
+        { archived: true, marketDate: '2026-08-13', reviewed: ['TSLA'], symbols: ['NVDA', 'BRK/B'] },
         { marketDate: '2026-08-12', reviewed: [], symbols: [] },
       ],
     }))
     const rows = [...container.querySelectorAll('.public-brief-archive li')].map((row) => row.textContent)
-    expect(rows).toEqual(['Aug 14, 2026Reviewed AMD, MU', 'Aug 13, 2026NVDA, BRK/B · Reviewed TSLA', 'Aug 12, 2026No trades'])
+    expect(rows).toEqual([
+      'Aug 14, 2026Watching RKLB · Reviewed AMD, MU',
+      'Aug 13, 2026LegacyNVDA, BRK/B · Reviewed TSLA',
+      'Aug 12, 2026No trades',
+    ])
     expect(container.querySelector('.site-title p')).toBeNull()
     expect(container.textContent).not.toContain('Record since')
     expect(container.textContent).not.toContain('Cash days')
-    expect(hrefs(container)).toEqual(expect.arrayContaining(['/briefs/2026-08-13', '/briefs/2026-08-12', '/brief', '/briefs/feed.xml']))
+    expect(hrefs(container)).toEqual(expect.arrayContaining(['/briefs/2026-08-13', '/briefs/2026-08-12', '/dd', '/briefs/feed.xml']))
     expect(hrefs(container)).not.toContain('/positions')
     const empty = await renderPage(createElement(BriefArchivePage, { briefs: [] }))
     expect(empty.textContent).toContain('No briefs yet.')
@@ -205,7 +209,7 @@ describe('public page heads', () => {
     expect(metaContent(briefPageHead({
       marketDate: '2026-08-13', recommendations: [],
       reviewed: [{ decision: 'pass', reason: 'r', symbol: 'AMD' }, { decision: 'hold', reason: 'r', symbol: 'MU' }],
-    }), 'description')).toBe('The spicytrade daily options brief for Aug 13, 2026: no trades, why AMD and MU were reviewed and left alone, with the morning\'s headlines.')
+    }), 'description')).toBe('The spicytrade daily options DD for Aug 13, 2026: no trades, why AMD and MU were reviewed and left alone, with the morning\'s links.')
     expect(briefArchiveHead().links).toEqual([{ href: 'https://spicy.trade/briefs', rel: 'canonical' }])
   })
 

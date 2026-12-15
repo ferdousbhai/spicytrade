@@ -16,7 +16,7 @@ const contract = JSON.parse(bytes) as {
 }
 
 it('keeps the publication fixture identical to the producer when checked out alongside it', () => {
-  expect(contract.version).toBe(2)
+  expect(contract.version).toBe(3)
   const sibling = new URL('../../spicy-workflow/test/fixtures/brief-contract.json', import.meta.url)
   if (existsSync(sibling)) expect(readFileSync(sibling, 'utf8')).toBe(bytes)
 })
@@ -39,9 +39,29 @@ it('holds the receiver symbol grammar to the shared accepted and refused cases',
 
 it('accepts exact envelope boundaries and refuses the next unit without truncation', () => {
   const { envelope: e } = contract
-  const recommendation = { symbol: 'AAPL', direction: 'bullish', trade: 'x'.repeat(e.trade), thesis: 'x'.repeat(e.thesis) }
+  const recommendation = {
+    symbol: 'AAPL',
+    direction: 'bullish',
+    trade: 'x'.repeat(e.trade),
+    horizon: 'x'.repeat(e.horizon),
+    variant: 'x'.repeat(e.variant),
+    killSwitch: 'x'.repeat(e.killSwitch),
+    thesis: 'x'.repeat(e.thesis),
+  }
+  const watch = {
+    symbol: 'NVDA',
+    direction: 'bullish',
+    thesis: 'x'.repeat(e.watchThesis),
+    trigger: 'x'.repeat(e.watchTrigger),
+  }
   const link = { url: 'https://news.example/', title: 'x'.repeat(e.linkTitle), snippet: 'x'.repeat(e.linkSnippet) }
-  const submission = { marketDate: '2026-10-15', model: 'x'.repeat(e.model), links: Array(e.links).fill(link), recommendations: Array(e.recommendations).fill(recommendation) }
+  const submission = {
+    marketDate: '2026-10-15',
+    model: 'x'.repeat(e.model),
+    links: Array(e.links).fill(link),
+    recommendations: Array(e.recommendations).fill(recommendation),
+    watching: Array(e.watching).fill(watch),
+  }
   expect(DailyBriefSubmissionSchema.parse(submission)).toEqual(submission)
   for (const changed of [
     { ...submission, model: submission.model + 'x' },
@@ -49,6 +69,12 @@ it('accepts exact envelope boundaries and refuses the next unit without truncati
     { ...submission, recommendations: [...submission.recommendations, recommendation] },
     { ...submission, recommendations: [{ ...recommendation, thesis: recommendation.thesis + 'x' }] },
     { ...submission, recommendations: [{ ...recommendation, trade: recommendation.trade + 'x' }] },
+    { ...submission, recommendations: [{ ...recommendation, horizon: recommendation.horizon + 'x' }] },
+    { ...submission, recommendations: [{ ...recommendation, variant: recommendation.variant + 'x' }] },
+    { ...submission, recommendations: [{ ...recommendation, killSwitch: recommendation.killSwitch + 'x' }] },
+    { ...submission, watching: [...submission.watching, watch] },
+    { ...submission, watching: [{ ...watch, thesis: watch.thesis + 'x' }] },
+    { ...submission, watching: [{ ...watch, trigger: watch.trigger + 'x' }] },
     { ...submission, links: [{ ...link, title: link.title + 'x' }] },
     { ...submission, links: [{ ...link, snippet: link.snippet + 'x' }] },
   ]) expect(DailyBriefSubmissionSchema.safeParse(changed).success).toBe(false)

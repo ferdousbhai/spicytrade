@@ -102,7 +102,7 @@ function NotFoundPage() {
   return (
     <SitePage title="Page not found">
       <section>
-        <p>Try <Link to="/watch">Watch</Link>, <Link to="/brief">Brief</Link>, or <Link to="/connect">Connect</Link>.</p>
+        <p>Try <Link to="/watch">Watch</Link>, <Link to="/dd">DD</Link>, or <Link to="/connect">Connect</Link>.</p>
       </section>
     </SitePage>
   )

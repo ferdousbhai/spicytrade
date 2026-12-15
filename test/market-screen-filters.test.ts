@@ -51,8 +51,9 @@ describe('MarketScreen screener filters and expected move', () => {
         ivIndex: 22,
         ivPercentile: 20,
         ivRank: 18,
-        price: 220,
+        price: 120,
         symbol: 'AAPL',
+        yearHigh: 200,
       })
       const brief: DailyBrief = {
         id: 'brief-2026-09-04',
@@ -72,6 +73,11 @@ describe('MarketScreen screener filters and expected move', () => {
 
       expect(screen.getByText('±11.8% (Sep 18, 2026)')).toBeTruthy()
 
+      fireEvent.click(screen.getByRole('button', { name: /Drawdown 30%\+/i }))
+      expect(screen.getAllByRole('row')).toHaveLength(2) // header + AAPL (-40% off high)
+      expect(screen.getByRole('button', { name: /^AAPL,/ })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /^NVDA,/ })).toBeNull()
+
       fireEvent.click(screen.getByRole('button', { name: /Cheap vol/i }))
       expect(screen.getAllByRole('row')).toHaveLength(2) // header + AAPL
       expect(screen.queryByRole('button', { name: /^NVDA,/ })).toBeNull()
@@ -85,11 +91,11 @@ describe('MarketScreen screener filters and expected move', () => {
       expect(screen.getByRole('button', { name: /^NVDA,/ })).toBeTruthy()
       expect(screen.queryByRole('button', { name: /^AAPL,/ })).toBeNull()
 
-      fireEvent.click(screen.getByRole('button', { name: /Today's brief/i }))
+      fireEvent.click(screen.getByRole('button', { name: /Today's DD/i }))
       expect(screen.getByRole('button', { name: /^NVDA,/ })).toBeTruthy()
 
       // Clicking the active filter toggles back to All.
-      fireEvent.click(screen.getByRole('button', { name: /Today's brief/i }))
+      fireEvent.click(screen.getByRole('button', { name: /Today's DD/i }))
       expect(screen.getAllByRole('row')).toHaveLength(3)
     } finally {
       vi.useRealTimers()

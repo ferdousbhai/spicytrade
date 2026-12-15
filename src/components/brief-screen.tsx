@@ -5,6 +5,7 @@ import { BRIEF_ARCHIVE_PATH } from '../domain/site'
 import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
 import { BriefReviewed } from './brief-review'
+import { BriefWatching } from './brief-watching'
 import { Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime, nyTime } from './ny-time'
 
@@ -29,11 +30,11 @@ function directionTone(value: number): 'up' | 'down' | 'flat' {
 }
 
 /**
- * The latest brief. Nothing on the site produces one: the private Workflow publishes it into the
- * store this reads from. Earlier days are not walked here; each has its own page in the archive
- * at `/briefs`, which is the one place the history lives.
+ * The latest DD (`/dd`): three clear tiers (Plays, Watching with concrete entry triggers, and
+ * Passed) alongside a sticky live-quote rail and primary source links. Earlier issues live in
+ * `/briefs`.
  *
- * A name opens in Watch only when it is in `listed`, the market this tab holds: a brief can name
+ * A name opens in Watch only when it is in `listed`, the market this tab holds: a DD can name
  * a symbol the watchlist does not carry, and selecting that one would fail.
  */
 export function BriefScreen({ latest, listed, onSymbol, tickers }: {
@@ -46,21 +47,47 @@ export function BriefScreen({ latest, listed, onSymbol, tickers }: {
     return (
       <div className="brief-screen">
         <section className="brief-empty">
-          <h2>No brief yet</h2>
-          <p>Publishes on the next trading morning.</p>
+          <h2>No DD yet</h2>
+          <p>
+            Publishes on the next trading morning.{' '}
+            <a href={BRIEF_ARCHIVE_PATH}>Browse archived briefs</a>
+          </p>
         </section>
       </div>
     )
   }
   const bySymbol = new Map((tickers ?? []).map((ticker) => [ticker.symbol, ticker]))
   const decisionBySymbol = new Map<string, string>()
-  for (const rec of latest.recommendations) decisionBySymbol.set(rec.symbol, 'Trade')
+  for (const rec of latest.recommendations) decisionBySymbol.set(rec.symbol, 'Play')
+  for (const watch of latest.watching ?? []) {
+    if (!decisionBySymbol.has(watch.symbol)) decisionBySymbol.set(watch.symbol, 'Watch')
+  }
   for (const rev of latest.reviewed ?? []) {
     if (!decisionBySymbol.has(rev.symbol)) decisionBySymbol.set(rev.symbol, rev.decision === 'hold' ? 'Held' : 'Pass')
   }
   const mentionedSymbols = [...decisionBySymbol.keys()]
   const showBriefIndex = Boolean(tickers && mentionedSymbols.length > 0)
+  const watchingCount = latest.watching?.length ?? 0
   const reviewedCount = latest.reviewed?.length ?? 0
+
+  const renderSymbolControl = (symbol: string) => (listed.has(symbol)
+    ? <button className="trade-link" onClick={() => onSymbol(symbol)} title={`Open ${symbol} in Watch`} type="button">{symbol}</button>
+    : symbol)
+
+  const renderQuote = (symbol: string) => {
+    const ticker = bySymbol.get(symbol)
+    if (!ticker) return null
+    const verdict = volatilityVerdict(ticker)
+    return (
+      <span className="brief-review-quote">
+        <strong>{formatMarketPrice(ticker.price)}</strong>
+        <span data-tone={directionTone(ticker.changePercent)}>{signedPercent(ticker.changePercent)}</span>
+        {ticker.ivRank !== undefined && (
+          <em className={`brief-iv-chip ${verdict}`}>IVR {formatMarketMetric(ticker.ivRank)}</em>
+        )}
+      </span>
+    )
+  }
 
   return (
     <div className="brief-screen">
@@ -71,10 +98,15 @@ export function BriefScreen({ latest, listed, onSymbol, tickers }: {
           </h2>
           <div className="brief-status-pills">
             <span className="brief-stat-pill" data-active={latest.recommendations.length > 0 ? 'true' : undefined}>
-              {latest.recommendations.length} {latest.recommendations.length === 1 ? 'trade' : 'trades'}
+              {latest.recommendations.length} {latest.recommendations.length === 1 ? 'play' : 'plays'}
             </span>
+            {watchingCount > 0 && (
+              <span className="brief-stat-pill" data-active="watch">
+                {watchingCount} watching
+              </span>
+            )}
             {reviewedCount > 0 && (
-              <span className="brief-stat-pill">{reviewedCount} reviewed</span>
+              <span className="brief-stat-pill">{reviewedCount} passed</span>
             )}
             {latest.links.length > 0 && (
               <span className="brief-stat-pill">{latest.links.length} sources</span>
@@ -82,60 +114,53 @@ export function BriefScreen({ latest, listed, onSymbol, tickers }: {
           </div>
         </div>
         {/* One quiet line under the day: when it was published, by which model, and the way to
-            the days before it. The cover already names the day, so a same-day publication shows
-            only its time; a later republication keeps its own date, since that is the point of
-            showing it. */}
+            earlier issues. The cover already names the day, so a same-day publication shows only
+            its time; a later republication keeps its own date. */}
         <p className="brief-meta">
           <time dateTime={latest.publishedAt} title="Published">{publishedLabel(latest)}</time>
           <span aria-hidden="true"> · </span>
           <span title="Generated by">{latest.model}</span>
           <span aria-hidden="true"> · </span>
-          <a href={BRIEF_ARCHIVE_PATH}>Earlier briefs</a>
+          <a href={BRIEF_ARCHIVE_PATH}>Archive</a>
         </p>
       </header>
-      {/* The trade lines speak for themselves, so the section is named for assistive technology
-          only; a day without one still says so in words, above the review that says why. */}
-      <section aria-label="Trades" className="brief-trades" data-empty={latest.recommendations.length === 0 ? 'true' : undefined}>
-        {latest.recommendations.length === 0 && (
-          <div className="brief-no-trades">
-            <h2>No trades</h2>
-            <p>Discipline held — setups reviewed below did not clear risk/reward.</p>
-          </div>
-        )}
-        {latest.recommendations.map((recommendation, index) => (
-          <RecommendationCard
-            key={`${recommendation.symbol}-${index}`}
-            onSymbol={listed.has(recommendation.symbol) ? onSymbol : undefined}
-            recommendation={recommendation}
-          />
-        ))}
-      </section>
-      <BriefReviewed
-        name={(symbol) => (listed.has(symbol)
-          ? <button className="trade-link" onClick={() => onSymbol(symbol)} title={`Open ${symbol} in Watch`} type="button">{symbol}</button>
-          : symbol)}
-        quote={(symbol) => {
-          const ticker = bySymbol.get(symbol)
-          if (!ticker) return null
-          const verdict = volatilityVerdict(ticker)
-          return (
-            <span className="brief-review-quote">
-              <strong>{formatMarketPrice(ticker.price)}</strong>
-              <span data-tone={directionTone(ticker.changePercent)}>{signedPercent(ticker.changePercent)}</span>
-              {ticker.ivRank !== undefined && (
-                <em className={`brief-iv-chip ${verdict}`}>IVR {formatMarketMetric(ticker.ivRank)}</em>
-              )}
-            </span>
-          )
-        }}
-        reviewed={latest.reviewed}
-      />
+      <div className="brief-main">
+        {/* Plays come first; on a day with none, keep the notice slim so Watching stays above the fold. */}
+        <section aria-label="Plays" className="brief-trades" data-empty={latest.recommendations.length === 0 ? 'true' : undefined}>
+          {latest.recommendations.length === 0 && (
+            <div className="brief-no-trades">
+              <h2>No active plays</h2>
+              <p>
+                {watchingCount > 0
+                  ? `${watchingCount} asymmetric ${watchingCount === 1 ? 'setup' : 'setups'} on watch below.`
+                  : 'No setups cleared risk/reward at the open.'}
+              </p>
+            </div>
+          )}
+          {latest.recommendations.map((recommendation, index) => (
+            <RecommendationCard
+              key={`${recommendation.symbol}-${index}`}
+              onSymbol={listed.has(recommendation.symbol) ? onSymbol : undefined}
+              recommendation={recommendation}
+            />
+          ))}
+        </section>
+        <BriefWatching
+          name={renderSymbolControl}
+          quote={renderQuote}
+          watching={latest.watching}
+        />
+        <BriefReviewed
+          name={renderSymbolControl}
+          quote={renderQuote}
+          reviewed={latest.reviewed}
+        />
+      </div>
       <div className="brief-rail">
-        <BriefHeadlines links={latest.links} />
         {showBriefIndex && (
-          <section aria-label="Brief tickers live snapshot" className="brief-tickers-panel">
+          <section aria-label="DD tickers live snapshot" className="brief-tickers-panel">
             <div className="brief-section-head">
-              <h2>In this brief</h2>
+              <h2>In this DD</h2>
               <span className="brief-count-pill">{mentionedSymbols.length}</span>
             </div>
             <ul className="brief-tickers-list">
@@ -158,9 +183,10 @@ export function BriefScreen({ latest, listed, onSymbol, tickers }: {
                     <button
                       className="brief-ticker-row"
                       onClick={() => onSymbol(symbol)}
+                      title={`${symbol} · ${decision}`}
                       type="button"
                     >
-                      <span className="brief-ticker-sym">{symbol}</span>
+                      <span className="brief-ticker-sym" data-tier={decision?.toLowerCase()}>{symbol}</span>
                       <span className="brief-ticker-price">{formatMarketPrice(ticker.price)}</span>
                       <span className="brief-ticker-change" data-tone={directionTone(ticker.changePercent)}>
                         {signedPercent(ticker.changePercent)}
@@ -175,8 +201,9 @@ export function BriefScreen({ latest, listed, onSymbol, tickers }: {
             </ul>
           </section>
         )}
+        <BriefHeadlines links={latest.links} />
       </div>
-      {/* Said once, at the foot of the brief. */}
+      {/* Said once, at the foot of the DD. */}
       <Disclaimer className="brief-footer" />
     </div>
   )

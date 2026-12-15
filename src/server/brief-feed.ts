@@ -21,6 +21,10 @@ function briefSummary(brief: DailyBrief): string {
   } else {
     parts.push('No trades.')
   }
+  const watching = brief.watching ?? []
+  if (watching.length) {
+    parts.push(`Watching ${watching.map((entry) => entry.symbol).join(', ')}.`)
+  }
   const reviewed = brief.reviewed ?? []
   if (reviewed.length) {
     parts.push(`Reviewed ${reviewed.map((entry) => entry.symbol).join(', ')}.`)

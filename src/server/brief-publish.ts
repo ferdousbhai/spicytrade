@@ -4,17 +4,18 @@ import { publishDailyBrief } from './daily-brief-store'
 import { type AppEnv } from './env'
 import { internalWatchlistWriter } from './internal-watchlist'
 
-/** Distinct symbols named anywhere in a published brief: recommendations first, then reviewed. */
-function briefSymbols(brief: Pick<DailyBrief, 'recommendations' | 'reviewed'>): string[] {
+/** Distinct symbols named anywhere in a published brief: recommendations, watching, then reviewed. */
+function briefSymbols(brief: Pick<DailyBrief, 'recommendations' | 'reviewed' | 'watching'>): string[] {
   return [...new Set([
     ...brief.recommendations.map((recommendation) => recommendation.symbol),
+    ...(brief.watching ?? []).map((entry) => entry.symbol),
     ...(brief.reviewed ?? []).map((review) => review.symbol),
   ])]
 }
 
 /**
  * Store a daily brief and admit every symbol it names into the shared watchlist as prunable
- * `agent-discussion` provenance so `/brief`, `/watch`, and `/options/$symbol` carry live quotes
+ * `agent-discussion` provenance so `/dd`, `/watch`, and `/options/$symbol` carry live quotes
  * and IV metrics for every researched ticker without displacing curated or protected rows.
  *
  * Watchlist admission is best-effort after the brief commits: a transient watchlist failure is
@@ -42,6 +43,7 @@ export async function publishBrief(
     id: brief.id,
     recommendations: brief.recommendations.length,
     reviewed: brief.reviewed?.length ?? 0,
+    watching: brief.watching?.length ?? 0,
     watchlistAdmitted,
   }))
   return { id: brief.id, publishedAt: brief.publishedAt }

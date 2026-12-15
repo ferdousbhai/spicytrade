@@ -34,12 +34,16 @@ export type BriefPageData = {
   symbolsWithPages: string[]
 }
 
-/** One line of the archive index: a published market date, the names traded and the names reviewed. */
+/** One line of the archive index: a published market date, the names traded, watched, and reviewed. */
 export type BriefArchiveEntry = {
+  /** True on pre-DD legacy briefs archived when `/dd` launched fresh. */
+  archived?: boolean
   marketDate: string
   /** Each name once, in the brief's order; empty on a brief stored before reviews were sent. */
   reviewed: string[]
   symbols: string[]
+  /** Setups on watch; omitted when empty. */
+  watching?: string[]
 }
 
 /**

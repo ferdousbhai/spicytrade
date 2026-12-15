@@ -17,7 +17,7 @@ import {
 import { equitySymbolFromModelText } from '../domain/instrument'
 import { RecommendationCard } from './brief-card'
 import { cn } from '#/lib/utils'
-import { type BriefRecommendation, type DailyBrief } from '../domain/brief'
+import { type BriefRecommendation, type BriefWatch, type DailyBrief } from '../domain/brief'
 import { latestSessionCandles, REGULAR_SESSION_MS, type CandlePoint } from '../domain/candle'
 import {
   catalystCountdown,
@@ -453,8 +453,14 @@ function focusTape(ticker: Ticker, marketDay: string): TapeCell[] {
 
 /** Two weekly option cycles: the window where pre-earnings IV expansion and crush matter most. */
 const EARNINGS_WINDOW_DAYS = 14
+/** Drawdown threshold from 52-week high for deep-value / turnaround LEAPS screening. */
+const DRAWDOWN_THRESHOLD_RATIO = 0.7
 
-type WatchFilter = 'all' | 'brief' | 'earnings' | 'cheap' | 'crush'
+type WatchFilter = 'all' | 'brief' | 'drawdown' | 'earnings' | 'cheap' | 'crush'
+
+function isDeepDrawdown(ticker: Pick<Ticker, 'price' | 'yearHigh'>): boolean {
+  return ticker.yearHigh !== undefined && ticker.yearHigh > 0 && ticker.price <= ticker.yearHigh * DRAWDOWN_THRESHOLD_RATIO
+}
 
 function hasUpcomingEarnings(ticker: Ticker, catalysts: readonly Catalyst[], marketDay: string): boolean {
   if (ticker.earningsDate) {
@@ -478,6 +484,7 @@ function matchesWatchFilter(
   switch (filter) {
     case 'all': return true
     case 'brief': return briefSymbols.has(ticker.symbol)
+    case 'drawdown': return isDeepDrawdown(ticker)
     case 'earnings': return hasUpcomingEarnings(ticker, catalysts, marketDay)
     case 'cheap': return volatilityVerdict(ticker) === 'cheap'
     case 'crush': return isCrushRisk(ticker)
@@ -629,10 +636,29 @@ function RecommendationSection({ marketDate, recommendation }: { marketDate: str
     <section aria-labelledby="focus-recommendation-title" className="focus-recommendation">
       <header className="focus-eyebrow">
         <h3 id="focus-recommendation-title">
-          Recommendation <time dateTime={marketDate}>{formatCalendarDay(marketDate)}</time>
+          DD play <time dateTime={marketDate}>{formatCalendarDay(marketDate)}</time>
         </h3>
       </header>
       <RecommendationCard recommendation={recommendation} />
+      <Disclaimer className="focus-disclaimer" />
+    </section>
+  )
+}
+
+/** A setup from the standing DD's Watching tier, shown when the reader inspects that name on Watch. */
+function WatchSetupSection({ marketDate, watch }: { marketDate: string; watch: BriefWatch }) {
+  return (
+    <section aria-labelledby="focus-watch-title" className="focus-watch">
+      <header className="focus-eyebrow">
+        <h3 id="focus-watch-title">
+          On watch <time dateTime={marketDate}>{formatCalendarDay(marketDate)}</time>
+        </h3>
+      </header>
+      <p className="brief-watch-thesis">{watch.thesis}</p>
+      <p className="brief-watch-trigger">
+        <span>Trigger</span>
+        {watch.trigger}
+      </p>
       <Disclaimer className="focus-disclaimer" />
     </section>
   )
@@ -1041,6 +1067,7 @@ export function MarketScreen({
   const pinned = useMemo(() => new Set(pinnedSymbols), [pinnedSymbols])
   const briefSymbols = useMemo(() => new Set([
     ...(brief?.recommendations.map((entry) => entry.symbol) ?? []),
+    ...(brief?.watching?.map((entry) => entry.symbol) ?? []),
     ...(brief?.reviewed?.map((entry) => entry.symbol) ?? []),
   ]), [brief])
   const tickersBySymbol = useMemo(() => {
@@ -1097,11 +1124,13 @@ export function MarketScreen({
   const nextCatalysts = useMemo(() => nextCatalystsBySymbol(visibleCatalysts, now), [now, visibleCatalysts])
   const filterCounts = useMemo(() => {
     let briefCount = 0
+    let drawdownCount = 0
     let earningsCount = 0
     let cheapCount = 0
     let crushCount = 0
     for (const ticker of baseWatchTickers) {
       if (briefSymbols.has(ticker.symbol)) briefCount += 1
+      if (isDeepDrawdown(ticker)) drawdownCount += 1
       if (hasUpcomingEarnings(ticker, visibleCatalysts, marketDay)) earningsCount += 1
       if (volatilityVerdict(ticker) === 'cheap') cheapCount += 1
       if (isCrushRisk(ticker)) crushCount += 1
@@ -1111,6 +1140,7 @@ export function MarketScreen({
       brief: briefCount,
       cheap: cheapCount,
       crush: crushCount,
+      drawdown: drawdownCount,
       earnings: earningsCount,
     }
   }, [baseWatchTickers, briefSymbols, marketDay, visibleCatalysts])
@@ -1141,6 +1171,7 @@ export function MarketScreen({
   const selectedCopy = verdictCopy[selectedVerdict]
   const selectedAsset = assetLabel(selected)
   const briefRecommendation = brief?.recommendations.find((recommendation) => recommendation.symbol === selected.symbol)
+  const briefWatch = briefRecommendation ? undefined : brief?.watching?.find((entry) => entry.symbol === selected.symbol)
   const selectedTape = focusTape(selected, marketDay)
   // Two ages, because they are two facts: the quote moves with the market, while the provider
   // recomputes volatility and liquidity on its own schedule and can leave them hours behind.
@@ -1231,6 +1262,7 @@ export function MarketScreen({
               numbers in a band beside the instrument instead. */}
           <div className="focus-flow">
             {brief && briefRecommendation && <RecommendationSection marketDate={brief.marketDate} recommendation={briefRecommendation} />}
+            {brief && briefWatch && <WatchSetupSection marketDate={brief.marketDate} watch={briefWatch} />}
             <CatalystRunway
               catalysts={visibleCatalysts}
               confirmedEmpty={catalystSearch.confirmedEmpty}
@@ -1288,7 +1320,8 @@ export function MarketScreen({
 
   const filterChips: ReadonlyArray<{ count: number; id: WatchFilter; label: string }> = [
     { count: filterCounts.all, id: 'all', label: 'All' },
-    ...(briefSymbols.size > 0 ? [{ count: filterCounts.brief, id: 'brief' as const, label: "Today's brief" }] : []),
+    ...(briefSymbols.size > 0 ? [{ count: filterCounts.brief, id: 'brief' as const, label: "Today's DD" }] : []),
+    { count: filterCounts.drawdown, id: 'drawdown', label: 'Drawdown 30%+' },
     { count: filterCounts.earnings, id: 'earnings', label: `Earnings < ${EARNINGS_WINDOW_DAYS}d` },
     { count: filterCounts.cheap, id: 'cheap', label: 'Cheap vol' },
     { count: filterCounts.crush, id: 'crush', label: 'Crush risk' },

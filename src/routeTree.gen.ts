@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthorizeRouteImport } from './routes/authorize'
+import { Route as BriefRouteImport } from './routes/brief'
 import { Route as DisclosuresRouteImport } from './routes/disclosures'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
@@ -20,8 +21,8 @@ import { Route as RecommendationsRouteImport } from './routes/recommendations'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TermsRouteImport } from './routes/terms'
-import { Route as AppBriefRouteImport } from './routes/_app.brief'
 import { Route as AppConnectRouteImport } from './routes/_app.connect'
+import { Route as AppDdRouteImport } from './routes/_app.dd'
 import { Route as AppWatchRouteImport } from './routes/_app.watch'
 import { Route as ApiAgentLoginsRouteImport } from './routes/api.agent-logins'
 import { Route as ApiFavoritesRouteImport } from './routes/api.favorites'
@@ -65,6 +66,11 @@ const AuthorizeRoute = AuthorizeRouteImport.update({
   path: '/authorize',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BriefRoute = BriefRouteImport.update({
+  id: '/brief',
+  path: '/brief',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DisclosuresRoute = DisclosuresRouteImport.update({
   id: '/disclosures',
   path: '/disclosures',
@@ -105,14 +111,14 @@ const TermsRoute = TermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppBriefRoute = AppBriefRouteImport.update({
-  id: '/brief',
-  path: '/brief',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppConnectRoute = AppConnectRouteImport.update({
   id: '/connect',
   path: '/connect',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDdRoute = AppDdRouteImport.update({
+  id: '/dd',
+  path: '/dd',
   getParentRoute: () => AppRoute,
 } as any)
 const AppWatchRoute = AppWatchRouteImport.update({
@@ -263,6 +269,7 @@ const ApiBrokersTastytradeTokenRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/authorize': typeof AuthorizeRouteWithChildren
+  '/brief': typeof BriefRoute
   '/disclosures': typeof DisclosuresRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
@@ -271,8 +278,8 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
-  '/brief': typeof AppBriefRoute
   '/connect': typeof AppConnectRoute
+  '/dd': typeof AppDdRoute
   '/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -304,6 +311,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/brief': typeof BriefRoute
   '/disclosures': typeof DisclosuresRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
@@ -312,8 +320,8 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
-  '/brief': typeof AppBriefRoute
   '/connect': typeof AppConnectRoute
+  '/dd': typeof AppDdRoute
   '/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -348,6 +356,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/authorize': typeof AuthorizeRouteWithChildren
+  '/brief': typeof BriefRoute
   '/disclosures': typeof DisclosuresRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
@@ -356,8 +365,8 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
-  '/_app/brief': typeof AppBriefRoute
   '/_app/connect': typeof AppConnectRoute
+  '/_app/dd': typeof AppDdRoute
   '/_app/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -392,6 +401,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/authorize'
+    | '/brief'
     | '/disclosures'
     | '/llms-full.txt'
     | '/llms.txt'
@@ -400,8 +410,8 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/terms'
-    | '/brief'
     | '/connect'
+    | '/dd'
     | '/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -433,6 +443,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/brief'
     | '/disclosures'
     | '/llms-full.txt'
     | '/llms.txt'
@@ -441,8 +452,8 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/terms'
-    | '/brief'
     | '/connect'
+    | '/dd'
     | '/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -476,6 +487,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_app'
     | '/authorize'
+    | '/brief'
     | '/disclosures'
     | '/llms-full.txt'
     | '/llms.txt'
@@ -484,8 +496,8 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/terms'
-    | '/_app/brief'
     | '/_app/connect'
+    | '/_app/dd'
     | '/_app/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -520,6 +532,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   AuthorizeRoute: typeof AuthorizeRouteWithChildren
+  BriefRoute: typeof BriefRoute
   DisclosuresRoute: typeof DisclosuresRoute
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
@@ -575,6 +588,13 @@ declare module '@tanstack/react-router' {
       path: '/authorize'
       fullPath: '/authorize'
       preLoaderRoute: typeof AuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/brief': {
+      id: '/brief'
+      path: '/brief'
+      fullPath: '/brief'
+      preLoaderRoute: typeof BriefRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/disclosures': {
@@ -633,18 +653,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/brief': {
-      id: '/_app/brief'
-      path: '/brief'
-      fullPath: '/brief'
-      preLoaderRoute: typeof AppBriefRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/connect': {
       id: '/_app/connect'
       path: '/connect'
       fullPath: '/connect'
       preLoaderRoute: typeof AppConnectRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/dd': {
+      id: '/_app/dd'
+      path: '/dd'
+      fullPath: '/dd'
+      preLoaderRoute: typeof AppDdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/watch': {
@@ -847,14 +867,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
-  AppBriefRoute: typeof AppBriefRoute
   AppConnectRoute: typeof AppConnectRoute
+  AppDdRoute: typeof AppDdRoute
   AppWatchRoute: typeof AppWatchRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppBriefRoute: AppBriefRoute,
   AppConnectRoute: AppConnectRoute,
+  AppDdRoute: AppDdRoute,
   AppWatchRoute: AppWatchRoute,
 }
 
@@ -890,6 +910,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   AuthorizeRoute: AuthorizeRouteWithChildren,
+  BriefRoute: BriefRoute,
   DisclosuresRoute: DisclosuresRoute,
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,

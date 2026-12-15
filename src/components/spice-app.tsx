@@ -209,7 +209,7 @@ export function SpiceApp() {
         </div>
         <nav aria-label="Primary navigation" className="bottom-nav items-center text-muted-foreground">
           <PrimaryLink icon={<Gauge />} label="Watch" to={WATCH_PATH} />
-          <PrimaryLink icon={<Newspaper />} label="Brief" to="/brief" />
+          <PrimaryLink icon={<Newspaper />} label="DD" to="/dd" />
           <PrimaryLink icon={<Plug />} label="Connect" to="/connect" />
         </nav>
       </div>

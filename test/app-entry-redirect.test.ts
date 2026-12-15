@@ -10,6 +10,7 @@ import {
 import { expect, it } from 'vitest'
 
 import { Route as AppRoute } from '../src/routes/_app'
+import { Route as BriefRedirectRoute } from '../src/routes/brief'
 import { Route as EntryRoute } from '../src/routes/index'
 import { Route as RecommendationsRoute } from '../src/routes/recommendations'
 
@@ -57,7 +58,7 @@ it('uses a permanent 301 redirect from the root so crawlers index /watch as cano
 it('keeps the snapshot preload alongside canonical and social metadata in the app shell head', () => {
   for (const [path, title] of [
     ['/watch', 'Watch | spicytrade'],
-    ['/brief', 'Brief | spicytrade'],
+    ['/dd', 'DD | spicytrade'],
     ['/connect', 'Connect | spicytrade'],
   ] as const) {
     // SAFETY: `_app` `head` reads only the last matched route's `fullPath`.
@@ -76,16 +77,31 @@ it('keeps the snapshot preload alongside canonical and social metadata in the ap
   }
 })
 
-it('forwards the Brief view\'s old address, query and fragment kept, without leaving it in history', async () => {
-  const root = createRootRoute()
-  // SAFETY: as above, the bare root stands in for the generated tree's parent.
-  const old = RecommendationsRoute.update({ getParentRoute: () => root, id: '/recommendations', path: '/recommendations' } as never)
-  const brief = createRoute({ getParentRoute: () => root, path: '/brief' })
-  const history = createMemoryHistory({ initialEntries: ['/recommendations?from=bookmark#brief-headlines-title'] })
-  const router = createRouter({ history, routeTree: root.addChildren([old, brief]) })
-  await router.load()
-  expect(router.state.location.pathname).toBe('/brief')
-  expect(router.state.location.searchStr).toBe('?from=bookmark')
-  expect(router.state.location.hash).toBe('brief-headlines-title')
-  expect(history.length).toBe(1)
+it('forwards legacy /brief and /recommendations addresses permanently to /dd, keeping query and fragment', async () => {
+  for (const [oldRoute, id, path, initial] of [
+    [BriefRedirectRoute, '/brief', '/brief', '/brief?from=bookmark#brief-watching-title'],
+    [RecommendationsRoute, '/recommendations', '/recommendations', '/recommendations?from=bookmark#brief-headlines-title'],
+  ] as const) {
+    const root = createRootRoute()
+    // SAFETY: as above, the bare root stands in for the generated tree's parent.
+    const old = oldRoute.update({ getParentRoute: () => root, id, path } as never)
+    const dd = createRoute({ getParentRoute: () => root, path: '/dd' })
+    const history = createMemoryHistory({ initialEntries: [initial] })
+    const router = createRouter({ history, routeTree: root.addChildren([old, dd]) })
+    await router.load()
+    expect(router.state.location.pathname).toBe('/dd')
+    expect(router.state.location.searchStr).toBe('?from=bookmark')
+    expect(router.state.location.hash).toBe(initial.split('#')[1])
+    expect(history.length).toBe(1)
+
+    let caught: unknown
+    try {
+      // SAFETY: `beforeLoad` reads only `location.hash` and `location.search` to build the redirect.
+      oldRoute.options.beforeLoad?.({ location: { hash: '', search: {} } } as never)
+    } catch (thrown) {
+      caught = thrown
+    }
+    expect(isRedirect(caught)).toBe(true)
+    expect(isRedirect(caught) && caught.status).toBe(301)
+  }
 })
