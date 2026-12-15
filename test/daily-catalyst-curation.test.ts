@@ -197,12 +197,15 @@ describe('daily catalyst curation', () => {
     }
   })
 
-  it('prioritizes stale SPY/QQQ macro benchmarks and duplicate-heavy symbols, then rotates after audit', async () => {
+  it('prioritizes stale SPY macro benchmark and duplicate-heavy symbols, respects origin priority and recent Gemini runs, then rotates after audit', async () => {
     const store = await migrationStore()
     vi.spyOn(console, 'info').mockImplementation(() => undefined)
     try {
       const env: AppEnv = { DB: store.database }
-      await ensureInternalWatchlistSymbols(env, ['SPY', 'NVDA', 'AAPL', 'MSFT', 'DEAD'], 'owner', NOW)
+      await ensureInternalWatchlistSymbols(env, ['SPY', 'NVDA', 'DEAD'], 'owner', NOW)
+      await ensureInternalWatchlistSymbols(env, ['MSFT'], 'trade-intent', NOW)
+      await ensureInternalWatchlistSymbols(env, ['AAPL'], 'visitor-search', NOW)
+      await ensureInternalWatchlistSymbols(env, ['AMD'], 'agent-discussion', NOW)
       // Mark DEAD inactive in instrument catalog so curation skips it.
       store.sqlite.prepare(
         `INSERT INTO instrument_catalog
@@ -210,7 +213,13 @@ describe('daily catalyst curation', () => {
          VALUES ('DEAD', 'Equity', 0, 'Delisted Corp', ?, ?, ?, ?)`,
       ).run(NOW.toISOString(), NOW.toISOString(), NOW.toISOString(), NOW.toISOString())
 
-      // Give NVDA two same-day rows so it jumps ahead of AAPL.
+      // Mark AMD as recently searched by on-demand Gemini so never-searched symbols go ahead of it.
+      store.sqlite.prepare(
+        `INSERT INTO catalyst_runs (symbol, source_provider, status, ran_at, catalyst_count)
+         VALUES ('AMD', 'gemini', 'complete', ?, 1)`,
+      ).run(NOW.toISOString())
+
+      // Give NVDA two same-day rows so it jumps ahead of MSFT/AAPL.
       await persistResearchCatalysts(env, 'gemini', [
         {
           confidence: 'estimated',
@@ -238,14 +247,16 @@ describe('daily catalyst curation', () => {
         },
       ], NOW)
 
-      const firstBatch = await selectStaleWatchlistForCuration(env, { excludeSymbols: ['MSFT'], limit: 3 }, NOW)
-      expect(firstBatch.map((entry) => entry.symbol)).toEqual(['SPY', 'NVDA', 'AAPL'])
+      // SPY (stale macro) -> NVDA (duplicate-heavy) -> MSFT (trade-intent beats visitor-search AAPL) -> AAPL -> AMD (recently searched).
+      const firstBatch = await selectStaleWatchlistForCuration(env, { limit: 5 }, NOW)
+      expect(firstBatch.map((entry) => entry.symbol)).toEqual(['SPY', 'NVDA', 'MSFT', 'AAPL', 'AMD'])
       expect(firstBatch[1]?.catalysts).toHaveLength(2)
 
-      // Stamp SPY and NVDA as audited -> next pick rotates to AAPL and MSFT, skipping SPY until 7d passes.
+      // Stamp SPY and NVDA as audited -> next pick rotates to unaudited MSFT and AAPL ahead of
+      // audited NVDA and Gemini-searched AMD, skipping SPY until 7d passes.
       await applyDailyCatalystCuration(env, { auditedSymbols: ['SPY', 'NVDA'] }, NOW)
       const secondBatch = await selectStaleWatchlistForCuration(env, { limit: 2 }, new Date('2026-12-16T12:00:00.000Z'))
-      expect(secondBatch.map((entry) => entry.symbol)).toEqual(['AAPL', 'MSFT'])
+      expect(secondBatch.map((entry) => entry.symbol)).toEqual(['MSFT', 'AAPL'])
     } finally {
       store.close()
     }

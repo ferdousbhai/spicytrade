@@ -38,15 +38,16 @@ const MAX_CURATION_READ_SYMBOLS = 50
 /** Daily post-DD stale-watchlist sweep budget (weekly macro SPY/QQQ + stale watchlist names). */
 const MAX_STALE_WATCHLIST_LIMIT = 8
 const DEFAULT_STALE_WATCHLIST_LIMIT = 6
-/** Macro benchmarks (`SPY`, `QQQ`) refresh their FOMC/CPI/jobs calendar once per week. */
+/** Macro benchmark (`SPY`) refreshes its FOMC/CPI/jobs calendar once per week. */
 const MACRO_REFRESH_INTERVAL_DAYS = 7
-const MACRO_BENCHMARK_SYMBOLS = ['SPY', 'QQQ'] as const
+const MACRO_BENCHMARK_SYMBOLS = ['SPY'] as const
 
 const MAX_CURATION_ADDITIONS = 30
 const MAX_CURATION_RETIREMENTS = 30
 const MAX_AUDITED_SYMBOLS = 50
-/** Concurrent Browser Rendering page-read budget for one daily curation batch. */
+/** Browser Rendering page-read budget and concurrent-session bound for one daily curation batch. */
 const MAX_CURATION_PAGES = 20
+const MAX_CONCURRENT_CURATION_PAGES = 4
 /** Matches the `catalysts.retired_reason` CHECK in migration 0061. */
 const MAX_RETIREMENT_REASON_LENGTH = 240
 
@@ -196,7 +197,7 @@ const StaleCandidateRowSchema = z.object({
 })
 
 /**
- * Pick stale high-priority watchlist symbols (plus SPY/QQQ weekly for macro FOMC/CPI/jobs dates)
+ * Pick stale high-priority watchlist symbols (plus SPY weekly for macro FOMC/CPI/jobs dates)
  * for the post-DD curation pass, returning each symbol alongside its current site catalysts.
  */
 export async function selectStaleWatchlistForCuration(
@@ -237,9 +238,12 @@ export async function selectStaleWatchlistForCuration(
         CASE w.origin
           WHEN 'owner' THEN 0
           WHEN 'trade-intent' THEN 1
-          WHEN 'seed-private' THEN 2
-          WHEN 'seed-popular' THEN 3
-          ELSE 4
+          WHEN 'position-sync' THEN 1
+          WHEN 'scheduled-research' THEN 1
+          WHEN 'agent-discussion' THEN 2
+          WHEN 'tastytrade-seed' THEN 3
+          WHEN 'visitor-search' THEN 4
+          ELSE 5
         END ASC,
         w.symbol ASC
       LIMIT ?`,
@@ -322,15 +326,17 @@ export async function applyDailyCatalystCuration(
     const toRead = [...new Set(cited.map(({ sourceUrl }) => sourceUrl))].slice(0, MAX_CURATION_PAGES)
     const pages = new Map<string, ReadPage>()
     const unopened = new Set<string>()
-    const reads = await Promise.all(toRead.map(async (key) => ({
-      key,
-      read: await retainCitedPages(browser, [{ sourceUrl: key }], [0]),
-    })))
-    for (const { key, read } of reads) {
-      const page = read.retained.get(key)
-      if (page === undefined) unopened.add(key)
-      else pages.set(key, page)
-    }
+    let nextRead = 0
+    await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_CURATION_PAGES, toRead.length) }, async () => {
+      while (nextRead < toRead.length) {
+        const key = toRead[nextRead++]
+        if (key === undefined) break
+        const read = await retainCitedPages(browser, [{ sourceUrl: key }], [0])
+        const page = read.retained.get(key)
+        if (page === undefined) unopened.add(key)
+        else pages.set(key, page)
+      }
+    }))
 
     const candidates: ResearchCatalystCandidate[] = []
     const sources: Array<{ sourceUrl: string }> = []
@@ -359,20 +365,30 @@ export async function applyDailyCatalystCuration(
   const retirementStatements: D1PreparedStatement[] = []
   const instant = now.toISOString()
 
+  const uniqueRetireIds = [...new Set(retirements.map((entry) => entry.id))]
+  const existingById = new Map<string, z.infer<typeof RetirementLookupSchema>>()
+  if (uniqueRetireIds.length > 0) {
+    const lookup = await db.prepare(
+      `SELECT id, source_provider, retired_at
+         FROM catalysts
+        WHERE id IN (SELECT value FROM json_each(?))`,
+    ).bind(JSON.stringify(uniqueRetireIds)).all()
+    for (const row of RetirementLookupSchema.array().parse(lookup.results ?? [])) {
+      existingById.set(row.id, row)
+    }
+  }
+
   for (const entry of retirements) {
     if (seenRetireIds.has(entry.id)) {
       rejectedRetirements.push(`${entry.id}: duplicate retirement`)
       continue
     }
     seenRetireIds.add(entry.id)
-    const existing = await db.prepare(
-      'SELECT id, source_provider, retired_at FROM catalysts WHERE id = ?',
-    ).bind(entry.id).first()
-    if (!existing) {
+    const row = existingById.get(entry.id)
+    if (!row) {
       rejectedRetirements.push(`${entry.id}: not found`)
       continue
     }
-    const row = RetirementLookupSchema.parse(existing)
     if (row.source_provider === 'tastytrade') {
       rejectedRetirements.push(`${entry.id}: broker-managed rows cannot be retired`)
       continue
