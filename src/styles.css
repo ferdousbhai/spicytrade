@@ -870,6 +870,17 @@ body::after {
   .top-actions .last-updated { display: none; }
 }
 
+/* Between 960px and 1119px the sticky 360px focus rail leaves 562-721px for the table;
+   drop the 720px floor and liquidity column so Instrument, Price, Volume, and IV rank fit
+   cleanly with zero horizontal clipping. */
+@media (max-width: 1119px) and (min-width: 960px) {
+  .premium-data-table { min-width: 0; }
+  .premium-data-table .liquidity-cell { display: none; }
+  .premium-data-table .price-cell { width: 152px; }
+  .premium-data-table .premium-cell { width: 144px; }
+  .premium-data-table .volume-cell { width: 62px; }
+}
+
 @media (min-width: 1120px) {
   .premium-data-table .year-cell { display: table-cell; width: 92px; text-align: right; }
   .premium-data-table .year-cell strong { display: block; margin-top: 4px; font-size: 11px; }
@@ -1252,6 +1263,7 @@ body::after {
 .site-page[data-layout="editorial"] .site-title { align-self: start; position: sticky; top: calc(var(--chrome-height) + 24px); }
 .site-title h1 { font-size: 32px; font-weight: 700; line-height: 1.05; letter-spacing: -.03em; }
 .site-title-copy > p { margin: 8px 0 0; color: var(--ink-muted); font-size: 13.5px; line-height: 1.5; }
+.site-prose { min-width: 0; }
 .site-prose > section { padding: 0 0 24px; margin: 0 0 24px; border-bottom: 1px solid var(--hairline); }
 .site-prose h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; color: var(--text); }
 .site-prose p { max-width: 68ch; color: var(--ink-muted); font-size: 13.5px; line-height: 1.65; }
@@ -1259,7 +1271,7 @@ body::after {
 .site-prose .site-effective { margin: 0 0 20px; color: var(--ink-faint); font: 11.5px/1.4 var(--mono); }
 
 /* Wide studio layout (/options/$symbol) */
-.site-page[data-layout="wide"] .site-content { display: grid; gap: 16px; padding-block: 18px 28px; }
+.site-page[data-layout="wide"] .site-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 18px 28px; }
 .site-page[data-layout="wide"] .site-title {
   padding: 16px 20px;
   border: 1px solid var(--hairline);
@@ -1300,13 +1312,14 @@ body::after {
 .symbol-range-bar { width: 64px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; display: block; }
 .symbol-range-bar > span { display: block; height: 100%; background: var(--brand); }
 
-.symbol-studio-grid { display: grid; gap: 16px; align-items: start; }
+.symbol-studio-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (min-width: 1020px) {
   .symbol-studio-grid { grid-template-columns: minmax(0, 1.18fr) minmax(340px, .82fr); }
   .symbol-studio-aside { position: sticky; top: calc(var(--chrome-height) + 16px); }
 }
-.symbol-studio-main { display: grid; gap: 16px; min-width: 0; }
+.symbol-studio-main, .symbol-studio-aside { display: grid; gap: 16px; min-width: 0; }
 .symbol-card, .structure-explorer {
+  min-width: 0;
   padding: 16px 18px;
   border: 1px solid var(--hairline);
   border-radius: 10px;
@@ -1351,6 +1364,7 @@ body::after {
 .symbol-readings-grid dt { font: 500 10px/1.1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
 .symbol-readings-grid dd { text-align: left; font: 500 12px/1.3 var(--mono); color: var(--text); overflow-wrap: anywhere; }
 @media (max-width: 640px) {
+  .symbol-card-head .public-page-meta { white-space: normal; }
   .symbol-readings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .symbol-readings-grid > div[data-span="3"] { grid-column: span 2; }
 }
@@ -1473,6 +1487,7 @@ body::after {
   .site-meta-nav { justify-content: flex-start; gap: 6px 14px; }
   .site-page[data-layout="editorial"] .site-content { display: block; padding-block: 24px 40px; }
   .site-page[data-layout="editorial"] .site-title { position: static; margin-bottom: 24px; }
+  .symbol-hero-price { align-items: flex-start; }
   .site-title h1 { font-size: 26px; }
   .site-footer { align-items: flex-start; flex-wrap: wrap; }
 }

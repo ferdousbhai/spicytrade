@@ -63,7 +63,6 @@ function readings(
         : `±${formatMarketMetric(thirtyDayMove.impliedPercent)}% implied vs ±${formatMarketMetric(thirtyDayMove.realizedPercent)}% realized`],
     ['IV 5-day change', ticker.ivIndex5DayChange === undefined ? undefined : signed(ticker.ivIndex5DayChange, points)],
     ['30-day historical volatility', ticker.historicalVolatility30Day === undefined ? undefined : percent(ticker.historicalVolatility30Day)],
-    ['IV minus HV', ticker.ivHistoricalVolatility30DayDifference === undefined ? undefined : signed(ticker.ivHistoricalVolatility30DayDifference, points)],
     ['IV term structure', ticker.ivTermStructure === undefined
       ? undefined
       : `${percent(ticker.ivTermStructure.frontIv)} for ${formatCalendarDay(ticker.ivTermStructure.frontExpiration)}, ${percent(ticker.ivTermStructure.backIv)} for ${formatCalendarDay(ticker.ivTermStructure.backExpiration)}`],
