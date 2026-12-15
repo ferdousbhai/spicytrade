@@ -400,10 +400,10 @@ function expectedMoveLabel(ticker: Ticker, marketDay: string): string | undefine
 }
 
 /**
- * The wide card sets its metrics in two rows beside the instrument, which two rows match in
- * height; the stylesheet spreads them over as many columns as that takes, down to a minimum width.
+ * The focus metrics sit in one horizontal row under the gauges; the stylesheet spreads them across
+ * as many columns as there are reported signals (up to three).
  */
-const FOCUS_TAPE_ROWS = 2
+const FOCUS_TAPE_ROWS = 1
 
 export function tapeColumnsStyle(count: number): CSSProperties {
   // SAFETY: a custom property is a valid style key the CSSProperties type does not enumerate.
@@ -419,18 +419,14 @@ type TapeCell = {
 }
 
 /**
- * The four options-specific signals not already shown in the Watchlist row or Option Premium gauge:
- * implied move, IV vs realized volatility, IV percentile, and forward term-structure slope.
+ * The three options-specific signals not already shown in the Watchlist row or Option Premium gauge:
+ * implied move, IV percentile, and forward term-structure slope.
  */
 const FOCUS_TAPE: ReadonlyArray<[label: string, title: string, read: (ticker: Ticker, marketDay: string) => Omit<TapeCell, 'label' | 'title'> | undefined]> = [
   ['Implied move', '1-standard-deviation price move priced into options.', (ticker, marketDay) => {
     const value = expectedMoveLabel(ticker, marketDay)
     return value === undefined ? undefined : { value }
   }],
-  ['IV vs realized', 'Implied volatility minus 30-day realized volatility. Negative means options are priced cheaper than recent moves.', (ticker) => formatIfReported(ticker.ivHistoricalVolatility30DayDifference, (gap) => ({
-    tone: gap > 0 ? 'down' : gap < 0 ? 'up' : 'flat',
-    value: formatSignedMetric(gap, ' pts'),
-  }))],
   ['IV percentile', 'Share of trading days over the past year when IV was lower than today.', (ticker) => formatIfReported(ticker.ivPercentile, (pct) => ({
     meter: { filled: segmentsFromPercent(pct), tone: 'neutral' },
     value: `${formatMarketMetric(pct)}%`,
