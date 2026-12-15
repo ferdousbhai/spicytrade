@@ -875,8 +875,9 @@ body::after {
    cleanly with zero horizontal clipping. */
 @media (max-width: 1119px) and (min-width: 960px) {
   .premium-data-table { min-width: 0; }
-  .premium-data-table .liquidity-cell { display: none; }
-  .premium-data-table .price-cell { width: 146px; }
+  .premium-data-table .liquidity-cell,
+  .premium-data-table .price-session .sparkline { display: none; }
+  .premium-data-table .price-cell { width: 118px; }
   .premium-data-table .premium-cell { width: 152px; }
   .premium-data-table .volume-cell { width: 58px; }
   .ticker-table-button[data-slot="button"] { max-width: 175px; }
