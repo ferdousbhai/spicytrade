@@ -11,6 +11,7 @@ import {
 import { MAX_CITED_SOURCE_URL_LENGTH } from '../domain/https-url'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { CallerVisibleError } from './caller-visible-error'
+import { CATALYST_REFRESH_INTERVAL_DAYS } from './catalyst-refresh'
 import { CURRENT_CATALYSTS, persistResearchCatalysts } from './catalysts'
 import { type AppEnv } from './env'
 import {
@@ -33,20 +34,11 @@ import { citedPageKey } from './research-url'
  *   needs no additions or retirements.
  */
 
-/** One daily DD run researches up to a few dozen symbols; cap curation reads to that envelope. */
-const MAX_CURATION_READ_SYMBOLS = 50
-/** Daily post-DD stale-watchlist sweep budget (weekly macro SPY/QQQ + stale watchlist names). */
-const MAX_STALE_WATCHLIST_LIMIT = 8
+/** Default batch size when the daily curation caller does not pass an explicit limit. */
 const DEFAULT_STALE_WATCHLIST_LIMIT = 6
-/** Macro benchmark (`SPY`) refreshes its FOMC/CPI/jobs calendar once per week. */
-const MACRO_REFRESH_INTERVAL_DAYS = 7
+/** Macro benchmark (`SPY`) refreshes its FOMC/CPI/jobs calendar on the same weekly cadence as catalyst searches. */
 const MACRO_BENCHMARK_SYMBOLS = ['SPY'] as const
-
-const MAX_CURATION_ADDITIONS = 30
-const MAX_CURATION_RETIREMENTS = 30
-const MAX_AUDITED_SYMBOLS = 50
-/** Browser Rendering page-read budget and concurrent-session bound for one daily curation batch. */
-const MAX_CURATION_PAGES = 20
+/** Concurrent Browser Rendering session bound (Workers allow 6 outbound connections per invocation). */
 const MAX_CONCURRENT_CURATION_PAGES = 4
 /** Matches the `catalysts.retired_reason` CHECK in migration 0061. */
 const MAX_RETIREMENT_REASON_LENGTH = 240
@@ -104,9 +96,9 @@ const DailyCatalystRetirementSchema = z.strictObject({
 })
 
 export const DailyCatalystCurationSubmissionSchema = z.strictObject({
-  additions: z.array(DailyCatalystAdditionSchema).max(MAX_CURATION_ADDITIONS).optional(),
-  auditedSymbols: z.array(EquitySymbolSchema).max(MAX_AUDITED_SYMBOLS).optional(),
-  retirements: z.array(DailyCatalystRetirementSchema).max(MAX_CURATION_RETIREMENTS).optional(),
+  additions: z.array(DailyCatalystAdditionSchema).optional(),
+  auditedSymbols: z.array(EquitySymbolSchema).optional(),
+  retirements: z.array(DailyCatalystRetirementSchema).optional(),
 })
 
 export type DailyCatalystCurationSubmission = z.infer<typeof DailyCatalystCurationSubmissionSchema>
@@ -167,7 +159,7 @@ export async function readCatalystsForCuration(
   now = new Date(),
 ): Promise<CatalystCurationItem[]> {
   const db = database(env)
-  const symbols = [...new Set(z.array(EquitySymbolSchema).max(MAX_CURATION_READ_SYMBOLS).parse(untrustedSymbols))]
+  const symbols = [...new Set(z.array(EquitySymbolSchema).parse(untrustedSymbols))]
   if (!symbols.length) return []
   const result = await db.prepare(CURATION_READ_QUERY)
     .bind(marketDate(now), JSON.stringify(symbols), MAX_CATALYSTS_PER_SYMBOL).all()
@@ -187,8 +179,8 @@ export async function readCatalystsForCuration(
 }
 
 const StaleOptionsSchema = z.strictObject({
-  excludeSymbols: z.array(EquitySymbolSchema).max(MAX_CURATION_READ_SYMBOLS).optional(),
-  limit: z.number().int().min(1).max(MAX_STALE_WATCHLIST_LIMIT).optional(),
+  excludeSymbols: z.array(EquitySymbolSchema).optional(),
+  limit: z.number().int().min(1).optional(),
 })
 
 const StaleCandidateRowSchema = z.object({
@@ -210,7 +202,7 @@ export async function selectStaleWatchlistForCuration(
   const exclude = [...new Set(options.excludeSymbols ?? [])]
   const limit = options.limit ?? DEFAULT_STALE_WATCHLIST_LIMIT
   const today = marketDate(now)
-  const macroStaleCutoff = new Date(now.getTime() - MACRO_REFRESH_INTERVAL_DAYS * 86_400_000).toISOString()
+  const macroStaleCutoff = new Date(now.getTime() - CATALYST_REFRESH_INTERVAL_DAYS * 86_400_000).toISOString()
 
   const result = await db.prepare(
     `SELECT w.symbol, COALESCE(c.description, c.short_description, w.symbol) AS name
@@ -323,7 +315,7 @@ export async function applyDailyCatalystCuration(
       })
     }
 
-    const toRead = [...new Set(cited.map(({ sourceUrl }) => sourceUrl))].slice(0, MAX_CURATION_PAGES)
+    const toRead = [...new Set(cited.map(({ sourceUrl }) => sourceUrl))]
     const pages = new Map<string, ReadPage>()
     const unopened = new Set<string>()
     let nextRead = 0
