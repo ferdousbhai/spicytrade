@@ -530,7 +530,7 @@ body::after {
   background: var(--surface);
   box-shadow: var(--edge-light);
 }
-.premium-data-table { width: 100%; min-width: 720px; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+.premium-data-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
 .premium-data-table [data-slot="table-header"] { position: sticky; top: 0; z-index: 2; background: rgba(12, 14, 19, .92); backdrop-filter: blur(12px); }
 .premium-data-table [data-slot="table-head"] {
   height: 34px;
@@ -601,7 +601,7 @@ body::after {
 
 .premium-data-table .market-cap-cell { width: 68px; text-align: right; }
 .premium-data-table .volume-cell { width: 68px; text-align: right; }
-.premium-data-table .price-cell { width: 184px; text-align: right; }
+.premium-data-table .price-cell { width: 122px; text-align: right; }
 .premium-data-table .year-cell { display: none; }
 .premium-data-table .premium-cell { width: 156px; text-align: right; }
 .premium-data-table .liquidity-cell { width: 116px; text-align: right; }
@@ -850,10 +850,7 @@ body::after {
   .market-screen > .instrument-focus .focus-flow { flex: 1; display: flex; flex-direction: column; }
   .market-screen > .instrument-focus .connect-footer.focus-disclaimer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--hairline); }
 
-  .market-screen .section-header { flex-wrap: nowrap; gap: 8px; }
-  .market-screen .watch-search { order: 3; margin-left: auto; max-width: 240px; }
-  .market-screen .watch-filters { order: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .market-screen .watch-filters::-webkit-scrollbar { display: none; }
+  .market-screen .watch-search { margin-left: auto; max-width: 240px; }
 
   .ticker-table-button[data-slot="button"] { max-width: 260px; }
 
@@ -865,28 +862,44 @@ body::after {
   .skeleton-metric { height: 44px; border-radius: 6px; }
 }
 
-@media (max-width: 1279px) and (min-width: 960px) {
+/* Progressive column disclosure for the split-pane Watchlist table (>= 960px).
+   Available table width is `100vw - clamp(360px, 30vw, 440px) - 38px`:
+   960px -> 562px, 1120px -> 722px, 1200px -> 802px, 1320px -> 886px, 1380px -> 928px.
+   Each column enters only once the container fits its measured width with zero clip. */
+@media (max-width: 1119px) and (min-width: 960px) {
+  .premium-data-table [data-slot="table-head"],
+  .premium-data-table [data-slot="table-cell"] { padding-inline: 5px; }
+  .premium-data-table .pin-cell { width: 26px; padding-left: 4px; padding-right: 0; }
+  .instrument-cell { min-width: 0; }
+  .ticker-table-button[data-slot="button"] { max-width: clamp(148px, calc(100vw - 808px), 260px); }
+}
+
+@media (max-width: 1199px) and (min-width: 960px) {
+  .premium-data-table .liquidity-cell { display: none; }
+}
+
+@media (max-width: 1319px) and (min-width: 960px) {
   .premium-data-table .market-cap-cell { display: none; }
   .top-actions .last-updated { display: none; }
 }
 
-/* Between 960px and 1119px the sticky 360px focus rail leaves 562-721px for the table;
-   drop the 720px floor and liquidity column so Instrument, Price, Volume, and IV rank fit
-   cleanly with zero horizontal clipping. */
-@media (max-width: 1119px) and (min-width: 960px) {
-  .premium-data-table { min-width: 0; }
-  .premium-data-table .liquidity-cell,
+@media (max-width: 1379px) and (min-width: 960px) {
   .premium-data-table .price-session .sparkline { display: none; }
-  .premium-data-table .price-cell { width: 118px; }
-  .premium-data-table .premium-cell { width: 152px; }
-  .premium-data-table .volume-cell { width: 58px; }
-  .ticker-table-button[data-slot="button"] { max-width: 175px; }
+  .market-screen .watch-filters { flex: 1 0 100%; }
 }
 
 @media (min-width: 1120px) {
   .premium-data-table .year-cell { display: table-cell; width: 92px; text-align: right; }
   .premium-data-table .year-cell strong { display: block; margin-top: 4px; font-size: 11px; }
   .year-sparkline { max-width: 78px; height: 18px; }
+}
+
+@media (min-width: 1380px) {
+  .premium-data-table .price-cell { width: 184px; }
+  .market-screen .section-header { flex-wrap: nowrap; gap: 8px; }
+  .market-screen .watch-search { order: 3; }
+  .market-screen .watch-filters { order: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .market-screen .watch-filters::-webkit-scrollbar { display: none; }
 }
 
 /* ─── Daily Brief: Full-Width Editorial Dashboard ────────────────────────────────────────── */
