@@ -182,26 +182,51 @@ function withoutSupersededEstimates(catalysts: readonly Catalyst[]): Catalyst[] 
 }
 
 /**
- * Two producers that saw one event wrote two rows, and both are kept: each is answerable for
- * what it observed, and a search going quiet is not proof an event moved. A reader is looking
- * at a calendar rather than at our producers, so a display shows one row per event and lets
- * `compareCatalystStanding` say which, nearest first. Symbol, kind and date are that event's
- * identity here because they already are one to every research producer, each of which
- * refuses its own second sighting of them. An earnings estimate a confirmed date replaced on
- * another date is the one exception, dropped first by `withoutSupersededEstimates`.
+ * Order-insensitive word fingerprint of a catalyst title, used only within one `(symbol, date)`
+ * to catch the same event filed under two kinds (e.g. `product-event` vs `conference` for CES,
+ * or reordered phrasing of the same corporate action).
+ */
+function canonicalTitleKey(title: string): string {
+  const words = title.toLowerCase().match(/[a-z0-9]+/g)
+  return words ? [...new Set(words)].sort().join(' ') : ''
+}
+
+/**
+ * Two producers (or two runs of one producer) that saw one event wrote two rows, and both are
+ * kept: each is answerable for what it observed, and a search going quiet is not proof an event
+ * moved. A reader is looking at a calendar rather than at our producers, so a display shows one
+ * row per event and lets `compareCatalystStanding` say which, nearest first.
+ *
+ * Within one `(symbol, date)`, two rows represent the same event when they share either `kind`
+ * (every research producer's own event key) or their word-normalized title (catching the same
+ * event tagged `product-event` on one run and `conference` on the next). Standing (confirmed,
+ * then newer sighting) chooses the winner BEFORE final display ordering so a newer reclassification
+ * beats an older one regardless of kind priority. An earnings estimate a confirmed date replaced on
+ * another date is dropped first by `withoutSupersededEstimates`.
  *
  * Never a merge of the group: a timing or a link shown beside another producer's confidence
  * would be a claim no producer made, under a citation that does not support it. A row drops
  * whole, with whatever it alone carried.
  */
 export function distinctCatalysts(catalysts: readonly Catalyst[]): Catalyst[] {
-  const seen = new Set<string>()
-  return withoutSupersededEstimates(catalysts).sort(compareCatalystOrder).filter((catalyst) => {
-    const event = `${catalyst.symbol}:${catalyst.kind}:${catalyst.date}`
-    if (seen.has(event)) return false
-    seen.add(event)
+  const byKind = new Set<string>()
+  const byTitle = new Set<string>()
+  // Choose each event's winner by standing (confirmed, then newest sighting) before ordering by
+  // date and kind for display, so a newer reclassification beats an older sighting of the same event.
+  const ranked = withoutSupersededEstimates(catalysts).sort((left, right) =>
+    compareCatalystStanding(left, right)
+    || KIND_PRIORITY[left.kind] - KIND_PRIORITY[right.kind]
+    || left.date.localeCompare(right.date))
+  const kept = ranked.filter((catalyst) => {
+    const kindKey = `${catalyst.symbol}:${catalyst.date}:${catalyst.kind}`
+    const titleWords = canonicalTitleKey(catalyst.title)
+    const titleKey = titleWords ? `${catalyst.symbol}:${catalyst.date}:${titleWords}` : undefined
+    if (byKind.has(kindKey) || (titleKey !== undefined && byTitle.has(titleKey))) return false
+    byKind.add(kindKey)
+    if (titleKey !== undefined) byTitle.add(titleKey)
     return true
   })
+  return kept.sort(compareCatalystOrder)
 }
 
 /** One pass that indexes the next dated event for every symbol at once. */

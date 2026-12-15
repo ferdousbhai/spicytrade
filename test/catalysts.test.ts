@@ -386,6 +386,56 @@ describe('one event that several producers saw', () => {
     expect(upcomingCatalystsForSymbol('INTC', [moved, unconfirmed], NOW).map((row) => row.date))
       .toEqual(['2026-10-22', '2026-10-23'])
   })
+
+  it('folds the same event reclassified under two kinds on one date, keeping the newer sighting whole', () => {
+    const olderProduct: Catalyst = {
+      confidence: 'estimated',
+      date: '2027-01-06',
+      description: 'Older CES sighting.',
+      id: 'gemini:NVDA:product-event:2027-01-06',
+      kind: 'product-event',
+      source: 'Gemini search · nvidia.com',
+      sourceUrl: 'https://www.nvidia.com/en-us/events/ces/',
+      symbol: 'NVDA',
+      timing: 'unknown',
+      title: 'NVIDIA at CES 2027',
+      updatedAt: '2026-12-13T06:25:45.773Z',
+    }
+    const newerConference: Catalyst = {
+      ...olderProduct,
+      description: 'Newer CES sighting.',
+      id: 'gemini:NVDA:conference:2027-01-06',
+      kind: 'conference',
+      updatedAt: '2026-12-14T09:49:42.114Z',
+    }
+    const distinctSameDay: Catalyst = {
+      ...olderProduct,
+      id: 'gemini:NVDA:regulatory:2027-01-06',
+      kind: 'regulatory',
+      title: 'Export Control Review Hearing',
+    }
+    const rewordedOlder: Catalyst = {
+      ...olderProduct,
+      date: '2027-01-19',
+      id: 'exa:META:shareholder:2027-01-19',
+      kind: 'shareholder',
+      symbol: 'META',
+      title: 'Effective date of Class C common stock establishment',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    }
+    const rewordedNewer: Catalyst = {
+      ...rewordedOlder,
+      id: 'exa:META:regulatory:2027-01-19',
+      kind: 'regulatory',
+      title: 'Establishment of Class C Common Stock Effective Date',
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    }
+
+    expect(upcomingCatalystsForSymbol('NVDA', [olderProduct, newerConference, distinctSameDay], NOW).map((row) => row.id))
+      .toEqual(['gemini:NVDA:regulatory:2027-01-06', 'gemini:NVDA:conference:2027-01-06'])
+    expect(upcomingCatalystsForSymbol('META', [rewordedOlder, rewordedNewer], NOW).map((row) => row.id))
+      .toEqual(['exa:META:regulatory:2027-01-19'])
+  })
 })
 
 describe('an earnings estimate a confirmed date replaced', () => {
