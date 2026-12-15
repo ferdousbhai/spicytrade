@@ -323,7 +323,11 @@ describe('public market boundary', () => {
           all: async <T>() => {
             if (sql.includes('FROM upcoming_catalysts')) return d1Result<T>([])
             if (sql.includes('FROM instrument_catalog')) {
-              const rows = ['BE', 'NVDA'].map(storedCatalogRow)
+              const rows = [
+                ...['BE', 'NVDA'].map(storedCatalogRow),
+                // GONE already carries a fresh unresolved placeholder, so this refresh skips /instruments/equities.
+                { ...storedCatalogRow('GONE'), active: null, description: null, resolution_status: 'unresolved', status_refreshed_at: new Date().toISOString() },
+              ]
               // SAFETY: this branch exactly models the catalog row selected by production SQL.
               return d1Result(rows as T[])
             }
@@ -354,6 +358,63 @@ describe('public market boundary', () => {
     const requestedUrls = fetchMock.mock.calls.map(([input]) => String(input))
     expect(requestedUrls.some((url) => url.includes('/accounts/') || url.includes('/watchlists'))).toBe(false)
     expect(requestedUrls.some((url) => url.includes('/instruments/equities'))).toBe(false)
+  })
+
+  it('resolves newly admitted watchlist symbols missing from the catalog on public refresh', async () => {
+    const store = await migrationStore()
+    seedWatchlist(store, [{ symbol: 'ANT', origin: 'trade-intent' }])
+    await publishInternalWatchlistUniverse({ DB: store.database })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/oauth/token')) return Response.json({ access_token: 'public-read-token', expires_in: 900 })
+      if (url.includes('/market-time/equities/sessions/current')) return Response.json({ data: { state: 'Open' } })
+      if (url.includes('/instruments/equities')) {
+        return Response.json({
+          data: {
+            items: [{ active: true, description: 'Anthropic PBC', 'instrument-type': 'Equity', symbol: 'ANT' }],
+          },
+        })
+      }
+      if (url.includes('/market-metrics')) {
+        return Response.json({
+          data: {
+            items: [{
+              symbol: 'ANT',
+              'implied-volatility-index': '0.55',
+              'implied-volatility-index-rank': '0.4',
+              'implied-volatility-percentile': '0.45',
+              'liquidity-rating': '4',
+            }],
+          },
+        })
+      }
+      if (url.includes('/market-data/by-type')) {
+        return Response.json({
+          data: {
+            items: [{
+              symbol: 'ANT', mark: '117.31', 'previous-close': '121.64', description: 'Anthropic PBC',
+              'updated-at': '2026-12-14T14:30:00.000Z',
+            }],
+          },
+        })
+      }
+      return new Response('', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { loadPublicMarketSnapshot } = await import('../src/server/tastytrade')
+    try {
+      const snapshot = await loadPublicMarketSnapshot({
+        BROKER_GATE: stubBrokerGate().namespace,
+        DB: store.database,
+        TASTYTRADE_CLIENT_SECRET: secret,
+        TASTYTRADE_REFRESH_TOKEN: secret,
+      })
+      expect(snapshot.tickers).toEqual([
+        expect.objectContaining({ name: 'Anthropic PBC', price: 117.31, symbol: 'ANT' }),
+      ])
+    } finally {
+      store.close()
+    }
   })
 
   it('carries the same catalysts, and only the snapshot\'s own, in the stored and live builds', async () => {

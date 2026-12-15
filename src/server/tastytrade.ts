@@ -388,7 +388,9 @@ async function loadAnsweredMarketFacts(
     const metricsRow = metricBySymbol.get(symbol)
     const quoteRow = quoteBySymbol.get(symbol)
     const instrument = instrumentCatalog.get(symbol)
-    if (!metricsRow || !quoteRow || !instrument) return []
+    if (!metricsRow || !quoteRow || !instrument || instrument.resolutionStatus !== 'resolved' || instrument.active === false) {
+      return []
+    }
     return [normalizeTastytradeMarketTicker(symbol, metricsRow, quoteRow, catalogTickerInstrument(instrument))]
   })
   // A symbol the provider or catalog could not answer for is left out of this build and keeps
@@ -640,6 +642,9 @@ export async function loadPublicMarketSnapshot(
 ): Promise<PublicMarketSnapshot> {
   const storedUniverse = await loadStoredPublicMarketUniverse(env)
   const publicSymbols = [...new Set(storedUniverse.symbols)]
+  // Resolve newly admitted symbols absent from the catalog (e.g. a trade-intent or member-added
+  // IPO) before fetching facts; resolved rows and fresh unresolved placeholders cost zero broker calls.
+  await refreshMissingTastytradeInstruments(env, publicSymbols)
   const [sessionResult, marketFacts, brief] = await Promise.all([
     tastyRequest(env, '/market-time/equities/sessions/current'),
     loadMarketFacts(env, publicSymbols),

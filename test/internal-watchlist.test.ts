@@ -427,6 +427,8 @@ describe('delisted names', () => {
       .symbols
     expect(published).toContain('BE')
     expect(published).not.toContain('ATVI')
+    // Signed-in owner focus excludes the same delisted name so owner and public views match.
+    await expect(readInternalWatchlistFocus(env)).resolves.toEqual(['BE'])
     // Still on the maintained list -- excluded from readers, not deleted from the record.
     expect((await readInternalWatchlist(env)).map((item) => item.symbol)).toContain('ATVI')
   })
