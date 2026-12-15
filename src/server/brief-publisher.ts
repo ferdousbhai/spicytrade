@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 
 import { type DailyBrief, type DailyBriefSubmission } from '../domain/brief'
-import { publishDailyBrief } from './daily-brief-store'
+import { publishBrief } from './brief-publish'
 import { type AppEnv } from './env'
 
 /**
@@ -16,9 +16,6 @@ import { type AppEnv } from './env'
  */
 export class BriefPublisher extends WorkerEntrypoint<AppEnv> {
   async publish(submission: DailyBriefSubmission): Promise<Pick<DailyBrief, 'id' | 'publishedAt'>> {
-    if (!this.env.DB) throw new Error('BriefPublisher:store-unavailable')
-    const brief = await publishDailyBrief(this.env.DB, submission)
-    console.info(JSON.stringify({ event: 'DailyBriefPublished', id: brief.id, recommendations: brief.recommendations.length, reviewed: brief.reviewed?.length ?? 0 }))
-    return { id: brief.id, publishedAt: brief.publishedAt }
+    return publishBrief(this.env, submission)
   }
 }

@@ -119,9 +119,10 @@ const INTERNAL_WATCHLIST_ORIGINS = [
   // a seed member of a private or High Options Volume list keeps that curated tier (2 or 3), above
   // every discussed name. Either way the prune in the same batch that admitted it can evict it.
   'visitor-search',
-  // A member agent's `remember_symbols`. It is prunable (see PRUNABLE_ORIGINS), so it ranks below
-  // every protected origin here: were it stronger than one, a member could turn a protected row
-  // into a prunable one by naming it. It overwrites only a search's or the seed's origin.
+  // A member agent's `remember_symbols` or a published daily brief's researched names. Prunable
+  // (see PRUNABLE_ORIGINS), so it ranks below every protected origin here: were it stronger than
+  // one, a member or brief could turn a protected row into a prunable one by naming it. It
+  // overwrites only a search's or the seed's origin.
   'agent-discussion',
   // Written by a retired scheduled research run. Rows that carry it remain in D1 and must still
   // parse and rank as protected, so it stays a stored origin, but no live path writes it.

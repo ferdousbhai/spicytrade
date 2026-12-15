@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { BRIEF_ENVELOPE } from '../src/domain/brief-envelope'
+import { publishBrief } from '../src/server/brief-publish'
 import {
   listDailyBriefs,
   publishDailyBrief,
@@ -10,8 +11,20 @@ import {
   readDailyBriefOn,
   readLatestDailyBrief,
 } from '../src/server/daily-brief-store'
+import {
+  ensureInternalWatchlistSymbols,
+  readInternalWatchlist,
+  resetInternalWatchlistWriter,
+  setInternalWatchlistWriter,
+} from '../src/server/internal-watchlist'
+import { loadStoredPublicMarketUniverse } from '../src/server/public-market-universe'
 import { dailyBriefFixture } from './fixtures/market'
 import { migrationStore } from './sqlite-d1'
+
+afterEach(() => {
+  resetInternalWatchlistWriter()
+  vi.restoreAllMocks()
+})
 
 const { id: _id, publishedAt: _publishedAt, ...submission } = dailyBriefFixture
 
@@ -143,6 +156,61 @@ describe('daily brief store', () => {
       // SAFETY: the publish boundary takes untrusted values; the type is the caller's claim.
       await expect(publishDailyBrief(store.database, { ...submission, reviewed: [refused] } as never)).rejects.toThrow()
     }
+    store.close()
+  })
+})
+
+describe('brief publisher watchlist admission', () => {
+  it('admits both recommended and reviewed brief symbols as prunable agent-discussion without downgrading stronger origins', async () => {
+    const store = await migrationStore()
+    const env = { DB: store.database }
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    await ensureInternalWatchlistSymbols(env, ['NVDA'], 'trade-intent', new Date('2026-08-12T10:00:00.000Z'))
+
+    const result = await publishBrief(env, {
+      ...submission,
+      reviewed: [
+        { decision: 'pass', reason: 'Too extended into earnings.', symbol: 'GEV' },
+        { decision: 'hold', reason: 'Thesis intact.', symbol: 'LULU' },
+      ],
+    }, new Date('2026-08-13T13:35:00.000Z'))
+
+    expect(result).toEqual({ id: 'brief-2026-08-13', publishedAt: '2026-08-13T13:35:00.000Z' })
+    const items = await readInternalWatchlist(env)
+    expect(items.map(({ origin, symbol }) => ({ origin, symbol }))).toEqual([
+      { origin: 'agent-discussion', symbol: 'GEV' },
+      { origin: 'agent-discussion', symbol: 'LULU' },
+      { origin: 'trade-intent', symbol: 'NVDA' },
+    ])
+    await expect(loadStoredPublicMarketUniverse(env)).resolves.toEqual({ symbols: ['GEV', 'LULU', 'NVDA'] })
+    store.close()
+  })
+
+  it('writes nothing to the watchlist when a brief submission fails validation', async () => {
+    const store = await migrationStore()
+    const env = { DB: store.database }
+    await expect(publishBrief(env, { ...submission, model: '' })).rejects.toThrow()
+    await expect(readInternalWatchlist(env)).resolves.toEqual([])
+    store.close()
+  })
+
+  it('keeps the published brief and logs visibly when watchlist admission fails', async () => {
+    const store = await migrationStore()
+    const env = { DB: store.database }
+    const errored = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    setInternalWatchlistWriter({
+      ensureSymbols: async () => { throw new Error('WatchlistWriteFailed') },
+    })
+
+    const result = await publishBrief(env, {
+      ...submission,
+      reviewed: [{ decision: 'pass', reason: 'Wide spreads.', symbol: 'TRUP' }],
+    }, new Date('2026-08-13T13:35:00.000Z'))
+
+    expect(result).toEqual({ id: 'brief-2026-08-13', publishedAt: '2026-08-13T13:35:00.000Z' })
+    await expect(readLatestDailyBrief(store.database)).resolves.toMatchObject({ id: 'brief-2026-08-13' })
+    expect(errored).toHaveBeenCalledWith('DailyBriefWatchlistUpdateFailed', 'Error')
     store.close()
   })
 })
