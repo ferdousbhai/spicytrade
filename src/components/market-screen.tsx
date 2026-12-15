@@ -1,5 +1,5 @@
 import { memo, useCallback, useId, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpRight, CaretRight, MagnifyingGlass, Star, X } from './icons'
+import { ArrowDown, ArrowUp, ArrowUpRight, MagnifyingGlass, Star, X } from './icons'
 
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader } from '#/components/ui/card'
@@ -419,14 +419,23 @@ type TapeCell = {
 }
 
 /**
- * The three options-specific signals not already shown in the Watchlist row or Option Premium gauge:
- * implied move, IV percentile, and forward term-structure slope.
+ * The five options-specific signals NOT already shown in the Watchlist table:
+ * implied move, 30-day realized volatility (HV30), 5-day IV shift, IV percentile, and
+ * forward term-structure slope. Everything already visible in the table (IV, IV rank, verdict,
+ * market cap, volume, liquidity, lendability) stays in the table rather than repeating here.
  */
 const FOCUS_TAPE: ReadonlyArray<[label: string, title: string, read: (ticker: Ticker, marketDay: string) => Omit<TapeCell, 'label' | 'title'> | undefined]> = [
   ['Implied move', '1-standard-deviation price move priced into options.', (ticker, marketDay) => {
     const value = expectedMoveLabel(ticker, marketDay)
     return value === undefined ? undefined : { value }
   }],
+  ['HV30', '30-day realized historical volatility of the underlying stock.', (ticker) => formatIfReported(ticker.historicalVolatility30Day, (hv) => ({
+    value: `${formatMarketMetric(hv)}%`,
+  }))],
+  ['IV 5d', 'Five-day change in implied volatility index points.', (ticker) => formatIfReported(ticker.ivIndex5DayChange, (delta) => ({
+    tone: delta > 0.5 ? 'down' : delta < -0.5 ? 'up' : 'flat',
+    value: formatSignedMetric(delta, ' pts'),
+  }))],
   ['IV percentile', 'Share of trading days over the past year when IV was lower than today.', (ticker) => formatIfReported(ticker.ivPercentile, (pct) => ({
     meter: { filled: segmentsFromPercent(pct), tone: 'neutral' },
     value: `${formatMarketMetric(pct)}%`,
@@ -933,11 +942,12 @@ const MarketListRow = memo(function MarketListRow({
         onSelect={onSelectTicker}
         ticker={ticker}
       />
-      {/* The session chart when the feed carries one; otherwise the year, which every reader
-          has. A row with neither draws nothing rather than a synthetic two-point line. */}
-      {session.length > 2
-        ? <Sparkline session={session} tone={dayTone} />
-        : yearCloses && yearCloses.length > 1 ? <YearSparkline closes={yearCloses} tone={yearTone} /> : null}
+      {/* Prefer the full 1Y trend curve on mobile rows (day change % is already next to price);
+          only fall back to intraday candles when 1Y closes have not loaded, avoiding 3px vertical
+          needles right after the 9:30 AM ET open. */}
+      {yearCloses && yearCloses.length > 1
+        ? <YearSparkline closes={yearCloses} tone={yearTone} />
+        : session.length > 2 ? <Sparkline session={session} tone={dayTone} /> : null}
       <div className="watch-row-quote">
         <span className="watch-row-price">
           <strong>{formatMarketPrice(ticker.price)}</strong>
@@ -1060,6 +1070,7 @@ export function MarketScreen({
   // On a phone the focus card lives in a sheet over the list, so the list is the screen.
   const [detailOpen, setDetailOpen] = useState(false)
   const narrow = useMediaQuery(NARROW_VIEWPORT)
+  const wide = useMediaQuery(WIDE_VIEWPORT)
   const pinned = useMemo(() => new Set(pinnedSymbols), [pinnedSymbols])
   const briefSymbols = useMemo(() => new Set([
     ...(brief?.recommendations.map((entry) => entry.symbol) ?? []),
@@ -1099,7 +1110,7 @@ export function MarketScreen({
   const focusedRead = usePublicCatalysts(selected.symbol)
   // The year series is fetched only where something draws it: the table's year column at the
   // wide breakpoint, and every phone row, which has the room the table's middle widths lack.
-  const yearCandles = useYearCandles(useMediaQuery(WIDE_VIEWPORT) || narrow)
+  const yearCandles = useYearCandles(wide || narrow)
   // A tap on a phone both selects and opens the detail, as a stocks app does; a wide screen
   // keeps the card beside the list and only selects.
   const selectFromList = useCallback((symbol: string) => {
@@ -1164,7 +1175,6 @@ export function MarketScreen({
     : { direction: column.defaultDirection, key: column.key })
   const pinnedTickers = useMemo(() => tickers.filter((ticker) => pinned.has(ticker.symbol)), [pinned, tickers])
   const selectedVerdict = volatilityVerdict(selected)
-  const selectedCopy = verdictCopy[selectedVerdict]
   const selectedAsset = assetLabel(selected)
   const briefRecommendation = brief?.recommendations.find((recommendation) => recommendation.symbol === selected.symbol)
   const briefWatch = briefRecommendation ? undefined : brief?.watching?.find((entry) => entry.symbol === selected.symbol)
@@ -1174,8 +1184,6 @@ export function MarketScreen({
   // One "updated" label for the card would let the newer of the two vouch for the older.
   const quoteAge = useElapsedLabel(selected.updatedAt)
   const metricsAge = useElapsedLabel(selected.metricsUpdatedAt)
-  const selectedCatalyst = nextCatalysts.get(selected.symbol)
-  const selectedRank = formatIfReported(selected.ivRank, formatMarketMetric)
   const selectedRangePosition = fiftyTwoWeekPosition(selected)
   const selectedDayTone = changeTone(selected.changePercent)
   const selectedYearCloses = yearCandles.series.get(selected.symbol)
@@ -1215,26 +1223,15 @@ export function MarketScreen({
               <span data-tone={selectedDayTone}>{formatSignedMetric(selected.changePercent, '%')}</span>
             </div>
           </div>
-          {selectedYearCloses && selectedYearCloses.length > 1 && (
+          {/* Wide desktop already shows the 1Y sparkline and 1Y % return in the table's 1Y column;
+              show the larger trajectory chart only on narrow/medium viewports where that column is absent. */}
+          {!wide && selectedYearCloses && selectedYearCloses.length > 1 && (
             <FocusYearChart closes={selectedYearCloses} movePercent={selectedYearReturn} />
           )}
-          <div className="focus-gauges">
-            {/* The premium verdict keeps the product's gradient axis, at a scale that
-                leaves the recommendation and the runway as the panel's primary reading. */}
-            <div className="premium-gauge">
-              <span>Option premium</span>
-              <strong className="premium-verdict">{selectedCopy}</strong>
-              {selected.ivRank === undefined ? null : (
-                <Progress className="premium-axis" aria-label={`IV rank ${selected.ivRank} out of 100`} value={selected.ivRank} />
-              )}
-              {(selected.ivIndex !== undefined || selected.historicalVolatility30Day !== undefined) && (
-                <div className="range-bounds">
-                  <span>{selected.ivIndex !== undefined ? `IV ${formatMarketMetric(selected.ivIndex)}%` : '—'}</span>
-                  <span>{selected.historicalVolatility30Day !== undefined ? `HV30 ${formatMarketMetric(selected.historicalVolatility30Day)}%` : ''}</span>
-                </div>
-              )}
-            </div>
-            {selectedRangePosition !== undefined && selected.yearLow !== undefined && selected.yearHigh !== undefined && (
+          {/* Only show the 52-week dollar range (the table draws only an unlabeled bar). Option
+              premium verdict, IV, and IV rank already live in the table's IV rank column. */}
+          {selectedRangePosition !== undefined && selected.yearLow !== undefined && selected.yearHigh !== undefined && (
+            <div className="focus-gauges">
               <div className="range-gauge">
                 <span>52-week range</span>
                 <strong className="range-position">{Math.round(selectedRangePosition)}%</strong>
@@ -1248,8 +1245,8 @@ export function MarketScreen({
                   <span>{formatMarketPrice(selected.yearHigh)}</span>
                 </div>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="focus-narrative">
           {/* What a reader reads, in reading order: the recommendation, what is coming, then the
@@ -1272,7 +1269,7 @@ export function MarketScreen({
           </div>
           <section aria-label={`${selected.symbol} metrics`} className="focus-metrics">
             {selectedTape.length > 0 && (
-              <dl className="focus-tape" style={tapeColumnsStyle(selectedTape.length)}>
+              <dl className="focus-tape" data-count={selectedTape.length} style={tapeColumnsStyle(selectedTape.length)}>
                 {selectedTape.map((cell) => (
                   <div key={cell.label} title={cell.title}>
                     <dt>{cell.label}</dt>
@@ -1331,38 +1328,12 @@ export function MarketScreen({
       )}
 
       {narrow ? (
-        <>
-          {/* The selected name in two lines, so the list can be the screen without losing the
-              reading a tap just changed. The full card is one tap away in the sheet. */}
-          <button
-            aria-label={`Open ${selected.symbol} detail`}
-            className={cn('focus-strip', selectedVerdict)}
-            onClick={() => setDetailOpen(true)}
-            type="button"
-          >
-            <span className="focus-strip-name">
-              <strong className="focus-strip-symbol">{selected.symbol}</strong>
-              <small>{issuerName(selected.name)}</small>
-            </span>
-            <span className="focus-strip-quote">
-              <strong>{formatMarketPrice(selected.price)}</strong>
-              <small data-tone={changeTone(selected.changePercent)}>
-                {formatSignedMetric(selected.changePercent, '%')}
-              </small>
-            </span>
-            <span className="focus-strip-read">
-              <em className="strip-verdict">{selectedCopy}</em>
-              {selectedRank === undefined ? '' : ` ${selectedRank}`}
-              {formatIfReported(selected.ivIndex, (iv) => ` · IV ${formatMarketMetric(iv)}%`) ?? ''}
-              {selectedCatalyst ? ` · ${catalystLabel(selectedCatalyst, now)}` : ''}
-            </span>
-            <CaretRight aria-hidden="true" />
-          </button>
-          <Drawer onOpenChange={setDetailOpen} open={detailOpen} showSwipeHandle>
-            <DrawerContent className="focus-sheet">
-              <DrawerTitle className="sr-only">{selected.symbol} detail</DrawerTitle>
-              {/* The pin travels with the card, so a reader deciding on a name in the sheet
-                  need not go back to the row to keep it. */}
+        <Drawer onOpenChange={setDetailOpen} open={detailOpen} showSwipeHandle>
+          <DrawerContent className="focus-sheet">
+            <DrawerTitle className="sr-only">{selected.symbol} detail</DrawerTitle>
+            {/* Dock actions in a dedicated header bar above the scroll area so scrolled content
+                never slides behind the pin and close buttons. */}
+            <div className="focus-sheet-bar">
               <PinButton
                 className="focus-sheet-pin"
                 onToggle={onTogglePinned}
@@ -1372,10 +1343,10 @@ export function MarketScreen({
               <DrawerClose aria-label="Close detail" className="focus-sheet-close">
                 <X aria-hidden="true" />
               </DrawerClose>
-              <div className="focus-sheet-scroll">{focusCard}</div>
-            </DrawerContent>
-          </Drawer>
-        </>
+            </div>
+            <div className="focus-sheet-scroll">{focusCard}</div>
+          </DrawerContent>
+        </Drawer>
       ) : focusCard}
 
       <section

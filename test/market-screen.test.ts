@@ -95,6 +95,19 @@ describe('selected market context', () => {
     const withoutRange = renderMarket(snapshot, { symbol: 'SPCX' })
     expect(withoutRange).not.toContain('class="range-gauge"')
   })
+
+  it('shows only non-table options metrics in the focus card instead of repeating the table IV rank tile', () => {
+    const snapshot = marketSnapshotFixture()
+    const html = renderMarket(snapshot, { symbol: 'NVDA' })
+    const focus = html.match(/<div[^>]*class="[^"]*instrument-focus[^"]*"[\s\S]*?<section[^>]*class="watch-table"/)?.[0] ?? ''
+
+    expect(focus).not.toContain('Option premium')
+    expect(focus).not.toContain('class="premium-gauge"')
+    expect(focus).toContain('Implied move')
+    expect(focus).toContain('HV30')
+    expect(focus).toContain('IV percentile')
+    expect(focus).toContain('Term slope')
+  })
 })
 
 describe('watchlist market data', () => {
