@@ -131,7 +131,9 @@ body::after {
 
 .app-viewport { overflow: clip; }
 .app-shell { position: relative; min-height: 100dvh; display: flex; flex-direction: column; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-.main-content { flex: 1; animation: enter .35s var(--ease) both; }
+/* Use `backwards` (never `both`/`forwards`) so finished transform keyframes never leave a permanent
+   containing block on `.main-content` that traps fixed overlays or stacking contexts. */
+.main-content { flex: 1; animation: enter .35s var(--ease) backwards; }
 .market-state { min-height: 50dvh; padding: 24px var(--page-gutter); display: grid; place-items: center; color: var(--ink-muted); text-align: center; }
 .market-state p { font-size: 13px; }
 
@@ -908,7 +910,7 @@ body::after {
   padding: 16px var(--page-gutter) 24px;
   display: grid;
   gap: 16px;
-  animation: enter .35s var(--ease) both;
+  animation: enter .35s var(--ease) backwards;
 }
 .brief-cover {
   padding: 14px 18px;
@@ -1486,7 +1488,7 @@ body::after {
   }
   .watch-filters::-webkit-scrollbar { display: none; }
   .focus-sheet { border-radius: 20px 20px 0 0; }
-  .focus-sheet .instrument-focus { padding: 44px var(--page-gutter) 24px; }
+  .focus-sheet .instrument-focus { padding: 44px var(--page-gutter) calc(24px + env(safe-area-inset-bottom)); }
   .watch-row .ticker-table-button strong { font-size: 14px; }
   .bottom-nav .primary-link svg { width: 20px; height: 20px; }
   .trade-link { min-height: 32px; }
@@ -1518,8 +1520,8 @@ body::after {
 @keyframes enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 @keyframes ui-popover-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes ui-drawer-in { from { transform: translateY(100%); } to { transform: none; } }
-.ui-popover-enter { animation: ui-popover-in .15s var(--ease) both; }
-.ui-drawer-enter { animation: ui-drawer-in .3s var(--ease) both; }
+.ui-popover-enter { animation: ui-popover-in .15s var(--ease) backwards; }
+.ui-drawer-enter { animation: ui-drawer-in .3s var(--ease) backwards; }
 
 @theme inline {
   --font-heading: var(--font-sans);

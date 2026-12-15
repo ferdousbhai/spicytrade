@@ -7,6 +7,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 import { cn } from '#/lib/utils.ts'
 
@@ -34,7 +35,7 @@ function Drawer({
   open,
   showSwipeHandle = false,
 }: {
-  children: ReactNode
+  children?: ReactNode
   onOpenChange: (open: boolean) => void
   open: boolean
   showSwipeHandle?: boolean
@@ -84,7 +85,9 @@ function DrawerContent({ children, className, ...props }: ComponentProps<'div'>)
 
   if (!open) return null
 
-  return (
+  // Portal to `document.body` so `position: fixed` always anchors to the visual viewport and stacks
+  // above `.top-bar` / `.bottom-nav`, never trapped inside an ancestor transform or stacking context.
+  const portal = (
     <div className="fixed inset-0 z-50" data-slot="drawer-portal">
       <div
         aria-hidden="true"
@@ -96,7 +99,7 @@ function DrawerContent({ children, className, ...props }: ComponentProps<'div'>)
         aria-labelledby={titleId}
         aria-modal="true"
         className={cn(
-          'ui-drawer-enter fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-6rem)] flex-col rounded-t-xl border-t bg-popover text-sm text-popover-foreground outline-none',
+          'ui-drawer-enter fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-4.5rem)] flex-col rounded-t-xl border-t bg-popover text-sm text-popover-foreground outline-none',
           className,
         )}
         data-slot="drawer-popup"
@@ -115,6 +118,11 @@ function DrawerContent({ children, className, ...props }: ComponentProps<'div'>)
           popupRef.current.style.transform = delta ? `translateY(${delta}px)` : ''
         }}
         onTouchStart={(event) => {
+          const scrollArea = popupRef.current?.querySelector<HTMLElement>('.focus-sheet-scroll')
+          if (scrollArea && scrollArea.scrollTop > 0) {
+            dragStartY.current = null
+            return
+          }
           dragStartY.current = event.touches[0]?.clientY ?? null
         }}
         ref={popupRef}
@@ -132,6 +140,9 @@ function DrawerContent({ children, className, ...props }: ComponentProps<'div'>)
       </div>
     </div>
   )
+
+  const body = globalThis.document?.body
+  return body ? createPortal(portal, body) : portal
 }
 
 function DrawerTitle({ className, ...props }: ComponentProps<'h2'>) {
