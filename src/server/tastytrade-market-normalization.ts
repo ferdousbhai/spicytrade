@@ -165,10 +165,10 @@ function optionTermStructure(
     const expiration = rawExpiration.slice(0, 10)
     if (!isValidIsoDate(expiration)) throw new CallerVisibleError(`TastytradeSnapshot:invalid-option-expiration:${symbol}`)
     if (impliedVolatility < 0) throw new CallerVisibleError(`TastytradeSnapshot:invalid-option-implied-volatility:${symbol}`)
-    // An expired contract is no longer a forward IV observation: over a weekend or Monday
-    // pre-market tastytrade can still return Friday's expired 0DTE row with 300%+ IV, which
-    // would fabricate extreme front-month inversion until the chain rolls.
-    if (expiration < observationDay) return []
+    // An expired or same-day 0DTE contract is not a forward swing IV observation: on expiry days
+    // and over weekends tastytrade reports 200-300%+ 0DTE IV, fabricating extreme front inversion
+    // until the chain rolls. Aligns with `frontExpectedMove` (`days >= 1`).
+    if (expiration <= observationDay) return []
     return [{
       chainType,
       expiration,
@@ -409,9 +409,10 @@ export function tickerFromStoredRecords(
     ivIndex5DayChange: projectedMetric(metric?.ivIndex5DayChange),
     historicalVolatility30Day: metric?.historicalVolatility30Day,
     ivHistoricalVolatility30DayDifference: metric?.ivHistoricalVolatility30DayDifference,
-    // A stored term pair outlives its front expiration once that contract expires, so drop it
-    // once frontExpiration is behind the current market day -- matching the live filter.
-    ivTermStructure: metric?.ivTermStructure && metric.ivTermStructure.frontExpiration >= today
+    // A stored term pair outlives its front expiration once that contract hits expiry day (0DTE)
+    // or passes, so drop it unless frontExpiration is strictly ahead of today -- matching the
+    // live normalization filter and `frontExpectedMove`.
+    ivTermStructure: metric?.ivTermStructure && metric.ivTermStructure.frontExpiration > today
       ? {
           ...metric.ivTermStructure,
           backIv: projected(metric.ivTermStructure.backIv),

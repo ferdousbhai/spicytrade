@@ -413,57 +413,41 @@ export function tapeColumnsStyle(count: number): CSSProperties {
 type TapeCell = {
   label: string
   meter?: { filled: number; tone: 'cheap' | 'fair' | 'rich' | 'neutral'; variant?: 'bars' | 'dots' }
+  title: string
   tone?: 'up' | 'down' | 'flat'
   value: string
 }
 
-/** Every metric the card can show, in reading order; a name shows the ones its provider reports. */
-const FOCUS_TAPE: ReadonlyArray<[label: string, read: (ticker: Ticker, marketDay: string) => Omit<TapeCell, 'label'> | undefined]> = [
-  ['IV', (ticker) => formatIfReported(ticker.ivIndex, (iv) => ({ value: `${formatMarketMetric(iv)}%` }))],
-  ['Move', (ticker, marketDay) => {
+/**
+ * The four options-specific signals not already shown in the Watchlist row or Option Premium gauge:
+ * implied move, IV vs realized volatility, IV percentile, and forward term-structure slope.
+ */
+const FOCUS_TAPE: ReadonlyArray<[label: string, title: string, read: (ticker: Ticker, marketDay: string) => Omit<TapeCell, 'label' | 'title'> | undefined]> = [
+  ['Implied move', '1-standard-deviation price move priced into options.', (ticker, marketDay) => {
     const value = expectedMoveLabel(ticker, marketDay)
     return value === undefined ? undefined : { value }
   }],
-  ['HV30', (ticker) => formatIfReported(ticker.historicalVolatility30Day, (hv) => ({ value: `${formatMarketMetric(hv)}%` }))],
-  ['IV−HV', (ticker) => formatIfReported(ticker.ivHistoricalVolatility30DayDifference, (gap) => ({
+  ['IV vs realized', 'Implied volatility minus 30-day realized volatility. Negative means options are priced cheaper than recent moves.', (ticker) => formatIfReported(ticker.ivHistoricalVolatility30DayDifference, (gap) => ({
     tone: gap > 0 ? 'down' : gap < 0 ? 'up' : 'flat',
     value: formatSignedMetric(gap, ' pts'),
   }))],
-  ['5d', (ticker) => formatIfReported(ticker.ivIndex5DayChange, (change) => ({
-    tone: change > 0 ? 'down' : change < 0 ? 'up' : 'flat',
-    value: formatSignedMetric(change, ' pts'),
-  }))],
-  ['Rank', (ticker) => formatIfReported(ticker.ivRank, (rank) => {
-    const verdict = volatilityVerdict(ticker)
-    return {
-      meter: { filled: segmentsFromPercent(rank), tone: verdict === 'unavailable' ? 'neutral' : verdict },
-      value: formatMarketMetric(rank),
-    }
-  })],
-  ['Pct', (ticker) => formatIfReported(ticker.ivPercentile, (pct) => ({
+  ['IV percentile', 'Share of trading days over the past year when IV was lower than today.', (ticker) => formatIfReported(ticker.ivPercentile, (pct) => ({
     meter: { filled: segmentsFromPercent(pct), tone: 'neutral' },
-    value: formatMarketMetric(pct),
+    value: `${formatMarketMetric(pct)}%`,
   }))],
-  ['Term', (ticker) => formatIfReported(ticker.ivTermStructure, (term) => ({
+  ['Term slope', 'Near-term expiry IV minus the next expiry IV. Positive flags pre-event IV crush risk.', (ticker) => formatIfReported(ticker.ivTermStructure, (term) => ({
     tone: term.frontIv - term.backIv > 1 ? 'down' : 'flat',
     value: termStructureLabel(term),
   }))],
-  ['Liq', (ticker) => formatIfReported(ticker.liquidity, (liq) => ({
-    meter: { filled: segmentsFromLiquidity(liq), tone: liq >= 4 ? 'cheap' : liq >= 3 ? 'fair' : 'rich', variant: 'dots' },
-    value: `${formatMarketMetric(liq)}/5`,
-  }))],
-  ['Lend', (ticker) => (ticker.lendability ? { value: ticker.lendability } : undefined)],
-  ['Vol', (ticker) => formatIfReported(ticker.volume, (volume) => ({ value: compactMetric(volume) }))],
-  ['Cap', (ticker) => formatIfReported(ticker.marketCap, (cap) => ({ value: compactMetric(cap, '$') }))],
 ]
 
 /** The loading outline draws a full tape, so the loaded card can only be shorter, never jump. */
 export const FULL_TAPE_LENGTH = FOCUS_TAPE.length
 
 function focusTape(ticker: Ticker, marketDay: string): TapeCell[] {
-  return FOCUS_TAPE.flatMap<TapeCell>(([label, read]) => {
+  return FOCUS_TAPE.flatMap<TapeCell>(([label, title, read]) => {
     const cell = read(ticker, marketDay)
-    return cell === undefined ? [] : [{ label, ...cell }]
+    return cell === undefined ? [] : [{ label, title, ...cell }]
   })
 }
 
@@ -1259,23 +1243,25 @@ export function MarketScreen({
             <EvidenceCards symbol={selected.symbol} />
           </div>
           <section aria-label={`${selected.symbol} metrics`} className="focus-metrics">
-            <dl className="focus-tape" style={tapeColumnsStyle(selectedTape.length)}>
-              {selectedTape.map((cell) => (
-                <div key={cell.label}>
-                  <dt>{cell.label}</dt>
-                  <dd data-tone={cell.tone}>
-                    <span>{cell.value}</span>
-                    {cell.meter && (
-                      <SegmentMeter
-                        filled={cell.meter.filled}
-                        tone={cell.meter.tone}
-                        variant={cell.meter.variant}
-                      />
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            {selectedTape.length > 0 && (
+              <dl className="focus-tape" style={tapeColumnsStyle(selectedTape.length)}>
+                {selectedTape.map((cell) => (
+                  <div key={cell.label} title={cell.title}>
+                    <dt>{cell.label}</dt>
+                    <dd data-tone={cell.tone}>
+                      <span>{cell.value}</span>
+                      {cell.meter && (
+                        <SegmentMeter
+                          filled={cell.meter.filled}
+                          tone={cell.meter.tone}
+                          variant={cell.meter.variant}
+                        />
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <p className="focus-freshness">
               <span>Quote <time dateTime={selected.updatedAt}>{quoteAge}</time></span>
               <span>

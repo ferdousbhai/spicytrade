@@ -162,6 +162,17 @@ describe('stored market read model', () => {
     )
     expect(ticker.earningsDate).toBeNull()
     expect(ticker.ivTermStructure).toBeUndefined()
+
+    // Same-day 0DTE front expiration is also dropped so expiry-day gamma noise never renders.
+    const sameDay = tickerFromStoredRecords(
+      'AAPL',
+      records.metrics.get('AAPL'),
+      records.quotes.get('AAPL')!,
+      undefined,
+      undefined,
+      new Date('2026-09-04T14:00:00.000Z'),
+    )
+    expect(sameDay.ivTermStructure).toBeUndefined()
   })
 
   it('grants the refresh claim to one caller and releases it only by expiry', async () => {

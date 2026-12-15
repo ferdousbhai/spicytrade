@@ -171,31 +171,33 @@ describe('tastytrade normalization', () => {
     expect(ticker.ivTermStructure?.backIv).toBe(9_900)
   })
 
-  it('drops expired option expirations from term structure and yields undefined when fewer than two remain', () => {
+  it('drops expired and same-day 0DTE expirations from term structure and yields undefined when fewer than two remain', () => {
     const quote = {
       symbol: 'NVDA', mark: '128.5', 'previous-close': '127.53',
-      'updated-at': '2026-12-14T09:49:00.000Z',
+      'updated-at': '2026-12-14T21:06:00.000Z',
     }
     const rolled = liveTicker('NVDA', {
       symbol: 'NVDA',
       'option-expiration-implied-volatilities': [
         { 'expiration-date': '2026-12-11T21:00:00Z', 'implied-volatility': '3.08', 'option-chain-type': 'Standard' },
-        { 'expiration-date': '2026-12-14T21:00:00Z', 'implied-volatility': '0.554', 'option-chain-type': 'Standard' },
-        { 'expiration-date': '2026-12-18T21:00:00Z', 'implied-volatility': '0.492', 'option-chain-type': 'Standard' },
+        { 'expiration-date': '2026-12-14T21:00:00Z', 'implied-volatility': '2.285', 'option-chain-type': 'Standard' },
+        { 'expiration-date': '2026-12-16T21:00:00Z', 'implied-volatility': '0.767', 'option-chain-type': 'Standard' },
+        { 'expiration-date': '2026-12-18T21:00:00Z', 'implied-volatility': '0.684', 'option-chain-type': 'Standard' },
       ],
     }, quote)
     expect(rolled.ivTermStructure).toEqual({
       backExpiration: '2026-12-18',
-      backIv: 49.2,
-      frontExpiration: '2026-12-14',
-      frontIv: 55.4,
+      backIv: 68.4,
+      frontExpiration: '2026-12-16',
+      frontIv: 76.7,
     })
 
     const staleOnly = liveTicker('NVDA', {
       symbol: 'NVDA',
       'option-expiration-implied-volatilities': [
         { 'expiration-date': '2026-12-11T21:00:00Z', 'implied-volatility': '3.08', 'option-chain-type': 'Standard' },
-        { 'expiration-date': '2026-12-14T21:00:00Z', 'implied-volatility': '0.554', 'option-chain-type': 'Standard' },
+        { 'expiration-date': '2026-12-14T21:00:00Z', 'implied-volatility': '2.285', 'option-chain-type': 'Standard' },
+        { 'expiration-date': '2026-12-16T21:00:00Z', 'implied-volatility': '0.767', 'option-chain-type': 'Standard' },
       ],
     }, quote)
     expect(staleOnly.ivTermStructure).toBeUndefined()

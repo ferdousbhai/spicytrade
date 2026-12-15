@@ -362,7 +362,7 @@ body::after {
 
 .focus-tape {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1px;
   border: 1px solid var(--hairline);
   border-radius: 8px;
@@ -371,18 +371,15 @@ body::after {
   font-variant-numeric: tabular-nums slashed-zero;
 }
 .focus-tape > div {
-  grid-column: span 2;
-  padding: 8px 10px;
+  padding: 9px 11px;
   background: var(--bg-elevated);
   display: grid;
   align-content: start;
   gap: 4px;
   min-width: 0;
 }
-/* Close partial last rows seamlessly: 2 remaining cells split 50/50 (span 3 each), 1 spans full width. */
-.focus-tape > div:nth-last-child(2):nth-child(3n+1),
-.focus-tape > div:last-child:nth-child(3n+2) { grid-column: span 3; }
-.focus-tape > div:last-child:nth-child(3n+1) { grid-column: span 6; }
+/* Close an odd-length 2-column grid (e.g. 3 reported signals) cleanly with no empty trailing cell. */
+.focus-tape > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .focus-tape dt { color: var(--ink-faint); font: 500 10px/1 var(--sans); letter-spacing: .07em; text-transform: uppercase; }
 .focus-tape dd {
   display: flex;
@@ -882,7 +879,7 @@ body::after {
   .page-skeleton-watch { display: grid; grid-template-columns: minmax(0, 1fr) var(--focus-rail); gap: 16px; }
   .page-skeleton-watch .skeleton-rows { grid-column: 1; grid-row: 1; margin-top: 0; }
   .page-skeleton-watch .skeleton-focus { grid-column: 2; grid-row: 1; border-bottom: 0; border-left: 1px solid var(--hairline); padding-left: 16px; }
-  .skeleton-main { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .skeleton-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .skeleton-metric { height: 44px; border-radius: 6px; }
 }
 
