@@ -1,4 +1,16 @@
-import { BRIEF_ARCHIVE_PATH, BRIEF_FEED_PATH, briefPagePath, CONNECT_GUIDE_URL, INSTALL_SCRIPT_URL, MCP_ENDPOINT, MCP_PATH, SITE_NAME, symbolPagePath } from '../domain/site'
+import {
+  BRIEF_ARCHIVE_PATH,
+  BRIEF_FEED_PATH,
+  briefPagePath,
+  CONNECT_GUIDE_URL,
+  INSTALL_SCRIPT_URL,
+  MCP_ENDPOINT,
+  MCP_MEMBER_ENDPOINT,
+  MCP_MEMBER_PATH,
+  MCP_PATH,
+  SITE_NAME,
+  symbolPagePath,
+} from '../domain/site'
 import { SPICE_GUIDE } from './doctrine'
 import { MCP_SERVER_CARD_PATH } from './mcp-server-card'
 
@@ -31,9 +43,11 @@ server's own guards decide what is admissible.
 ## MCP server
 
 - [MCP endpoint (Streamable HTTP)](${MCP_ENDPOINT}): Connect directly with no credential for the public tier: the site's cached snapshot quotes, catalysts, research reads and the daily brief. Its \`sign_in\` tool asks the client to start OAuth sign-in for the member tier.
+- [Member MCP endpoint (OAuth 2.1 required)](${MCP_MEMBER_ENDPOINT}): Always challenges unauthenticated callers with HTTP 401 so remote MCP connectors (Gemini web/mobile, Claude web/desktop/mobile) launch OAuth 2.1 sign-in immediately for live quotes, chains, Greeks, and research writes.
 - [Connect in the current agent](${CONNECT_GUIDE_URL}): Follow this guide to install the local \`spicytrade\` command and approve browser authorization without launching a new agent. The agent then calls tools from its own shell. The command keeps credentials in the OS keyring; no agent configuration holds a credential.
 - [Local command installer](${INSTALL_SCRIPT_URL}): Use \`--connector-only\` for agent-driven onboarding. Manual terminal setup remains available.
-- [OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_PATH}`)}): How an HTTP MCP client discovers sign-in for the endpoint.
+- [OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_PATH}`)}): How an HTTP MCP client discovers sign-in for \`${MCP_PATH}\`.
+- [Member OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_MEMBER_PATH}`)}): How an OAuth-first connector discovers sign-in for \`${MCP_MEMBER_PATH}\`.
 - [MCP server card](${at(MCP_SERVER_CARD_PATH)}): Machine-readable remote MCP discovery document.
 - [Full agent guide](${at('/llms-full.txt')}): This file plus the guide the MCP server publishes as its \`spicytrade://guide\` resource.
 

@@ -3,12 +3,14 @@ import { betterAuth } from 'better-auth'
 import { jwt } from 'better-auth/plugins/jwt'
 
 import {
+  AUTH_BASE_PATH,
   AUTHORIZATION_REQUEST_LIFETIME_SECONDS,
   authIssuerFor,
   hasSessionCookie,
   isOwnerEmail,
   MCP_CONSENT_PAGE,
   MCP_LOGIN_PAGE,
+  mcpMemberResourceIdentifier,
   mcpResourceIdentifier,
   OWNER_EMAIL,
   parseTrustedProfileImage,
@@ -16,8 +18,9 @@ import {
   type AuthenticatedIdentity,
 } from './auth-constants'
 import { type AppEnv } from './env'
+import { finalizeOAuthDiscoveryResponse, oauthPreflightResponse } from './oauth-registration'
 import { ConfigurationError, readBoundSecret, readStoredSecret } from './secrets'
-import { SITE_NAME } from '../domain/site'
+import { MCP_MEMBER_PATH, MCP_PATH, SITE_NAME } from '../domain/site'
 import { errorName, toError } from '../domain/failure'
 
 export {
@@ -26,6 +29,7 @@ export {
   isOwnerEmail,
   MCP_CONSENT_PAGE,
   MCP_LOGIN_PAGE,
+  mcpMemberResourceIdentifier,
   mcpResourceIdentifier,
   OWNER_EMAIL,
   parseTrustedProfileImage,
@@ -40,6 +44,8 @@ export function configureAuth(
   googleClientId: string,
   googleClientSecret: string,
 ) {
+  const mcpResource = mcpResourceIdentifier(baseURL)
+  const mcpMemberResource = mcpMemberResourceIdentifier(baseURL)
   return betterAuth({
     appName: SITE_NAME,
     baseURL,
@@ -74,12 +80,14 @@ export function configureAuth(
       mcp({
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultResources: [mcpResource, mcpMemberResource],
         codeExpiresIn: AUTHORIZATION_REQUEST_LIFETIME_SECONDS,
         consentPage: MCP_CONSENT_PAGE,
         loginPage: MCP_LOGIN_PAGE,
-        // Audience-binds every issued token to this endpoint (RFC 8707), so a token minted for
-        // spicytrade cannot be replayed against another resource that trusts the same issuer.
-        resource: mcpResourceIdentifier(baseURL),
+        // Audience-binds every issued token to this endpoint or its OAuth-required `/mcp/member`
+        // alias (RFC 8707), so a token minted for spicytrade cannot be replayed elsewhere.
+        resource: mcpResource,
+        resources: [mcpResource, mcpMemberResource],
       }),
     ],
   })
@@ -97,6 +105,7 @@ type AuthRuntime = {
   authIssuer: string
   /** The store the auth server reads, and so the one its tokens' subjects are users in. */
   database: D1Database
+  mcpMemberResource: string
   mcpResource: string
 }
 
@@ -112,7 +121,13 @@ async function createAuthRuntime(env: AppEnv): Promise<AuthRuntime> {
 
   const auth = configureAuth(env.DB, baseURL, secret, googleClientId, googleClientSecret)
 
-  return { auth, authIssuer: authIssuerFor(baseURL), database: env.DB, mcpResource: mcpResourceIdentifier(baseURL) }
+  return {
+    auth,
+    authIssuer: authIssuerFor(baseURL),
+    database: env.DB,
+    mcpMemberResource: mcpMemberResourceIdentifier(baseURL),
+    mcpResource: mcpResourceIdentifier(baseURL),
+  }
 }
 
 /** A failed build must not stay cached, so the next request retries from scratch. */
@@ -149,37 +164,59 @@ export async function getAuthenticatedIdentity(
 /**
  * The OAuth discovery documents an MCP client fetches before it can authenticate.
  *
- * RFC 9728 and RFC 8414 define these as root-relative, so a client only ever looks for them at
- * the origin. better-auth does not publish them uniformly: the protected-resource document is
- * already served at the root (with or without the resource path suffix), while the authorization
- * server metadata lives under the auth base path. Both shapes are named here rather than guessed,
- * because a 404 on either one reads to a client as "this server has no OAuth" and the whole flow
- * stops before it starts.
- *
- * Only these names are handled, and each maps to one fixed path, so this cannot become a second
- * unintended mount of the auth surface.
+ * RFC 9728 defines protected-resource metadata at the origin (with or without the resource path
+ * suffix). RFC 8414 §3 defines authorization-server metadata for an issuer with a path component
+ * (`https://spicy.trade/api/auth`) by inserting `/.well-known/oauth-authorization-server` between
+ * the origin and the issuer path (`/.well-known/oauth-authorization-server/api/auth`), and some
+ * clients also try the root path or the `openid-configuration` equivalents. Every exact path is
+ * mapped here rather than guessed so none of them return 404 or expose an unintended auth mount.
  */
-const ROOT_DISCOVERY_DOCUMENT = 'oauth-protected-resource'
-const BASE_PATH_DISCOVERY_DOCUMENTS = new Set(['oauth-authorization-server', 'openid-configuration'])
+const ROOT_DISCOVERY_PATHS = new Set([
+  '/.well-known/oauth-protected-resource',
+  `/.well-known/oauth-protected-resource${MCP_PATH}`,
+])
+const MEMBER_PROTECTED_RESOURCE_PATH = `/.well-known/oauth-protected-resource${MCP_MEMBER_PATH}`
+
+const ISSUER_DISCOVERY_TARGETS = new Map<string, string>([
+  ['/.well-known/oauth-authorization-server', `${AUTH_BASE_PATH}/.well-known/oauth-authorization-server`],
+  [`/.well-known/oauth-authorization-server${AUTH_BASE_PATH}`, `${AUTH_BASE_PATH}/.well-known/oauth-authorization-server`],
+  ['/.well-known/openid-configuration', `${AUTH_BASE_PATH}/.well-known/openid-configuration`],
+  [`/.well-known/openid-configuration${AUTH_BASE_PATH}`, `${AUTH_BASE_PATH}/.well-known/openid-configuration`],
+])
 
 export async function handleWellKnownDiscovery(
   request: Request,
   env: AppEnv,
 ): Promise<Response | undefined> {
   const url = new URL(request.url)
-  const prefix = '/.well-known/'
-  if (!url.pathname.startsWith(prefix)) return undefined
-  const document = url.pathname.slice(prefix.length).split('/')[0] ?? ''
-  const rootServed = document === ROOT_DISCOVERY_DOCUMENT
-  if (!rootServed && !BASE_PATH_DISCOVERY_DOCUMENTS.has(document)) return undefined
+  const rootServed = ROOT_DISCOVERY_PATHS.has(url.pathname)
+  const memberResourceServed = url.pathname === MEMBER_PROTECTED_RESOURCE_PATH
+  const issuerTarget = ISSUER_DISCOVERY_TARGETS.get(url.pathname)
+  if (!rootServed && !memberResourceServed && !issuerTarget) return undefined
+  if (request.method === 'OPTIONS') return oauthPreflightResponse('GET, HEAD, OPTIONS')
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', {
+      headers: { Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' },
+      status: 405,
+    })
+  }
   try {
-    const { auth } = await getAuthRuntime(env)
-    const forwarded = rootServed ? url : new URL(`/api/auth${url.pathname}${url.search}`, url.origin)
-    return await auth.handler(new Request(forwarded, { headers: request.headers, method: 'GET' }))
+    const { auth, mcpMemberResource } = await getAuthRuntime(env)
+    const forwarded = rootServed
+      ? url
+      : memberResourceServed
+        ? new URL(`/.well-known/oauth-protected-resource${MCP_PATH}${url.search}`, url.origin)
+        : new URL(`${issuerTarget}${url.search}`, url.origin)
+    const response = await auth.handler(new Request(forwarded, { headers: request.headers, method: 'GET' }))
+    return await finalizeOAuthDiscoveryResponse(
+      response,
+      request.method,
+      memberResourceServed ? mcpMemberResource : undefined,
+    )
   } catch (error) {
     console.error('AuthDiscoveryUnavailable', errorName(toError(error)))
     return Response.json({ error: 'Discovery is temporarily unavailable' }, {
-      headers: { 'Cache-Control': 'no-store' },
+      headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' },
       status: 503,
     })
   }

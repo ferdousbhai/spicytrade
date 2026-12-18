@@ -12,16 +12,26 @@ afterEach(() => {
 
 const UNEXPECTED = 'spicytrade answered with something unexpected. Reload the page and try again.'
 const token = { createdAt: '2026-09-01T00:00:00Z', label: 'Laptop', lastUsedAt: '2026-09-02T00:00:00Z', tokenId: 't1' }
+const oauthApp = { clientId: 'client-gemini', connectedAt: '2026-09-04T00:00:00Z', destination: 'gemini.google.com', name: 'Gemini' }
+
+function routeFetch(
+  onTokens: (init?: RequestInit) => Promise<Response> | Response,
+  onOAuthApps: (init?: RequestInit) => Promise<Response> | Response = () => Response.json({ apps: [] }),
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => (
+    String(input).includes('/api/oauth-apps') ? onOAuthApps(init) : onTokens(init)
+  ))
+}
 
 it('stops the spinner and names the server refusal when the first read fails', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Token store unavailable' }, { status: 503 })))
+  vi.stubGlobal('fetch', routeFetch(() => Response.json({ error: 'Token store unavailable' }, { status: 503 })))
   const { container } = render(createElement(ConnectScreen, { owner: false, signedIn: true }))
   await screen.findByText('Token store unavailable')
   expect(container.querySelector('[data-slot="spinner"], [role="status"]')).toBeNull()
 })
 
 it('reports a malformed token list as an unexpected response, never as the parser output', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ tokens: [{ ...token, lastUsedAt: 7 }] })))
+  vi.stubGlobal('fetch', routeFetch(() => Response.json({ tokens: [{ ...token, lastUsedAt: 7 }] })))
   const { container } = render(createElement(ConnectScreen, { owner: false, signedIn: true }))
   await screen.findByText(UNEXPECTED)
   expect(container.textContent).not.toContain('invalid_type')
@@ -29,10 +39,9 @@ it('reports a malformed token list as an unexpected response, never as the parse
 })
 
 it('reports a malformed issue response as an unexpected response', async () => {
-  const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'POST'
+  vi.stubGlobal('fetch', routeFetch((init) => init?.method === 'POST'
     ? Response.json({ nope: true })
-    : Response.json({ tokens: [token] }))
-  vi.stubGlobal('fetch', fetchMock)
+    : Response.json({ tokens: [token] })))
   const { container } = render(createElement(ConnectScreen, { owner: false, signedIn: true }))
   await screen.findByText('Laptop')
   fireEvent.change(screen.getByRole('textbox', { name: 'Token name' }), { target: { value: 'Phone' } })
@@ -44,7 +53,7 @@ it('reports a malformed issue response as an unexpected response', async () => {
 })
 
 it('reports a malformed revoke response as an unexpected response', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'DELETE'
+  vi.stubGlobal('fetch', routeFetch((init) => init?.method === 'DELETE'
     ? Response.json({ tokens: 'nope' })
     : Response.json({ tokens: [token] })))
   render(createElement(ConnectScreen, { owner: false, signedIn: true }))
@@ -54,7 +63,7 @@ it('reports a malformed revoke response as an unexpected response', async () => 
 })
 
 it('keeps the server message for a refused revoke and shows the list it returns on success', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'DELETE'
+  vi.stubGlobal('fetch', routeFetch((init) => init?.method === 'DELETE'
     ? Response.json({ error: 'No such token' }, { status: 404 })
     : Response.json({ tokens: [token] })))
   render(createElement(ConnectScreen, { owner: false, signedIn: true }))
@@ -62,7 +71,7 @@ it('keeps the server message for a refused revoke and shows the list it returns 
   fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
   await screen.findByText('No such token')
 
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ tokens: [] })))
+  vi.stubGlobal('fetch', routeFetch(() => Response.json({ tokens: [] })))
   fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
   await screen.findByText('No computers or tokens yet.')
 })
@@ -72,7 +81,7 @@ const SECRET = 'hst_created_secret_value'
 
 it('lists a created token from the create answer, with no second read that could fail it', async () => {
   let reads = 0
-  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal('fetch', routeFetch((init) => {
     if (init?.method === 'POST') return Response.json({ token: SECRET, tokenMetadata: phone })
     reads += 1
     // Any list read after the first fails: a create must not depend on one.
@@ -91,7 +100,7 @@ it('lists a created token from the create answer, with no second read that could
 })
 
 it('takes a just-created token off the screen once it is revoked', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal('fetch', routeFetch((init) => {
     if (init?.method === 'POST') return Response.json({ token: SECRET, tokenMetadata: phone })
     if (init?.method === 'DELETE') return Response.json({ tokens: [token] })
     return Response.json({ tokens: [token] })
@@ -110,7 +119,7 @@ it('takes a just-created token off the screen once it is revoked', async () => {
 })
 
 it('keeps an unread token list unknown after a create, rather than showing only the new token', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'POST'
+  vi.stubGlobal('fetch', routeFetch((init) => init?.method === 'POST'
     ? Response.json({ token: SECRET, tokenMetadata: phone })
     : Response.json({ error: 'Token store unavailable' }, { status: 503 })))
   const { container } = render(createElement(ConnectScreen, { owner: false, signedIn: true }))
@@ -121,16 +130,31 @@ it('keeps an unread token list unknown after a create, rather than showing only 
   await screen.findByText('Copy this now')
   // The list was never read, so it is still reported unknown and never shown as the new token alone.
   expect(screen.getByText('Token store unavailable')).toBeTruthy()
-  expect(container.querySelector('.connect-tokens')).toBeNull()
+  expect(container.querySelector('.connect-computers-card .connect-tokens')).toBeNull()
 })
 
 it('holds Create until the first list read answers, so a late list cannot drop the new token', async () => {
   let finish!: (response: Response) => void
-  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { finish = resolve })))
+  vi.stubGlobal('fetch', routeFetch(() => new Promise<Response>((resolve) => { finish = resolve })))
   render(createElement(ConnectScreen, { owner: false, signedIn: true }))
   fireEvent.change(screen.getByRole('textbox', { name: 'Token name' }), { target: { value: 'Phone' } })
   expect(screen.getByRole('button', { name: 'Create token' })).toHaveProperty('disabled', true)
   finish(Response.json({ tokens: [] }))
   await screen.findByText('No computers or tokens yet.')
   expect(screen.getByRole('button', { name: 'Create token' })).toHaveProperty('disabled', false)
+})
+
+it('lists connected OAuth apps with their redirect host and removes one when revoked', async () => {
+  vi.stubGlobal('fetch', routeFetch(
+    () => Response.json({ tokens: [] }),
+    (init) => init?.method === 'DELETE'
+      ? Response.json({ apps: [] })
+      : Response.json({ apps: [oauthApp] }),
+  ))
+  const { container } = render(createElement(ConnectScreen, { owner: false, signedIn: true }))
+  await screen.findByText(/gemini\.google\.com/)
+  expect(container.querySelector('[data-connected-apps="true"]')?.textContent).toContain('Gemini')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+  await screen.findByText('No connected OAuth apps yet.')
 })

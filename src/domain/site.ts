@@ -17,6 +17,14 @@ export const SITE_OG_IMAGE_ALT = 'spicytrade: options IV, catalysts, daily brief
 /** Where the MCP surface is served, on this origin and no other. */
 export const MCP_PATH = '/mcp'
 export const MCP_ENDPOINT = `${SITE_ORIGIN}${MCP_PATH}`
+/**
+ * OAuth-required MCP alias: serves the same signed-in tool surface as `/mcp`, except an
+ * unauthenticated request always answers with an HTTP 401 bearer challenge naming its RFC 9728
+ * metadata so remote connectors (Gemini, Claude) launch OAuth sign-in immediately instead of
+ * staying on the anonymous public tier.
+ */
+export const MCP_MEMBER_PATH = `${MCP_PATH}/member`
+export const MCP_MEMBER_ENDPOINT = `${SITE_ORIGIN}${MCP_MEMBER_PATH}`
 /** The guide an agent follows to connect itself, served by `src/routes/connect.guide.ts`. */
 export const CONNECT_GUIDE_URL = `${SITE_ORIGIN}/connect/guide`
 /** The local agent's installer, served from `public/install.sh`. */

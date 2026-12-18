@@ -4,6 +4,8 @@ import { z } from 'zod'
 const JwksSchema = z.object({ keys: z.array(z.record(z.string(), z.unknown())).min(1) })
 
 const ClaimsSchema = z.object({
+  /** The OAuth client that owns this grant; verified against `oauthConsent` so revocation is immediate. */
+  azp: z.string().min(1).optional(),
   /**
    * Proof-of-possession confirmation. spicytrade issues plain bearer tokens and implements no DPoP
    * check, so a token that carries one is refused rather than accepted as a bearer: honouring
@@ -44,14 +46,14 @@ type JwksReader = { api: { getJwks: () => Promise<{ keys: unknown[] }> } }
 export async function verifyMcpAccessToken(
   auth: JwksReader,
   token: string,
-  expected: { audience: string; issuer: string },
+  expected: { audience: readonly string[]; issuer: string },
 ): Promise<McpAccessTokenClaims> {
   const jwks = JwksSchema.parse(await auth.api.getJwks())
   // SAFETY: `JwksSchema` has already established that this is an object with a non-empty `keys`
   // array, which is the shape `createLocalJWKSet` documents; jose validates each key itself.
   const keys = createLocalJWKSet(jwks as Parameters<typeof createLocalJWKSet>[0])
   const { payload } = await jwtVerify(token, keys, {
-    audience: expected.audience,
+    audience: [...expected.audience],
     issuer: expected.issuer,
   })
   const claims = ClaimsSchema.parse(payload)

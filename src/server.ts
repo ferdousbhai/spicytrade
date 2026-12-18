@@ -7,7 +7,7 @@ import { mcpEndpointRedirect } from './server/mcp-endpoint-redirect'
 import { MCP_SERVER_CARD_PATH, mcpServerCardResponse } from './server/mcp-server-card'
 import { limitRequest } from './server/request-limits'
 import { injectWatchSummary, isWatchDocument, readPublicSnapshotForDocument } from './server/watch-summary'
-import { MCP_PATH } from './domain/site'
+import { MCP_MEMBER_PATH, MCP_PATH } from './domain/site'
 import { errorName, toError } from './domain/failure'
 
 /*
@@ -36,10 +36,12 @@ export default {
       const discovery = await (await authSurface()).handleWellKnownDiscovery(request, env)
       if (discovery) return discovery
     }
-    // The tool surface for the agent each caller runs on their own machine -- the owner, any
-    // member, or an anonymous caller at the public tier. Bearer-authed inside the handler; the
-    // session/cookie path stays untouched and the token opens nothing else.
-    if (url.pathname === MCP_PATH) return (await mcpSurface()).handleMcpRequest(request, env, ctx)
+    // The tool surface for the agent each caller runs on their own machine or a remote MCP
+    // connector -- `/mcp` admits anonymous public reads, while `/mcp/member` always challenges
+    // with 401 so OAuth-first connectors launch sign-in immediately.
+    if (url.pathname === MCP_PATH || url.pathname === MCP_MEMBER_PATH) {
+      return (await mcpSurface()).handleMcpRequest(request, env, ctx)
+    }
     // An agent aimed at the site rather than at `/mcp` would otherwise be handed the web app's
     // HTML with a 200 and fail inside its JSON parser, saying nothing useful to anyone. The
     // probe is its own zod-only module, so an ordinary JSON POST never loads the MCP graph; the

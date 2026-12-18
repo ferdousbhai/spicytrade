@@ -1,24 +1,29 @@
 import { z } from 'zod'
 
+import { AUTH_BASE_PATH } from './auth-constants'
 import { readBoundedText } from './bounded-response'
 
 /**
- * Supplies the `application_type` a local MCP client leaves out of its registration, and bounds
- * the request body before it reaches the provider and D1.
+ * Normalizes omitted optional OAuth 2.1 fields for remote and local MCP clients, bounds the
+ * dynamic registration request body before it reaches D1, and applies CORS/metadata cleanup to
+ * public OAuth 2.1 protocol endpoints.
  *
- * RFC 7591 defaults an omitted `application_type` to `web`, and better-auth enforces that a web
- * client may not redirect to a loopback address. But no MCP SDK sends the field at all, and a local
- * agent receives its code on `http://127.0.0.1:<port>`, so every stock client was refused at
- * registration and could never reach the consent page. RFC 8252 is explicit that a client whose
- * redirects are loopback or private-use schemes is a native app, so that is the value supplied.
- *
- * This only fills an omitted optional field, and only when every redirect says the same thing: a
- * provided `application_type` is never touched, and a registration mixing a website redirect in is
- * passed through for the provider to judge under its own default. Nothing is relaxed -- a native
- * client still faces the provider's exact-loopback-host and reverse-domain scheme rules, and still
- * holds nothing until a member approves it on a page that names where the approval goes.
+ * Defaults apply strictly to omitted optional fields, never to invalid provided input:
+ * - RFC 7591 defaults an omitted `application_type` to `web`, and better-auth enforces that a web
+ *   client may not redirect to a loopback address. Local MCP clients omit `application_type` while
+ *   registering loopback/private-use redirects, so `application_type: 'native'` is supplied only
+ *   when omitted and every redirect is native (RFC 8252).
+ * - RFC 7591 defaults an omitted `grant_types` to `['authorization_code']`, leaving minimal DCR
+ *   clients unable to refresh tokens. When `grant_types` is omitted for a `code` client, both
+ *   `authorization_code` and `refresh_token` are supplied.
+ * - RFC 8707 `resource` is optional in OAuth 2.1, but better-auth emits an opaque access token
+ *   instead of an audience-bound JWT whenever `resource` is omitted, and `/mcp` verifies only
+ *   JWTs bound to its resource identifier. On an initial unsigned `/oauth2/authorize` request that
+ *   omits `resource`, the server's canonical MCP resource is supplied; an explicitly provided
+ *   `resource` passes through untouched so invalid targets still fail with `invalid_target`.
  */
-export const OAUTH_REGISTRATION_PATH = '/api/auth/oauth2/register'
+export const OAUTH_REGISTRATION_PATH = `${AUTH_BASE_PATH}/oauth2/register`
+export const OAUTH_AUTHORIZE_PATH = `${AUTH_BASE_PATH}/oauth2/authorize`
 
 /**
  * Unauthenticated RFC 7591 client metadata budget. A stock MCP registration is a few hundred bytes
@@ -27,6 +32,98 @@ export const OAUTH_REGISTRATION_PATH = '/api/auth/oauth2/register'
  * unauthenticated caller from inflating memory or D1 rows even inside the per-IP rate limit.
  */
 export const MAX_OAUTH_REGISTRATION_BYTES = 16 * 1024
+
+/**
+ * Public, non-cookie OAuth 2.1 protocol endpoints that remote connectors and browser inspectors
+ * may call cross-origin. Cookie-authenticated routes (`/sign-in/*`, `/get-session`, `/callback/*`,
+ * `/oauth2/consent`, `/oauth2/authorize`) are deliberately excluded.
+ */
+const OAUTH_CORS_PROTOCOL_PATHS = new Set([
+  OAUTH_REGISTRATION_PATH,
+  `${AUTH_BASE_PATH}/oauth2/token`,
+  `${AUTH_BASE_PATH}/oauth2/revoke`,
+  `${AUTH_BASE_PATH}/oauth2/introspect`,
+  `${AUTH_BASE_PATH}/jwks`,
+  `${AUTH_BASE_PATH}/.well-known/oauth-authorization-server`,
+  `${AUTH_BASE_PATH}/.well-known/openid-configuration`,
+])
+
+const OAUTH_DISCOVERY_PATHS = new Set([
+  `${AUTH_BASE_PATH}/.well-known/oauth-authorization-server`,
+  `${AUTH_BASE_PATH}/.well-known/openid-configuration`,
+])
+
+export function isOAuthCorsProtocolPath(pathname: string): boolean {
+  return OAUTH_CORS_PROTOCOL_PATHS.has(pathname)
+}
+
+export function isOAuthDiscoveryPath(pathname: string): boolean {
+  return OAUTH_DISCOVERY_PATHS.has(pathname)
+}
+
+export function oauthPreflightResponse(methods: string, allowHeaders = false): Response {
+  const headers = new Headers({
+    'Access-Control-Allow-Methods': methods,
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Max-Age': '86400',
+  })
+  if (allowHeaders) {
+    headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept')
+    headers.set('Access-Control-Expose-Headers', 'WWW-Authenticate')
+  }
+  return new Response(null, { headers, status: 204 })
+}
+
+export function withOAuthCors(response: Response): Response {
+  const headers = new Headers(response.headers)
+  headers.set('Access-Control-Allow-Origin', '*')
+  headers.set('Access-Control-Expose-Headers', 'WWW-Authenticate')
+  return new Response(response.body, { headers, status: response.status, statusText: response.statusText })
+}
+
+const DiscoveryDocumentSchema = z.looseObject({
+  dpop_signing_alg_values_supported: z.unknown().optional(),
+})
+
+/**
+ * Finalizes an OAuth discovery response: adds wildcard CORS, preserves HEAD semantics, omits
+ * `dpop_signing_alg_values_supported`, and optionally rewrites `resource` for the `/mcp/member`
+ * protected-resource alias. `verifyMcpAccessToken` refuses DPoP-bound tokens (`cnf`), so
+ * advertising DPoP algorithms in discovery would invite OAuth 2.1 clients to send DPoP proofs
+ * that `/mcp` then rejects.
+ */
+export async function finalizeOAuthDiscoveryResponse(
+  response: Response,
+  method: string,
+  resourceOverride?: string,
+): Promise<Response> {
+  const headers = new Headers(response.headers)
+  headers.set('Access-Control-Allow-Origin', '*')
+  if (!response.ok || !(headers.get('content-type') ?? '').includes('application/json')) {
+    return new Response(method === 'HEAD' ? null : response.body, {
+      headers,
+      status: response.status,
+      statusText: response.statusText,
+    })
+  }
+  const text = await response.text()
+  let body = text
+  try {
+    const parsed = DiscoveryDocumentSchema.safeParse(JSON.parse(text))
+    if (parsed.success && ('dpop_signing_alg_values_supported' in parsed.data || resourceOverride !== undefined)) {
+      const { dpop_signing_alg_values_supported: _unsupported, ...rest } = parsed.data
+      body = JSON.stringify(resourceOverride === undefined ? rest : { ...rest, resource: resourceOverride })
+    }
+  } catch {
+    // Keep provider body verbatim if it is not JSON.
+  }
+  headers.delete('content-length')
+  return new Response(method === 'HEAD' ? null : body, {
+    headers,
+    status: response.status,
+    statusText: response.statusText,
+  })
+}
 
 export class OAuthRegistrationTooLargeError extends Error {
   constructor() {
@@ -51,29 +148,43 @@ function isNativeRedirect(value: string): boolean {
 }
 
 /**
- * Only the two fields this reads. Every other field passes through as the client sent it, and a
- * body this does not match is forwarded untouched for the provider's own validation to report.
+ * Only the optional fields this fills when omitted. Every other field passes through as the client
+ * sent it, and a body this does not match is forwarded untouched for the provider's own validation
+ * to report.
  */
-const OmittedApplicationTypeSchema = z.looseObject({
-  application_type: z.undefined().optional(),
-  redirect_uris: z.array(z.string()).min(1),
+const RegistrationDefaultsSchema = z.looseObject({
+  application_type: z.unknown().optional(),
+  grant_types: z.unknown().optional(),
+  redirect_uris: z.array(z.string()).min(1).optional(),
+  response_types: z.array(z.string()).optional(),
 })
 
-function withNativeApplicationType(text: string): string | null {
+function withOAuthRegistrationDefaults(text: string): string | null {
   let body: unknown
   try {
     body = JSON.parse(text)
   } catch {
     return null
   }
-  const registration = OmittedApplicationTypeSchema.safeParse(body)
-  if (!registration.success || !registration.data.redirect_uris.every(isNativeRedirect)) return null
-  return JSON.stringify({ ...registration.data, application_type: 'native' })
+  const parsed = RegistrationDefaultsSchema.safeParse(body)
+  if (!parsed.success) return null
+  const data = parsed.data
+  const needsNativeType = data.application_type === undefined
+    && data.redirect_uris !== undefined
+    && data.redirect_uris.every(isNativeRedirect)
+  const needsRefreshGrant = data.grant_types === undefined
+    && (data.response_types === undefined || data.response_types.includes('code'))
+  if (!needsNativeType && !needsRefreshGrant) return null
+  const updated = { ...data }
+  if (needsNativeType) updated.application_type = 'native'
+  if (needsRefreshGrant) updated.grant_types = ['authorization_code', 'refresh_token']
+  return JSON.stringify(updated)
 }
 
 /**
- * The request to hand the provider. Anything this does not recognise -- another path, a body that
- * is not a JSON object -- goes through unchanged, so the provider's own validation reports it.
+ * The registration request to hand the provider. Anything this does not recognise -- another path,
+ * a body that is not a JSON object -- goes through unchanged, so the provider's own validation
+ * reports it.
  */
 export async function prepareOAuthRegistration(request: Request): Promise<Request> {
   if (request.method !== 'POST' || new URL(request.url).pathname !== OAUTH_REGISTRATION_PATH) return request
@@ -86,9 +197,37 @@ export async function prepareOAuthRegistration(request: Request): Promise<Reques
     }
     throw error
   }
-  const native = withNativeApplicationType(text)
+  const defaulted = withOAuthRegistrationDefaults(text)
   const headers = new Headers(request.headers)
   // The body is rebuilt, so its length is recomputed rather than carried over.
   headers.delete('content-length')
-  return new Request(request.url, { body: native ?? text, headers, method: 'POST' })
+  return new Request(request.url, { body: defaulted ?? text, headers, method: 'POST' })
+}
+
+/**
+ * Supplies the canonical MCP `resource` (RFC 8707) on an initial `/oauth2/authorize` request when
+ * the client omitted it, so better-auth mints an audience-bound JWT that `/mcp` accepts rather
+ * than an opaque token. Never touches requests carrying a provider `sig` (which would invalidate
+ * the HMAC over the query) and never alters an explicitly provided `resource`.
+ */
+export async function prepareOAuthAuthorize(request: Request, mcpResource: string): Promise<Request> {
+  const url = new URL(request.url)
+  if (url.pathname !== OAUTH_AUTHORIZE_PATH) return request
+  if (request.method === 'GET') {
+    if (url.searchParams.has('sig') || url.searchParams.has('resource')) return request
+    url.searchParams.set('resource', mcpResource)
+    return new Request(url, { headers: request.headers, method: 'GET' })
+  }
+  if (request.method === 'POST' && (request.headers.get('content-type') ?? '').toLowerCase().includes('application/x-www-form-urlencoded')) {
+    const text = await request.text()
+    const params = new URLSearchParams(text)
+    if (params.has('sig') || params.has('resource')) {
+      return new Request(request.url, { body: text, headers: request.headers, method: 'POST' })
+    }
+    params.set('resource', mcpResource)
+    const headers = new Headers(request.headers)
+    headers.delete('content-length')
+    return new Request(request.url, { body: params.toString(), headers, method: 'POST' })
+  }
+  return request
 }

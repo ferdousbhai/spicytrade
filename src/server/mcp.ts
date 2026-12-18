@@ -45,7 +45,7 @@ import {
   createWatchlistReadTool,
 } from './watchlist-tool'
 import { brokerCredentialFromHeaders, type BrokerCredential } from './broker-credential'
-import { MCP_PATH } from '../domain/site'
+import { MCP_MEMBER_PATH, MCP_PATH } from '../domain/site'
 import { errorName, toError } from '../domain/failure'
 
 /**
@@ -323,14 +323,27 @@ export async function resolveMcpCaller(request: Request, env: AppEnv): Promise<M
 export type McpExecutionContext = Pick<ExecutionContext, 'waitUntil'>
 
 /**
- * The member a verified credential names, or undefined when no such user exists. A signed token
- * outlives the account it was issued to until it expires, so a deleted user must resolve to
- * nobody here rather than keep member access. Ownership is decided by the same `isOwnerEmail`
- * the cookie surface uses, in one place.
+ * The member a verified credential names, or undefined when no such user exists or their OAuth
+ * consent for `oauthClientId` has been revoked. A signed JWT outlives the account or revoked
+ * consent until it expires, so checking both here makes revocation immediate rather than waiting
+ * up to an hour for expiry. Ownership is decided by the same `isOwnerEmail` the cookie surface
+ * uses, in one place.
  */
-async function callerForUser(database: D1Database, userId: string): Promise<McpCaller | undefined> {
-  const row = await database.prepare('SELECT email FROM "user" WHERE id = ?')
-    .bind(userId).first<{ email: string }>()
+async function callerForUser(
+  database: D1Database,
+  userId: string,
+  oauthClientId?: string,
+): Promise<McpCaller | undefined> {
+  const row = oauthClientId
+    ? await database.prepare(
+      `SELECT u.email AS email
+         FROM "user" u
+         INNER JOIN "oauthConsent" c ON c."userId" = u.id AND c."clientId" = ?
+        WHERE u.id = ?
+        LIMIT 1`,
+    ).bind(oauthClientId, userId).first<{ email: string }>()
+    : await database.prepare('SELECT email FROM "user" WHERE id = ?')
+      .bind(userId).first<{ email: string }>()
   if (!row) return undefined
   return { owner: isOwnerEmail(row.email), signedIn: true, userId }
 }
@@ -357,10 +370,12 @@ async function serveMcp(
 }
 
 /**
- * RFC 9728 §3.1: the metadata for resource `<origin>/mcp` is published at the well-known name with
- * the resource path appended. `handleWellKnownDiscovery` serves it at exactly this path.
+ * RFC 9728 §3.1: the metadata for resource `<origin>/mcp` and its OAuth-required alias
+ * `<origin>/mcp/member` are published at the well-known name with each resource path appended.
+ * `handleWellKnownDiscovery` serves both at these exact paths.
  */
 const PROTECTED_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`
+const PROTECTED_MEMBER_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_MEMBER_PATH}`
 
 /**
  * The challenge description for a fault on this side (the token store or the auth runtime), as
@@ -369,10 +384,13 @@ const PROTECTED_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource$
  */
 const SERVER_FAULT_DESCRIPTION = 'spicytrade could not verify this request.'
 
-/** A 401 `invalid_token` challenge that names the discovery document, for every refusal below. */
+/** A 401 `invalid_token` challenge that names the discovery document for whichever MCP path was called. */
 function authChallenge(request: Request, description: string): Response {
+  const metadataPath = new URL(request.url).pathname === MCP_MEMBER_PATH
+    ? PROTECTED_MEMBER_RESOURCE_METADATA_PATH
+    : PROTECTED_RESOURCE_METADATA_PATH
   return bearerAuthChallengeResponse(new OAuthError('invalid_token', description), {
-    resourceMetadataUrl: new URL(PROTECTED_RESOURCE_METADATA_PATH, request.url).toString(),
+    resourceMetadataUrl: new URL(metadataPath, request.url).toString(),
   })
 }
 
@@ -407,16 +425,12 @@ function callerLookupFailed(request: Request, errorName: string): Response {
  * OAuth flow self-starting: a client holding a stale or foreign token learns where to begin.
  */
 export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpExecutionContext): Promise<Response> {
-  // No credential at all is a caller, not a refusal. The public market surface has always been
-  // readable without an account through the website, and an agent asking the same question should
-  // not need more than a visitor does. A credential that is *present* and does not verify still
-  // gets the challenge below: that is a caller trying to authenticate and failing, which they can
-  // act on, rather than one who never claimed to be anybody.
-  //
-  // The one exception is a call to `sign_in`, which exists to be refused this way: a public-tier
-  // caller is never challenged otherwise, so without it a client has no reason to offer sign-in.
+  // `/mcp/member` always challenges an unauthenticated caller so remote connectors that only
+  // trigger OAuth on HTTP 401 (Claude, Gemini) launch sign-in immediately. `/mcp` stays open on
+  // the public tier for anonymous reads and relies on `sign_in` for on-demand OAuth.
+  const requiresAuth = new URL(request.url).pathname === MCP_MEMBER_PATH
   if (!request.headers.get('Authorization')) {
-    if (await callsSignIn(request)) return authChallenge(request, SIGN_IN_CHALLENGE_DESCRIPTION)
+    if (requiresAuth || await callsSignIn(request)) return authChallenge(request, SIGN_IN_CHALLENGE_DESCRIPTION)
     return serveMcp(request, env, ctx, ANONYMOUS_CALLER)
   }
 
@@ -456,7 +470,7 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
   let claims
   try {
     claims = await verifyMcpAccessToken(runtime.auth, presented, {
-      audience: runtime.mcpResource,
+      audience: [runtime.mcpResource, runtime.mcpMemberResource],
       issuer: runtime.authIssuer,
     })
   } catch (error) {
@@ -469,14 +483,14 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
 
   let caller
   try {
-    caller = await callerForUser(runtime.database, claims.sub)
+    caller = await callerForUser(runtime.database, claims.sub, claims.azp)
   } catch (error) {
     return callerLookupFailed(request, errorName(toError(error)))
   }
-  // A token whose subject is not a user this server knows authenticates nothing.
+  // A token whose subject is not a known member or whose OAuth consent was revoked authenticates nothing.
   if (!caller) {
     console.error('McpAuthRejected')
-    return authChallenge(request, 'This token does not identify a spicytrade member.')
+    return authChallenge(request, 'This token is revoked or does not identify a spicytrade member.')
   }
   return serveMcp(request, env, ctx, caller)
 }

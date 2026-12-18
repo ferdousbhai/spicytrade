@@ -28,6 +28,7 @@ import { Route as ApiAgentLoginsRouteImport } from './routes/api.agent-logins'
 import { Route as ApiFavoritesRouteImport } from './routes/api.favorites'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
 import { Route as ApiMcpTokensRouteImport } from './routes/api.mcp-tokens'
+import { Route as ApiOauthAppsRouteImport } from './routes/api.oauth-apps'
 import { Route as ApiPublicCatalystRefreshRouteImport } from './routes/api.public-catalyst-refresh'
 import { Route as ApiPublicCatalystsRouteImport } from './routes/api.public-catalysts'
 import { Route as ApiPublicDailyBriefsRouteImport } from './routes/api.public-daily-briefs'
@@ -144,6 +145,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
 const ApiMcpTokensRoute = ApiMcpTokensRouteImport.update({
   id: '/api/mcp-tokens',
   path: '/api/mcp-tokens',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthAppsRoute = ApiOauthAppsRouteImport.update({
+  id: '/api/oauth-apps',
+  path: '/api/oauth-apps',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicCatalystRefreshRoute =
@@ -285,6 +291,7 @@ export interface FileRoutesByFullPath {
   '/api/favorites': typeof ApiFavoritesRoute
   '/api/health': typeof ApiHealthRoute
   '/api/mcp-tokens': typeof ApiMcpTokensRoute
+  '/api/oauth-apps': typeof ApiOauthAppsRoute
   '/api/public-catalyst-refresh': typeof ApiPublicCatalystRefreshRoute
   '/api/public-catalysts': typeof ApiPublicCatalystsRoute
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
@@ -327,6 +334,7 @@ export interface FileRoutesByTo {
   '/api/favorites': typeof ApiFavoritesRoute
   '/api/health': typeof ApiHealthRoute
   '/api/mcp-tokens': typeof ApiMcpTokensRoute
+  '/api/oauth-apps': typeof ApiOauthAppsRoute
   '/api/public-catalyst-refresh': typeof ApiPublicCatalystRefreshRoute
   '/api/public-catalysts': typeof ApiPublicCatalystsRoute
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
@@ -372,6 +380,7 @@ export interface FileRoutesById {
   '/api/favorites': typeof ApiFavoritesRoute
   '/api/health': typeof ApiHealthRoute
   '/api/mcp-tokens': typeof ApiMcpTokensRoute
+  '/api/oauth-apps': typeof ApiOauthAppsRoute
   '/api/public-catalyst-refresh': typeof ApiPublicCatalystRefreshRoute
   '/api/public-catalysts': typeof ApiPublicCatalystsRoute
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
@@ -417,6 +426,7 @@ export interface FileRouteTypes {
     | '/api/favorites'
     | '/api/health'
     | '/api/mcp-tokens'
+    | '/api/oauth-apps'
     | '/api/public-catalyst-refresh'
     | '/api/public-catalysts'
     | '/api/public-daily-briefs'
@@ -459,6 +469,7 @@ export interface FileRouteTypes {
     | '/api/favorites'
     | '/api/health'
     | '/api/mcp-tokens'
+    | '/api/oauth-apps'
     | '/api/public-catalyst-refresh'
     | '/api/public-catalysts'
     | '/api/public-daily-briefs'
@@ -503,6 +514,7 @@ export interface FileRouteTypes {
     | '/api/favorites'
     | '/api/health'
     | '/api/mcp-tokens'
+    | '/api/oauth-apps'
     | '/api/public-catalyst-refresh'
     | '/api/public-catalysts'
     | '/api/public-daily-briefs'
@@ -545,6 +557,7 @@ export interface RootRouteChildren {
   ApiFavoritesRoute: typeof ApiFavoritesRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMcpTokensRoute: typeof ApiMcpTokensRoute
+  ApiOauthAppsRoute: typeof ApiOauthAppsRoute
   ApiPublicCatalystRefreshRoute: typeof ApiPublicCatalystRefreshRoute
   ApiPublicCatalystsRoute: typeof ApiPublicCatalystsRoute
   ApiPublicDailyBriefsRoute: typeof ApiPublicDailyBriefsRoute
@@ -700,6 +713,13 @@ declare module '@tanstack/react-router' {
       path: '/api/mcp-tokens'
       fullPath: '/api/mcp-tokens'
       preLoaderRoute: typeof ApiMcpTokensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth-apps': {
+      id: '/api/oauth-apps'
+      path: '/api/oauth-apps'
+      fullPath: '/api/oauth-apps'
+      preLoaderRoute: typeof ApiOauthAppsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public-catalyst-refresh': {
@@ -923,6 +943,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiFavoritesRoute: ApiFavoritesRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiMcpTokensRoute: ApiMcpTokensRoute,
+  ApiOauthAppsRoute: ApiOauthAppsRoute,
   ApiPublicCatalystRefreshRoute: ApiPublicCatalystRefreshRoute,
   ApiPublicCatalystsRoute: ApiPublicCatalystsRoute,
   ApiPublicDailyBriefsRoute: ApiPublicDailyBriefsRoute,

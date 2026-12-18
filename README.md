@@ -29,7 +29,12 @@ spicytrade has no confirmation step of its own; any prompt before an order comes
 
 ## Quickstart for agent users
 
-Use the market data and research with no install by pointing your MCP client at `https://spicy.trade/mcp`:
+Use live quotes, option chains, Greeks, and research directly in remote MCP connectors with OAuth 2.1 (no local install):
+
+- **Gemini (web & mobile)**: open [Connectors](https://gemini.google.com/customize/connectors) → **Create custom app**, enter `https://spicy.trade/mcp/member`, and choose **OAuth**.
+- **Claude (web, desktop & mobile)**: open **Settings → Connectors → Add custom connector** and enter `https://spicy.trade/mcp/member`.
+
+For terminal/editor agents or anonymous public reads, point your MCP client at `https://spicy.trade/mcp`:
 
 ```sh
 claude mcp add --transport http spicytrade https://spicy.trade/mcp

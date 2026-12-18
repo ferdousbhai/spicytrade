@@ -13,10 +13,11 @@ import {
   McpTokenListResponseSchema,
   type McpTokenMetadata,
 } from '../domain/mcp-tokens'
+import { OAuthAppListResponseSchema, type OAuthApp } from '../domain/oauth-apps'
 import { toError } from '../domain/failure'
 import { GoogleSignInButton } from './auth-gate'
 import { CopyBlock } from './copy-block'
-import { INSTALL_SCRIPT_URL, MCP_ENDPOINT } from '../domain/site'
+import { INSTALL_SCRIPT_URL, MCP_ENDPOINT, MCP_MEMBER_ENDPOINT } from '../domain/site'
 import { CONNECT_PROMPT } from '../server/connect-guide'
 
 /** The name every client's config knows the server by; `spicytrade setup` adds it under this too. */
@@ -24,7 +25,9 @@ const MCP_SERVER_NAME = 'spicytrade'
 const ADD_COMMANDS = {
   agy: `agy mcp add ${MCP_SERVER_NAME} ${MCP_ENDPOINT}`,
   claude: `claude mcp add --transport http ${MCP_SERVER_NAME} ${MCP_ENDPOINT}`,
+  'claude-app': undefined,
   codex: `codex mcp add ${MCP_SERVER_NAME} --url ${MCP_ENDPOINT}`,
+  gemini: undefined,
   grok: `grok mcp add --transport http ${MCP_SERVER_NAME} ${MCP_ENDPOINT}`,
   other: undefined,
 } satisfies Record<AgentClient, string | undefined>
@@ -36,16 +39,17 @@ const ADD_COMMANDS = {
 const INSTALL_COMMAND = `curl -fsSL ${INSTALL_SCRIPT_URL} | bash`
 
 /**
- * The clients the page has exact commands for, and "Other" for everything that speaks
- * streamable HTTP. Picking one shows only its commands: listing every client twice made the page
- * the site's longest by far, and a member runs one agent at a time.
+ * The clients the page has exact commands or connector URLs for, and "Other" for everything else
+ * that speaks Streamable HTTP. Picking one shows only its setup so the page stays compact.
  */
-const AGENT_CLIENTS = ['claude', 'codex', 'agy', 'grok', 'other'] as const
+const AGENT_CLIENTS = ['gemini', 'claude-app', 'claude', 'codex', 'agy', 'grok', 'other'] as const
 type AgentClient = (typeof AGENT_CLIENTS)[number]
 const AGENT_CLIENT_NAMES = {
   agy: 'Antigravity',
   claude: 'Claude Code',
+  'claude-app': 'Claude',
   codex: 'Codex',
+  gemini: 'Gemini',
   grok: 'Grok',
   other: 'Other',
 } satisfies Record<AgentClient, string>
@@ -66,9 +70,9 @@ function subscribeToClient(listener: () => void): () => void {
 function readClient(): AgentClient {
   try {
     const stored = localStorage.getItem(AGENT_CLIENT_STORAGE_KEY)
-    return AGENT_CLIENTS.find((client) => client === stored) ?? unstoredClient ?? 'claude'
+    return AGENT_CLIENTS.find((client) => client === stored) ?? unstoredClient ?? 'gemini'
   } catch {
-    return unstoredClient ?? 'claude'
+    return unstoredClient ?? 'gemini'
   }
 }
 
@@ -206,17 +210,60 @@ function useAgentTokens() {
   return { actionError, issue, issued, listError, loading, pending, revoke, tokens }
 }
 
+function useOAuthApps() {
+  const [apps, setApps] = useState<OAuthApp[]>()
+  const [listError, setListError] = useState<string>()
+  const [actionError, setActionError] = useState<string>()
+  const [revokingClientId, setRevokingClientId] = useState<string>()
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetch('/api/oauth-apps', { credentials: 'same-origin', signal: controller.signal })
+      .then((response) => readJson(response, OAuthAppListResponseSchema))
+      .then((body) => { setApps(body.apps) })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        setListError(toError(cause)?.message ?? 'Connected apps could not be loaded.')
+      })
+    return () => controller.abort()
+  }, [])
+
+  const loading = apps === undefined && listError === undefined
+
+  const revoke = async (clientId: string) => {
+    setRevokingClientId(clientId)
+    try {
+      const body = await readJson(await fetch('/api/oauth-apps', {
+        body: JSON.stringify({ clientId }),
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        method: 'DELETE',
+      }), OAuthAppListResponseSchema)
+      setApps(body.apps)
+      setActionError(undefined)
+    } catch (cause) {
+      setActionError(toError(cause)?.message ?? 'The connected app could not be revoked')
+    } finally {
+      setRevokingClientId(undefined)
+    }
+  }
+
+  return { actionError, apps, listError, loading, revoke, revokingClientId }
+}
+
 /**
  * The page reads the same signed in or not: installing needs no web session, since the CLI's own
- * sign-in opens the browser. Only headless tokens, which belong to an account, wait for one.
+ * sign-in opens the browser. Only headless tokens and OAuth apps, which belong to an account,
+ * wait for one.
  */
 export function ConnectScreen({ authError, owner, signedIn }: { authError?: string; owner: boolean; signedIn: boolean }) {
   // The server renders the first client; the browser's stored choice takes over on hydration.
-  const client = useSyncExternalStore(subscribeToClient, readClient, (): AgentClient => 'claude')
+  const client = useSyncExternalStore(subscribeToClient, readClient, (): AgentClient => 'gemini')
   // No header. Claude Code skips the OAuth flow entirely when a static `Authorization` is
   // configured, so handing one out as the default would ship the browser sign-in and guarantee
   // nobody ever reaches it.
   const publicCommand = ADD_COMMANDS[client]
+  const isRemoteConnector = client === 'gemini' || client === 'claude-app'
 
   return (
     <section className="connect-screen">
@@ -253,22 +300,46 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
 
       <section className="connect-card">
         <h2>Without installing</h2>
-        {/* A request with no credential is served, not challenged (src/server/mcp.ts), so adding
-            the server never starts a sign-in by itself. Sign-in is whatever the client does with
-            the OAuth discovery documents spicytrade publishes, which varies by client. */}
+        {/* `/mcp` serves the public tier without a credential, while `/mcp/member` challenges
+            immediately with HTTP 401 so OAuth-first remote connectors (Gemini, Claude) launch
+            sign-in on connect. */}
         <p>Market data and research only; positions and orders require the local CLI.</p>
         <ClientPicker client={client} onChange={chooseClient} />
         {publicCommand
           ? <CopyBlock label={AGENT_CLIENT_NAMES[client]} value={publicCommand} />
-          : <CopyBlock label="Streamable HTTP server" value={MCP_ENDPOINT} />}
-        <p>
-          Public data works without sign-in. For live quotes, chains, and Greeks:
-          {client === 'claude' && <> run <code>/mcp</code>.</>}
-          {client === 'codex' && <> run <code>codex mcp login {MCP_SERVER_NAME}</code>.</>}
-          {client === 'agy' && <> authenticate this server in Antigravity.</>}
-          {client === 'grok' && <> authenticate this server in Grok.</>}
-          {client === 'other' && <> authenticate this server in your client (in Muse: <code>muse mcp login {MCP_SERVER_NAME}</code>).</>}
-        </p>
+          : isRemoteConnector
+            ? <CopyBlock label="MCP Server URL" value={MCP_MEMBER_ENDPOINT} />
+            : <CopyBlock label="Streamable HTTP server" value={MCP_ENDPOINT} />}
+        {client === 'gemini' && (
+          <p>
+            Open{' '}
+            <a href="https://gemini.google.com/customize/connectors" rel="noreferrer" target="_blank">
+              Gemini Connectors
+            </a>{' '}
+            → Create custom app, paste the URL above, and select OAuth. Works on Gemini web and mobile.
+          </p>
+        )}
+        {client === 'claude-app' && (
+          <p>
+            Open Claude Settings → Connectors → Add custom connector and paste the URL above. Works on Claude web,
+            desktop, and mobile.
+          </p>
+        )}
+        {!isRemoteConnector && (
+          <p>
+            Public data works without sign-in. For live quotes, chains, and Greeks:
+            {client === 'claude' && <> run <code>/mcp</code>.</>}
+            {client === 'codex' && <> run <code>codex mcp login {MCP_SERVER_NAME}</code>.</>}
+            {client === 'agy' && <> authenticate this server in Antigravity.</>}
+            {client === 'grok' && <> authenticate this server in Grok.</>}
+            {client === 'other' && (
+              <>
+                {' '}use <code>{MCP_MEMBER_ENDPOINT}</code> for OAuth-first connectors, or authenticate{' '}
+                <code>{MCP_ENDPOINT}</code> in your client (in Muse: <code>muse mcp login {MCP_SERVER_NAME}</code>).
+              </>
+            )}
+          </p>
+        )}
       </section>
 
       <section className="connect-card connect-guards">
@@ -289,6 +360,13 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
           </p>
         )}
       </section>
+
+      {signedIn && (
+        <section className="connect-card" data-connected-apps="true">
+          <h2>Connected apps</h2>
+          <ConnectedOAuthApps />
+        </section>
+      )}
 
       <section className="connect-card connect-computers-card" data-signed-in={signedIn ? 'true' : undefined}>
         {signedIn
@@ -317,6 +395,49 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
             )}
       </section>
     </section>
+  )
+}
+
+function ConnectedOAuthApps() {
+  const { actionError, apps, listError, loading, revoke, revokingClientId } = useOAuthApps()
+  const busy = revokingClientId !== undefined
+
+  return (
+    <>
+      {listError && (
+        <Alert variant="destructive">
+          <AlertTitle>Connected apps could not be loaded</AlertTitle>
+          <AlertDescription>{listError}</AlertDescription>
+        </Alert>
+      )}
+      {loading && <Spinner />}
+      {apps?.length === 0 && <p className="connect-empty">No connected OAuth apps yet.</p>}
+      {apps && apps.length > 0 && (
+        <ul className="connect-tokens">
+          {apps.map((app) => (
+            <li key={app.clientId}>
+              <div>
+                <strong>{app.name}</strong>
+                <span>
+                  {app.destination && app.destination !== app.name ? `${app.destination} · ` : ''}
+                  connected {new Date(app.connectedAt).toLocaleDateString()}
+                </span>
+              </div>
+              <Button disabled={busy} onClick={() => void revoke(app.clientId)} size="sm" variant="ghost">
+                {revokingClientId === app.clientId ? <Spinner data-icon="inline-start" /> : null}
+                Revoke
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {actionError && (
+        <Alert variant="destructive">
+          <AlertTitle>Connected apps</AlertTitle>
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      )}
+    </>
   )
 }
 

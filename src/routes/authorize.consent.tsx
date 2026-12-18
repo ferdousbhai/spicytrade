@@ -6,7 +6,7 @@ import { Button } from '#/components/ui/button'
 import { Spinner } from '#/components/ui/spinner'
 import { AuthorizeFrame, useRawQuery, useViewer } from '../components/auth-gate'
 import { type ConsentDestination, readConsentDestination } from '../domain/consent-destination'
-import { SUPPORT_EMAIL, pageTitle } from '../domain/site'
+import { pageTitle } from '../domain/site'
 import { toError } from '../domain/failure'
 
 /**
@@ -126,8 +126,8 @@ function ConsentPage() {
           <DestinationNotice destination={destination} />
           <p>No brokerage access; positions and orders require the local CLI.</p>
           <p>
-            Approve only if you started this. To revoke later, email{' '}
-            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+            Approve only if you started this. You can revoke access any time under{' '}
+            <a href="/connect">Connect</a>.
           </p>
           {failure && <p className="authorize-error">{failure}</p>}
           <div className="authorize-actions">

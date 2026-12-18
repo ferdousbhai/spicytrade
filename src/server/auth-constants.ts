@@ -1,4 +1,4 @@
-import { MCP_PATH } from '../domain/site'
+import { MCP_MEMBER_PATH, MCP_PATH } from '../domain/site'
 import { ConfigurationError } from './secrets'
 
 /*
@@ -76,10 +76,26 @@ export function mcpResourceIdentifier(baseURL: string): string {
 }
 
 /**
+ * The OAuth-required MCP alias's protected-resource identifier (RFC 8707 / RFC 9728), published at
+ * `/.well-known/oauth-protected-resource/mcp/member` and accepted alongside `mcpResourceIdentifier`
+ * on the MCP surface.
+ */
+export function mcpMemberResourceIdentifier(baseURL: string): string {
+  return `${baseURL}${MCP_MEMBER_PATH}`
+}
+
+/**
+ * better-auth's mount prefix and issuer path component. RFC 8414 §3 path-inserted discovery
+ * (`/.well-known/oauth-authorization-server/api/auth`) and token issuer verification both derive
+ * from this single constant so they cannot drift apart.
+ */
+export const AUTH_BASE_PATH = '/api/auth'
+
+/**
  * The issuer every access token carries, which is better-auth's base path rather than the site
  * origin. Verification compares against this exact string, so it is derived here once instead of
  * being rebuilt at the point of use.
  */
 export function authIssuerFor(baseURL: string): string {
-  return `${baseURL}/api/auth`
+  return `${baseURL}${AUTH_BASE_PATH}`
 }

@@ -21,7 +21,9 @@ function stubStorage(): Map<string, string> {
 }
 
 function renderInteractive(signedIn = true) {
-  const fetch = vi.fn(async () => Response.json({ tokens: [] }))
+  const fetch = vi.fn(async (input: RequestInfo | URL) => String(input).includes('/api/oauth-apps')
+    ? Response.json({ apps: [] })
+    : Response.json({ tokens: [] }))
   vi.stubGlobal('fetch', fetch)
   return { fetch, ...render(createElement(ConnectScreen, { owner: false, signedIn })) }
 }
@@ -55,6 +57,18 @@ describe('Connect screen', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: 'Antigravity' }))
     expect(again.container.textContent).toContain('agy mcp add spicytrade https://spicy.trade/mcp')
+  })
+
+  it('shows Gemini and Claude remote connector instructions using the OAuth-required endpoint', () => {
+    stubStorage()
+    const { container } = renderInteractive()
+    fireEvent.click(screen.getByRole('radio', { name: 'Gemini' }))
+    expect(container.textContent).toContain('https://spicy.trade/mcp/member')
+    expect(container.textContent).toContain('Create custom app')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Claude' }))
+    expect(container.textContent).toContain('https://spicy.trade/mcp/member')
+    expect(container.textContent).toContain('Add custom connector')
   })
 
   it('gives any other client the bare endpoint rather than a command it may not have', () => {

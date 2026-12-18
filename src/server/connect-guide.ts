@@ -1,4 +1,4 @@
-import { CONNECT_GUIDE_URL, INSTALL_SCRIPT_URL, MCP_ENDPOINT } from '../domain/site'
+import { CONNECT_GUIDE_URL, INSTALL_SCRIPT_URL, MCP_ENDPOINT, MCP_MEMBER_ENDPOINT } from '../domain/site'
 
 /** Installation instructions are repository-owned constants, never provider or model content. */
 export const CONNECT_PROMPT = `Connect Spicytrade to this conversation so I can use my tastytrade account. Read ${CONNECT_GUIDE_URL} and follow its setup instructions.`
@@ -51,10 +51,11 @@ to run. There is nothing to register with the agent and nothing to restart.
 
 ## Research without the local command
 
-Register ${MCP_ENDPOINT} as a Streamable HTTP MCP server using this harness's native settings.
-Public research works without a credential. Use the harness's OAuth login for live market
-features. This path cannot read accounts or place orders. Unattended jobs use research-only
-credentials and never receive a broker token.
+For remote OAuth connectors such as Gemini (Connectors -> Create custom app -> OAuth) or Claude
+(Settings -> Connectors -> Add custom connector), use ${MCP_MEMBER_ENDPOINT} as the Streamable HTTP
+MCP server URL: it triggers OAuth 2.1 sign-in immediately for live market data and research writes.
+For anonymous public reads without sign-in, use ${MCP_ENDPOINT}. Neither endpoint reads accounts or
+places orders. Unattended jobs use research-only credentials and never receive a broker token.
 
 ## Repair
 

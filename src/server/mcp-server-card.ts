@@ -1,4 +1,13 @@
-import { CONNECT_GUIDE_URL, MCP_ENDPOINT, SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN } from '../domain/site'
+import {
+  CONNECT_GUIDE_URL,
+  MCP_ENDPOINT,
+  MCP_MEMBER_ENDPOINT,
+  MCP_MEMBER_PATH,
+  MCP_PATH,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_ORIGIN,
+} from '../domain/site'
 
 /** Well-known discovery document for remote MCP directories and clients. */
 export const MCP_SERVER_CARD_PATH = '/.well-known/mcp/server-card.json'
@@ -8,7 +17,9 @@ const CARD_MAX_AGE_SECONDS = 60 * 60
 export function mcpServerCard() {
   return {
     authentication: {
-      oauth: `${SITE_ORIGIN}/.well-known/oauth-protected-resource/mcp`,
+      memberEndpoint: MCP_MEMBER_ENDPOINT,
+      memberOauth: `${SITE_ORIGIN}/.well-known/oauth-protected-resource${MCP_MEMBER_PATH}`,
+      oauth: `${SITE_ORIGIN}/.well-known/oauth-protected-resource${MCP_PATH}`,
       publicTierAvailable: true,
     },
     description: SITE_DESCRIPTION,
