@@ -1,9 +1,11 @@
 import {
   MAX_SYMBOL_EVIDENCE_CARDS,
   SymbolEvidenceSchema,
+  type EvidenceStance,
   type SymbolEvidence,
 } from '../domain/symbol-evidence'
 import { EquitySymbolSchema } from '../domain/instrument'
+import { ThesisSlugSchema } from '../domain/thesis'
 import { sha256Base64Url } from './digest'
 import { normalizedCitationText } from './research-citation-binding'
 
@@ -25,7 +27,9 @@ type SymbolEvidenceRecord = {
   recordedByUserId: string
   sourceTitle: string
   sourceUrl: string
+  stance?: EvidenceStance
   symbol: string
+  thesisId?: string | null
 }
 
 /**
@@ -40,20 +44,23 @@ async function symbolEvidenceId(symbol: string, sourceUrl: string, quote: string
 
 export async function upsertSymbolEvidence(db: D1Database, record: SymbolEvidenceRecord): Promise<string> {
   const symbol = EquitySymbolSchema.parse(record.symbol)
+  const stance: EvidenceStance = record.stance ?? 'neutral'
+  const thesisId = record.thesisId ? ThesisSlugSchema.parse(record.thesisId) : null
   const id = await symbolEvidenceId(symbol, record.sourceUrl, record.quote)
   // Symbol, address and quote are the identity, so the update touches everything but them: the
   // passage as first recorded is what a reader has already seen, and rewriting it from a second
   // recording that normalizes to the same words would change a quote nobody re-read.
   await db.prepare(
     `INSERT INTO symbol_evidence
-      (id, symbol, quote, note, source_url, source_title, byline, recorded_at, recorded_by_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, symbol, quote, note, source_url, source_title, byline, stance, thesis_id, recorded_at, recorded_by_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
       note = excluded.note, source_title = excluded.source_title, byline = excluded.byline,
+      stance = excluded.stance, thesis_id = COALESCE(excluded.thesis_id, symbol_evidence.thesis_id),
       recorded_at = excluded.recorded_at, recorded_by_user_id = excluded.recorded_by_user_id`,
   ).bind(
     id, symbol, record.quote, record.note, record.sourceUrl, record.sourceTitle,
-    record.byline, record.recordedAt, record.recordedByUserId,
+    record.byline, stance, thesisId, record.recordedAt, record.recordedByUserId,
   ).run()
   return id
 }
@@ -69,11 +76,30 @@ export async function readSymbolEvidence(
 ): Promise<SymbolEvidence[]> {
   const result = await db.prepare(
     `SELECT id, symbol, quote, note, source_url AS "sourceUrl", source_title AS "sourceTitle",
-        byline, recorded_at AS "recordedAt"
+        byline, stance, thesis_id AS "thesisId", recorded_at AS "recordedAt"
        FROM symbol_evidence
        WHERE symbol = ?
        ORDER BY recorded_at DESC, id ASC
        LIMIT ?`,
   ).bind(EquitySymbolSchema.parse(symbol), MAX_SYMBOL_EVIDENCE_CARDS).all()
+  return SymbolEvidenceSchema.array().parse(result.results ?? [])
+}
+
+/** Batch read of verified evidence cards across multiple symbols for `spicy-workflow` morning checks. */
+export async function readEvidenceForSymbols(
+  db: D1Database,
+  symbols: readonly string[],
+): Promise<SymbolEvidence[]> {
+  const canonical = [...new Set(symbols.map((symbol) => EquitySymbolSchema.parse(symbol)))]
+  if (!canonical.length) return []
+  const result = await db.prepare(
+    `SELECT id, symbol, quote, note, source_url AS "sourceUrl", source_title AS "sourceTitle",
+        byline, stance, thesis_id AS "thesisId", recorded_at AS "recordedAt"
+       FROM symbol_evidence
+       WHERE symbol IN (SELECT value FROM json_each(?))
+       ORDER BY CASE WHEN stance = 'risk' THEN 0 WHEN stance = 'supporting' THEN 1 ELSE 2 END,
+                recorded_at DESC, id ASC
+       LIMIT 60`,
+  ).bind(JSON.stringify(canonical)).all()
   return SymbolEvidenceSchema.array().parse(result.results ?? [])
 }

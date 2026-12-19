@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { EquitySymbolSchema } from './instrument'
 import { CitedSourceUrlSchema, MAX_CITED_SOURCE_TITLE_LENGTH } from './https-url'
+import { isValidIsoDate } from './calendar-date'
 
 /*
  * An evidence card is one quoted passage from a page, attached to a symbol by a member's own
@@ -36,6 +37,20 @@ export const MAX_EVIDENCE_BYLINE_LENGTH = 40
  */
 export const MAX_SYMBOL_EVIDENCE_CARDS = 12
 
+export const EVIDENCE_STANCES = ['supporting', 'risk', 'neutral'] as const
+export type EvidenceStance = (typeof EVIDENCE_STANCES)[number]
+export const EVIDENCE_STANCE_LABELS = {
+  neutral: 'Note',
+  risk: 'Kill-switch risk',
+  supporting: 'Supporting',
+} as const satisfies Record<EvidenceStance, string>
+
+const EvidenceThesisSlugSchema = z.string()
+  .min(12)
+  .max(40)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{4}-\d{2}-\d{2}$/, 'invalid thesis slug')
+  .refine((slug) => isValidIsoDate(slug.slice(-10)), 'invalid thesis date')
+
 /**
  * What a reader receives. The recorder's user id is deliberately absent from this contract: it
  * is account-derived data, it never leaves the server, and the byline -- chosen by the member,
@@ -49,10 +64,23 @@ export const SymbolEvidenceSchema = z.strictObject({
   recordedAt: z.string(),
   sourceTitle: z.string().min(1).max(MAX_CITED_SOURCE_TITLE_LENGTH),
   sourceUrl: CitedSourceUrlSchema,
+  stance: z.enum(EVIDENCE_STANCES).optional(),
   symbol: EquitySymbolSchema,
+  thesisId: EvidenceThesisSlugSchema.nullable().optional(),
 })
 
 export type SymbolEvidence = z.infer<typeof SymbolEvidenceSchema>
+
+export type SymbolEvidenceSubmission = {
+  byline?: string
+  note?: string
+  quote: string
+  sourceTitle?: string
+  sourceUrl: string
+  stance?: EvidenceStance
+  symbol: string
+  thesisId?: string
+}
 
 export const SymbolEvidenceResponseSchema = z.strictObject({
   evidence: z.array(SymbolEvidenceSchema).max(MAX_SYMBOL_EVIDENCE_CARDS),

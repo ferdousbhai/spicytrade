@@ -110,6 +110,9 @@ function yahooSymbol(symbol: string): string {
 
 const FiniteNum = z.number().finite().nullable().optional()
 const DateLike = z.union([z.date(), z.string(), z.number()]).nullable().optional()
+/** yahoo-finance2 wraps `sharesShortPriorMonth` (a share count) in a Unix-seconds Date object. */
+const SharesOrYahooDate = z.union([z.number().finite(), z.date()]).nullable().optional()
+const OptionalText = z.string().nullable().optional()
 
 const QuoteSummaryApiSchema = z.object({
   defaultKeyStatistics: z.object({
@@ -123,49 +126,49 @@ const QuoteSummaryApiSchema = z.object({
     heldPercentInstitutions: FiniteNum,
     priceToBook: FiniteNum,
     sharesShort: FiniteNum,
-    sharesShortPriorMonth: FiniteNum,
+    sharesShortPriorMonth: SharesOrYahooDate,
     shortPercentOfFloat: FiniteNum,
     shortRatio: FiniteNum,
-  }).optional(),
+  }).nullable().optional(),
   earningsTrend: z.object({
     trend: z.array(z.object({
       earningsEstimate: z.object({
         avg: FiniteNum,
         growth: FiniteNum,
         numberOfAnalysts: FiniteNum,
-      }).optional(),
+      }).nullable().optional(),
       endDate: DateLike,
-      period: z.string().optional(),
+      period: OptionalText,
       revenueEstimate: z.object({
         avg: FiniteNum,
         growth: FiniteNum,
         numberOfAnalysts: FiniteNum,
-      }).optional(),
-    })).optional(),
-  }).optional(),
+      }).nullable().optional(),
+    })).nullable().optional(),
+  }).nullable().optional(),
   financialData: z.object({
     totalCash: FiniteNum,
     totalDebt: FiniteNum,
-  }).optional(),
+  }).nullable().optional(),
   insiderTransactions: z.object({
     transactions: z.array(z.object({
-      filerName: z.string().optional(),
-      filerRelation: z.string().optional(),
+      filerName: OptionalText,
+      filerRelation: OptionalText,
       shares: FiniteNum,
       startDate: DateLike,
-      transactionText: z.string().optional(),
+      transactionText: OptionalText,
       value: FiniteNum,
-    })).optional(),
-  }).optional(),
+    })).nullable().optional(),
+  }).nullable().optional(),
   majorHoldersBreakdown: z.object({
     insidersPercentHeld: FiniteNum,
     institutionsPercentHeld: FiniteNum,
-  }).optional(),
+  }).nullable().optional(),
   summaryDetail: z.object({
     beta: FiniteNum,
     forwardPE: FiniteNum,
     trailingPE: FiniteNum,
-  }).optional(),
+  }).nullable().optional(),
 })
 
 const FundamentalsRowSchema = z.object({
@@ -222,6 +225,14 @@ function classifyInsiderText(text: string): InsiderTransaction['kind'] {
   return 'other'
 }
 
+function yahooSharesCount(value: number | Date | null | undefined): number | undefined {
+  if (value instanceof Date) {
+    const count = Math.round(value.getTime() / 1000)
+    return Number.isFinite(count) && count >= 0 ? count : undefined
+  }
+  return finite(value)
+}
+
 /** Pure normalizer from Yahoo `quoteSummary` (and optional `fundamentalsTimeSeries`) into D1 shape. */
 export function parseYahooPositioning(
   rawSummary: YahooQuoteSummaryInput,
@@ -235,7 +246,7 @@ export function parseYahooPositioning(
   const spf = ratioToPercent(stats?.shortPercentOfFloat)
   const sr = finite(stats?.shortRatio)
   const ss = finite(stats?.sharesShort)
-  const ssp = finite(stats?.sharesShortPriorMonth)
+  const ssp = yahooSharesCount(stats?.sharesShortPriorMonth)
   const sDate = toIsoDate(stats?.dateShortInterest)
   if (spf !== undefined && spf >= 0) shortInterest.shortPercentOfFloat = spf
   if (sr !== undefined && sr >= 0) shortInterest.shortRatioDays = roundTwo(sr)

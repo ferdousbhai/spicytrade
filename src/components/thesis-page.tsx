@@ -10,7 +10,6 @@ import {
   formatMarketPrice,
 } from '../domain/display-format'
 import { frontExpectedMove, thirtyDayExpectedMove } from '../domain/expected-move'
-import { sourceHost } from '../domain/https-url'
 import { fiftyTwoWeekPosition, volatilityVerdict, type VolatilityVerdict } from '../domain/market'
 import type { OptionStructureKind } from '../domain/option-payoff'
 import type { ThesisPageData } from '../domain/public-page'
@@ -20,9 +19,11 @@ import {
   thesisScoreboard,
   type Thesis,
 } from '../domain/thesis'
+import { AgentDdKit } from './agent-dd-kit'
 import { Disclaimer } from './disclaimer'
+import { EvidenceLocker } from './evidence-locker'
 import { ArrowUpRight } from './icons'
-import { formatCalendarDay, nyDate } from './ny-time'
+import { formatCalendarDay } from './ny-time'
 import { StructureExplorer } from './payoff-explorer'
 import { SitePage } from './site-page'
 import { ThesisMarkdown } from './thesis-markdown'
@@ -251,38 +252,28 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
             </section>
           )}
 
-          {evidence.length > 0 && (
-            <section aria-labelledby="thesis-evidence-title" className="symbol-card">
-              <h2 id="thesis-evidence-title">Verified evidence</h2>
-              <ol className="evidence-cards">
-                {evidence.map((card) => (
-                  <li className="evidence-card" key={card.id}>
-                    <blockquote>{card.quote}</blockquote>
-                    {card.note && <p className="evidence-note">{card.note}</p>}
-                    <p className="evidence-meta">
-                      {card.byline && <span>{card.byline}</span>}
-                      <a href={card.sourceUrl} rel="noreferrer" target="_blank">
-                        {sourceHost(card.sourceUrl)}<ArrowUpRight aria-hidden="true" />
-                      </a>
-                      <time dateTime={card.recordedAt}>{nyDate.format(new Date(card.recordedAt))}</time>
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
+          <EvidenceLocker
+            initialEvidence={evidence}
+            symbol={thesis.symbol}
+            thesisId={thesis.id}
+          />
         </div>
 
-        {payoffPrice !== undefined && payoffPrice > 0 && (
-          <div className="symbol-studio-aside">
+        <div className="symbol-studio-aside">
+          {payoffPrice !== undefined && payoffPrice > 0 && (
             <StructureExplorer
               expectedMovePct={expectedMovePct}
               initialKind={defaultKindForThesis(thesis)}
               price={payoffPrice}
               symbol={thesis.symbol}
             />
-          </div>
-        )}
+          )}
+          <AgentDdKit
+            killSwitch={thesis.killSwitch}
+            symbol={thesis.symbol}
+            thesisSlug={thesis.id}
+          />
+        </div>
       </div>
       <Disclaimer className="public-page-disclaimer" />
     </SitePage>

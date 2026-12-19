@@ -11,15 +11,16 @@ import {
   MARKET_STATE_LABELS,
 } from '../domain/display-format'
 import { frontExpectedMove, thirtyDayExpectedMove } from '../domain/expected-move'
-import { sourceHost } from '../domain/https-url'
 import { issuerName } from '../domain/issuer-name'
 import { fiftyTwoWeekPosition, volatilityVerdict, type PublicTicker, type VolatilityVerdict } from '../domain/market'
 import type { SymbolPageData } from '../domain/public-page'
 import { latestThesisCheckIn, THESIS_STATUS_LABELS, THESIS_UPDATE_LABELS } from '../domain/thesis'
 import { Disclaimer } from './disclaimer'
+import { AgentDdKit } from './agent-dd-kit'
 import { DdWorkbenchPanels } from './dd-workbench-panels'
+import { EvidenceLocker } from './evidence-locker'
 import { ArrowUpRight } from './icons'
-import { formatCalendarDay, nyDate, nyDateTime, nyTime } from './ny-time'
+import { formatCalendarDay, nyDateTime, nyTime } from './ny-time'
 import { StructureExplorer } from './payoff-explorer'
 import { SitePage } from './site-page'
 
@@ -337,32 +338,22 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
               )
               : <p>None on file; this page does not run a search.</p>}
           </section>
-          {evidence.length > 0 && (
-            <section aria-labelledby="symbol-evidence-title" className="symbol-card">
-              <h2 id="symbol-evidence-title">Verified evidence</h2>
-              <ol className="evidence-cards">
-                {evidence.map((card) => (
-                  <li className="evidence-card" key={card.id}>
-                    <blockquote>{card.quote}</blockquote>
-                    {card.note && <p className="evidence-note">{card.note}</p>}
-                    <p className="evidence-meta">
-                      {card.byline && <span>{card.byline}</span>}
-                      <a href={card.sourceUrl} rel="noreferrer" target="_blank">
-                        {sourceHost(card.sourceUrl)}<ArrowUpRight aria-hidden="true" />
-                      </a>
-                      <time dateTime={card.recordedAt}>{nyDate.format(new Date(card.recordedAt))}</time>
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
+          <EvidenceLocker
+            initialEvidence={evidence}
+            symbol={ticker.symbol}
+            thesisId={activeThesis?.id}
+          />
         </div>
-        {ticker.price > 0 && (
-          <div className="symbol-studio-aside">
+        <div className="symbol-studio-aside">
+          {ticker.price > 0 && (
             <StructureExplorer expectedMovePct={expectedMovePct} price={ticker.price} symbol={ticker.symbol} />
-          </div>
-        )}
+          )}
+          <AgentDdKit
+            killSwitch={activeThesis?.killSwitch}
+            symbol={ticker.symbol}
+            thesisSlug={activeThesis?.id}
+          />
+        </div>
       </div>
       <Disclaimer className="public-page-disclaimer" />
     </SitePage>

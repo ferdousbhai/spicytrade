@@ -59,6 +59,7 @@ import {
   type Watchlist,
 } from '../domain/market'
 import { sourceHost } from '../domain/https-url'
+import { EVIDENCE_STANCE_LABELS } from '../domain/symbol-evidence'
 import { useCatalystSearch } from '../data/catalyst-refresh'
 import { usePublicCatalysts } from '../data/public-catalysts'
 import { loadSymbolEvidence } from '../data/symbol-evidence'
@@ -779,7 +780,14 @@ function EvidenceCards({ symbol }: { symbol: string }) {
       </header>
       <ol className="evidence-cards">
         {cards.map((card) => (
-          <li className="evidence-card" key={card.id}>
+          <li className="evidence-card" data-stance={card.stance ?? 'neutral'} key={card.id}>
+            {card.stance && card.stance !== 'neutral' && (
+              <div className="evidence-card-top">
+                <span className="evidence-stance-pill" data-stance={card.stance}>
+                  {EVIDENCE_STANCE_LABELS[card.stance]}
+                </span>
+              </div>
+            )}
             <blockquote>{card.quote}</blockquote>
             {card.note && <p className="evidence-note">{card.note}</p>}
             <p className="evidence-meta">

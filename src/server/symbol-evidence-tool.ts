@@ -4,11 +4,13 @@ import { z } from 'zod'
 import { equitySymbolFromModelText, ModelTextEquitySymbolType } from '../domain/instrument'
 import { type JsonValue } from '../domain/json-payload'
 import {
+  EVIDENCE_STANCES,
   MAX_EVIDENCE_BYLINE_LENGTH,
   MAX_EVIDENCE_NOTE_LENGTH,
   MAX_EVIDENCE_QUOTE_LENGTH,
 } from '../domain/symbol-evidence'
-import { MAX_CITED_SOURCE_TITLE_LENGTH, MAX_CITED_SOURCE_URL_LENGTH } from '../domain/https-url'
+import { MAX_CITED_SOURCE_TITLE_LENGTH, MAX_CITED_SOURCE_URL_LENGTH, sourceHost } from '../domain/https-url'
+import { ThesisSlugSchema } from '../domain/thesis'
 import { textResult } from './agent-tool-result'
 import { type AppEnv } from './env'
 import { retainCitedPages } from './research-page-retention'
@@ -38,10 +40,16 @@ const EvidenceParameters = z.strictObject({
     .describe('One line on why the quote matters. Yours, not the page\'s.')
     .optional(),
   quote: z.string().min(1).max(MAX_EVIDENCE_QUOTE_LENGTH).describe('The passage, word for word as the page has it.'),
-  sourceTitle: z.string().min(1).max(MAX_CITED_SOURCE_TITLE_LENGTH),
+  sourceTitle: z.string().min(1).max(MAX_CITED_SOURCE_TITLE_LENGTH).optional(),
   sourceUrl: z.string().min(1).max(MAX_CITED_SOURCE_URL_LENGTH)
     .describe('The exact https address the quote was read from.'),
+  stance: z.enum(EVIDENCE_STANCES)
+    .describe('Whether the quote is supporting evidence, a kill-switch risk / counter-evidence, or a neutral note.')
+    .optional(),
   symbol: ModelTextEquitySymbolType,
+  thesisId: ThesisSlugSchema
+    .describe('Optional thesis slug this evidence applies to, e.g. chwy-2026-12-17.')
+    .optional(),
 })
 
 type EvidenceRecording =
@@ -88,15 +96,18 @@ export async function recordSymbolEvidence(
   const refusal = quoteBindingRefusal(page, evidence.quote)
   if (refusal) return { rejected: [refusal], status: 'rejected' }
 
+  const sourceTitle = evidence.sourceTitle ?? sourceHost(sourceUrl).slice(0, MAX_CITED_SOURCE_TITLE_LENGTH)
   const id = await upsertSymbolEvidence(db, {
     byline: evidence.byline ?? null,
     note: evidence.note ?? null,
     quote: evidence.quote,
     recordedAt: now.toISOString(),
     recordedByUserId,
-    sourceTitle: evidence.sourceTitle,
+    sourceTitle,
     sourceUrl,
+    stance: evidence.stance ?? 'neutral',
     symbol,
+    thesisId: evidence.thesisId ?? null,
   })
   return { id, status: 'recorded', symbol }
 }

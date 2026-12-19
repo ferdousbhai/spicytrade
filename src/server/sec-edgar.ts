@@ -60,11 +60,11 @@ const SecTickerEntrySchema = z.object({
 
 const SecFactEntrySchema = z.object({
   end: z.string(),
-  filed: z.string().optional(),
-  form: z.string().optional(),
-  fp: z.string().optional(),
-  fy: z.number().optional(),
-  start: z.string().optional(),
+  filed: z.string().nullable().optional(),
+  form: z.string().nullable().optional(),
+  fp: z.string().nullable().optional(),
+  fy: z.number().nullable().optional(),
+  start: z.string().nullable().optional(),
   val: z.number(),
 })
 
@@ -468,7 +468,7 @@ export function parseSecCompanyFacts(
 
       const period: FinancialPeriod = {
         endDate,
-        fiscalLabel: fiscalLabelFor(endDate, anchor.fp, anchor.fy, isAnnual),
+        fiscalLabel: fiscalLabelFor(endDate, anchor.fp ?? undefined, anchor.fy ?? undefined, isAnnual),
       }
       if (anchor.filed && isValidIsoDate(anchor.filed)) period.filedDate = anchor.filed
       if (anchor.form) period.form = anchor.form

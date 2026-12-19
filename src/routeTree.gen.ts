@@ -40,6 +40,7 @@ import { Route as ApiPublicThesesRouteImport } from './routes/api.public-theses'
 import { Route as ApiPublicYearCandlesRouteImport } from './routes/api.public-year-candles'
 import { Route as ApiSnapshotRouteImport } from './routes/api.snapshot'
 import { Route as ApiStreamRouteImport } from './routes/api.stream'
+import { Route as ApiSymbolEvidenceRouteImport } from './routes/api.symbol-evidence'
 import { Route as ApiViewerRouteImport } from './routes/api.viewer'
 import { Route as AuthorizeIndexRouteImport } from './routes/authorize.index'
 import { Route as AuthorizeConsentRouteImport } from './routes/authorize.consent'
@@ -212,6 +213,11 @@ const ApiStreamRoute = ApiStreamRouteImport.update({
   path: '/api/stream',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSymbolEvidenceRoute = ApiSymbolEvidenceRouteImport.update({
+  id: '/api/symbol-evidence',
+  path: '/api/symbol-evidence',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiViewerRoute = ApiViewerRouteImport.update({
   id: '/api/viewer',
   path: '/api/viewer',
@@ -322,6 +328,7 @@ export interface FileRoutesByFullPath {
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
+  '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
@@ -368,6 +375,7 @@ export interface FileRoutesByTo {
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
+  '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
@@ -417,6 +425,7 @@ export interface FileRoutesById {
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
+  '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
@@ -466,6 +475,7 @@ export interface FileRouteTypes {
     | '/api/public-year-candles'
     | '/api/snapshot'
     | '/api/stream'
+    | '/api/symbol-evidence'
     | '/api/viewer'
     | '/authorize/consent'
     | '/briefs/$date'
@@ -512,6 +522,7 @@ export interface FileRouteTypes {
     | '/api/public-year-candles'
     | '/api/snapshot'
     | '/api/stream'
+    | '/api/symbol-evidence'
     | '/api/viewer'
     | '/authorize/consent'
     | '/briefs/$date'
@@ -560,6 +571,7 @@ export interface FileRouteTypes {
     | '/api/public-year-candles'
     | '/api/snapshot'
     | '/api/stream'
+    | '/api/symbol-evidence'
     | '/api/viewer'
     | '/authorize/consent'
     | '/briefs/$date'
@@ -606,6 +618,7 @@ export interface RootRouteChildren {
   ApiPublicYearCandlesRoute: typeof ApiPublicYearCandlesRoute
   ApiSnapshotRoute: typeof ApiSnapshotRoute
   ApiStreamRoute: typeof ApiStreamRoute
+  ApiSymbolEvidenceRoute: typeof ApiSymbolEvidenceRoute
   ApiViewerRoute: typeof ApiViewerRoute
   BriefsDateRoute: typeof BriefsDateRoute
   BriefsFeedDotxmlRoute: typeof BriefsFeedDotxmlRoute
@@ -839,6 +852,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/symbol-evidence': {
+      id: '/api/symbol-evidence'
+      path: '/api/symbol-evidence'
+      fullPath: '/api/symbol-evidence'
+      preLoaderRoute: typeof ApiSymbolEvidenceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/viewer': {
       id: '/api/viewer'
       path: '/api/viewer'
@@ -1016,6 +1036,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicYearCandlesRoute: ApiPublicYearCandlesRoute,
   ApiSnapshotRoute: ApiSnapshotRoute,
   ApiStreamRoute: ApiStreamRoute,
+  ApiSymbolEvidenceRoute: ApiSymbolEvidenceRoute,
   ApiViewerRoute: ApiViewerRoute,
   BriefsDateRoute: BriefsDateRoute,
   BriefsFeedDotxmlRoute: BriefsFeedDotxmlRoute,

@@ -2,6 +2,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers'
 
 import { type DailyBrief, type DailyBriefSubmission } from '../domain/brief'
 import { type SymbolDdResearchResponse } from '../domain/fundamentals'
+import { type SymbolEvidence } from '../domain/symbol-evidence'
 import { publishBrief } from './brief-publish'
 import {
   applyDailyCatalystCuration,
@@ -14,6 +15,7 @@ import {
 } from './daily-catalyst-curation'
 import { type AppEnv } from './env'
 import { readSymbolResearchForWorkflow } from './symbol-dd-research'
+import { readEvidenceForSymbols } from './symbol-evidence'
 
 /**
  * The private service-binding entrypoint reached only by the spicy-workflow Worker in this
@@ -46,5 +48,10 @@ export class BriefPublisher extends WorkerEntrypoint<AppEnv> {
 
   async readSymbolResearch(symbol: string): Promise<SymbolDdResearchResponse> {
     return readSymbolResearchForWorkflow(this.env, symbol)
+  }
+
+  async readEvidence(symbols: readonly string[]): Promise<SymbolEvidence[]> {
+    if (!this.env.DB) throw new Error('BriefPublisher:store-unavailable')
+    return readEvidenceForSymbols(this.env.DB, symbols)
   }
 }

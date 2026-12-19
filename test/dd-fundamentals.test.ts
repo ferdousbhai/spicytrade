@@ -118,6 +118,8 @@ describe('SEC EDGAR parsers and attention-funded cache', () => {
         RevenueFromContractWithCustomerExcludingAssessedTax: {
           units: {
             USD: [
+              // Proxy statement DEF 14A entries in real SEC companyfacts have null fy/fp.
+              { end: '2024-02-01', filed: '2025-05-22', form: 'DEF 14A', fp: null, fy: null, start: '2023-02-01', val: 11_100_000_000 },
               // 6-month YTD entry must be filtered out from single-quarter series.
               { end: '2025-08-03', filed: '2025-09-01', form: '10-Q', fp: 'Q2', fy: 2025, start: '2025-02-03', val: 6_050_000_000 },
               { end: '2025-05-04', filed: '2025-06-01', form: '10-Q', fp: 'Q1', fy: 2025, start: '2025-02-03', val: 3_000_000_000 },
@@ -245,7 +247,8 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
         enterpriseValue: 11_400_000_000,
         forwardPE: 21.5,
         sharesShort: 17_200_000,
-        sharesShortPriorMonth: 15_000_000,
+        // yahoo-finance2 wraps sharesShortPriorMonth in a Unix-seconds Date object.
+        sharesShortPriorMonth: new Date(15_000_000 * 1000),
         shortPercentOfFloat: 0.1207,
         shortRatio: 3.86,
       },

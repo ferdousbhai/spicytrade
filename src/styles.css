@@ -1951,6 +1951,74 @@ body::after {
   .dd-filings-list a { grid-template-columns: 58px minmax(0, 1fr) auto 14px; }
   .dd-filing-tag { display: none; }
 }
+
+/* ─── Verified Evidence & Counter-Evidence Locker + Agent DD Kit ──────────────────────────── */
+.symbol-studio-aside { display: grid; gap: 14px; align-content: start; }
+.evidence-locker-card { display: grid; gap: 12px; }
+.evidence-card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.evidence-stance-pill {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink-muted);
+  font: 600 10px/1.1 var(--mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.evidence-stance-pill[data-stance="supporting"] { background: rgba(61, 220, 151, .14); color: var(--up); }
+.evidence-stance-pill[data-stance="risk"] { background: rgba(255, 92, 122, .14); color: var(--down); }
+.evidence-card[data-stance="risk"] { border-left: 2px solid rgba(255, 92, 122, .55); padding-left: 10px; }
+.evidence-card[data-stance="supporting"] { border-left: 2px solid rgba(61, 220, 151, .5); padding-left: 10px; }
+
+.evidence-auth-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface-inset);
+}
+.evidence-auth-gate p { margin: 0; color: var(--ink-soft); font-size: 12.5px; }
+
+.evidence-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--surface-inset);
+}
+.evidence-field { display: grid; gap: 4px; }
+.evidence-field span { color: var(--ink-faint); font: 500 10.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.evidence-field input, .evidence-field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: 400 13px/1.4 var(--sans);
+}
+.evidence-field textarea { resize: vertical; min-height: 68px; }
+.evidence-optional-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.evidence-form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.evidence-submit-btn {
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 178, 74, .45);
+  border-radius: 7px;
+  background: rgba(255, 178, 74, .14);
+  color: var(--brand);
+  font: 600 12px/1 var(--mono);
+  cursor: pointer;
+}
+.evidence-submit-btn:hover:not(:disabled) { background: rgba(255, 178, 74, .22); }
+.evidence-submit-btn:disabled { opacity: .6; cursor: wait; }
+.evidence-feedback { margin: 0; font-size: 12px; }
+.evidence-feedback[data-kind="ok"] { color: var(--up); }
+.evidence-feedback[data-kind="error"] { color: var(--down); }
 .authorize-actions { margin-top: 8px; display: flex; gap: 10px; }
 .authorize-actions button { flex: 1; min-height: var(--touch-target); }
 

@@ -44,10 +44,7 @@ async function readPriceRegime(
     livePrice !== undefined
       ? Promise.resolve(undefined)
       : db.prepare(
-        `SELECT q.price AS price, m.year_high AS year_high
-         FROM tastytrade_market_quotes q
-         LEFT JOIN tastytrade_market_metrics m ON m.symbol = q.symbol
-         WHERE q.symbol = ?`,
+        `SELECT price, year_high FROM tastytrade_market_quotes WHERE symbol = ?`,
       ).bind(symbol).first().catch(() => null),
   ])
   const parsedQuote = quote ? StoredQuoteRowSchema.safeParse(quote).data : undefined

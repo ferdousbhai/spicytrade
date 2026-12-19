@@ -600,4 +600,30 @@ describe('D1 migrations', () => {
     ).run()).toThrow()
     db.close()
   })
+
+  it('adds stance and thesis_id to symbol_evidence while preserving existing rows as neutral', async () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    db.exec(await read('0001_spice.sql'))
+    db.exec(await read('0039_symbol_evidence.sql'))
+    db.exec(await read('0062_theses.sql'))
+    db.prepare(
+      `INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+       VALUES ('member-1', 'Member', 'member@example.com', 1, 'now', 'now')`,
+    ).run()
+    db.prepare(
+      `INSERT INTO symbol_evidence (id, symbol, quote, source_url, source_title, recorded_at, recorded_by_user_id)
+       VALUES ('member-evidence:old', 'NVDA', 'Old quote', 'https://example.com/a', 'Title', 'now', 'member-1')`,
+    ).run()
+
+    db.exec(await read('0064_evidence_stance.sql'))
+
+    expect(db.prepare('SELECT stance, thesis_id FROM symbol_evidence WHERE id = ?').get('member-evidence:old'))
+      .toEqual({ stance: 'neutral', thesis_id: null })
+    expect(() => db.prepare(
+      `INSERT INTO symbol_evidence (id, symbol, quote, source_url, source_title, stance, recorded_at, recorded_by_user_id)
+       VALUES ('member-evidence:bad', 'NVDA', 'Quote', 'https://example.com/b', 'Title', 'bullish', 'now', 'member-1')`,
+    ).run()).toThrow()
+    db.close()
+  })
 })

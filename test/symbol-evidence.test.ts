@@ -56,7 +56,9 @@ describe('recording a quoted passage under a symbol', () => {
       recordedAt: NOW.toISOString(),
       sourceTitle: 'NVIDIA supply agreement',
       sourceUrl: SOURCE_URL,
+      stance: 'neutral',
       symbol: 'NVDA',
+      thesisId: null,
     }])
     // The account behind the card never leaves the server: the row has the recorder, the
     // public read has no column for it, and the byline is the whole of the attribution.
@@ -170,5 +172,27 @@ describe('recording a quoted passage under a symbol', () => {
     store.sqlite.prepare('DELETE FROM "user" WHERE "id" = ?').run(RECORDER)
 
     expect(await readSymbolEvidence(store.database, 'NVDA')).toEqual([])
+  })
+
+  it('stores supporting/risk stance, optional thesisId, and defaults sourceTitle to host when omitted', async () => {
+    store.sqlite.prepare(
+      `INSERT INTO theses (
+        id, symbol, author_kind, status, direction, trade, thesis_markdown,
+        opened_date, opened_at, last_reviewed_date
+      ) VALUES ('nvda-2026-09-01', 'NVDA', 'house', 'active', 'bullish', 'Buy NVDA 150c', 'Thesis.', '2026-09-01', '2026-09-01T14:30:00.000Z', '2026-09-01')`,
+    ).run()
+    const { sourceTitle: _omitted, ...minimal } = evidence()
+    const res = await recordSymbolEvidence(recordingEnv(), RECORDER, {
+      ...minimal,
+      stance: 'risk',
+      thesisId: 'nvda-2026-09-01',
+    }, NOW)
+    expect(res.status).toBe('recorded')
+    const cards = await readSymbolEvidence(store.database, 'NVDA')
+    expect(cards[0]).toMatchObject({
+      sourceTitle: 'reuters.com',
+      stance: 'risk',
+      thesisId: 'nvda-2026-09-01',
+    })
   })
 })
