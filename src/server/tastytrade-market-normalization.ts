@@ -354,7 +354,6 @@ export function normalizeTastytradeMarketTicker(
     price,
     change,
     changePercent,
-    sparkline: [],
     ivRank,
     ivPercentile,
     ivIndex,
@@ -400,8 +399,6 @@ export function tickerFromStoredRecords(
     price: quote.price,
     change,
     changePercent: projected((change / quote.previousClose) * 100),
-    // Candle history is live-only state; a stored snapshot carries no intraday chart.
-    sparkline: [],
     yearAgoClose,
     ivRank: projectedMetric(metric?.ivRank),
     ivPercentile: projectedMetric(metric?.ivPercentile),

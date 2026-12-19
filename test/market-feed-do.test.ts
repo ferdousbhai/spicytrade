@@ -396,7 +396,7 @@ describe('MarketFeedCore', () => {
     await context.drain()
   })
 
-  it('keeps the year series off the intraday chart while both ride one candle channel', async () => {
+  it('keeps browser sockets off Channel 5 and includes fromTime when removing daily Candle subscriptions', async () => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
     const feed = new MarketFeedCore(context, liveEnvironment())
@@ -416,23 +416,26 @@ describe('MarketFeedCore', () => {
     })
     await context.drain()
 
+    const candleFramesBefore = socket.sent
+      .map((frame) => JsonObjectSchema.parse(JSON.parse(frame)))
+      .filter((frame) => frame.type === 'FEED_SUBSCRIPTION' && frame.channel === 5)
+    // Browser sockets never subscribe to intraday candles.
+    expect(candleFramesBefore).toEqual([])
+
     const yearRead = feed.readDailyCandles(['SPY'])
     await context.drain()
     const candleAdds = socket.sent
       .map((frame) => JsonObjectSchema.parse(JSON.parse(frame)))
       .filter((frame) => frame.type === 'FEED_SUBSCRIPTION' && frame.channel === 5)
       .flatMap((frame) => Array.isArray(frame.add) ? frame.add : [])
-      .map((entry) => JsonObjectSchema.parse(entry).symbol)
-    expect(candleAdds).toContain('SPY{=5m,tho=true}')
-    expect(candleAdds).toContain('SPY{=d}')
+      .map((entry) => JsonObjectSchema.parse(entry))
+    expect(candleAdds).toEqual([{ fromTime: expect.any(Number), symbol: 'SPY{=d}', type: 'Candle' }])
+    const addedEntry = candleAdds[0]!
 
-    // One batch carrying both periods: the daily row is a complete snapshot (BEGIN | END).
     socket.message({
       type: 'FEED_DATA',
       channel: 5,
       data: ['Candle', [
-        'SPY{=5m,tho=true}', 1_786_629_600_000, 0, 0, 1_786_629_600_000, 1, 1, 100,
-        null, null, null, null, null, 699, 701, 698, 700,
         'SPY{=d}', 1_786_543_200_000, 0xC, 0, 1_786_543_200_000, 0, 1, 100,
         null, null, null, null, null, 690, 695, 689, 694,
       ]],
@@ -442,14 +445,70 @@ describe('MarketFeedCore', () => {
     const year = await yearRead
     expect(year.series).toEqual([{ symbol: 'SPY', closes: [{ close: 694, sequence: 0, time: 1_786_543_200_000 }] }])
 
-    const candleFrames = vi.mocked(client.send).mock.calls
+    // Releasing the daily read while a browser keeps the socket open must send `fromTime` in
+    // `remove`, matching dxLink's FeedTimeSeriesSubscription schema instead of hitting BAD_ACTION.
+    const candleRemoveFrame = socket.sent
+      .map((frame) => JsonObjectSchema.parse(JSON.parse(frame)))
+      .find((frame) => frame.type === 'FEED_SUBSCRIPTION' && frame.channel === 5 && Array.isArray(frame.remove))
+    expect(candleRemoveFrame?.remove).toEqual([addedEntry])
+
+    // Daily candles are never broadcast to browser sockets.
+    const clientMarketFrames = vi.mocked(client.send).mock.calls
       .map(([frame]) => JsonObjectSchema.parse(JSON.parse(frame)))
-      .filter((frame) => frame.type === 'market' && frame.candle)
-      .map((frame) => JsonObjectSchema.parse(frame.candle))
-    expect(candleFrames.map((candle) => candle.close)).toEqual([700])
+      .filter((frame) => frame.type === 'market')
+    expect(clientMarketFrames).toEqual([])
 
     socket.close()
     await context.drain()
+  })
+
+  it('serializes overlapping daily candle reads so Channel 5 never exceeds tastytrade\'s 100-Candle cap', async () => {
+    const context = new FakeContext([])
+    const feed = new MarketFeedCore(context, liveEnvironment())
+    const firstRead = feed.readDailyCandles(['SPY'])
+    const secondRead = feed.readDailyCandles(['NVDA'])
+    const socket = await openConfiguredUpstream(context)
+
+    const adds = () => socket.sent
+      .map((frame) => JsonObjectSchema.parse(JSON.parse(frame)))
+      .filter((frame) => frame.type === 'FEED_SUBSCRIPTION' && frame.channel === 5)
+      .flatMap((frame) => Array.isArray(frame.add) ? frame.add : [])
+      .map((entry) => JsonObjectSchema.parse(entry).symbol)
+    expect(adds()).toEqual(['SPY{=d}'])
+
+    socket.message({
+      type: 'FEED_DATA',
+      channel: 5,
+      data: ['Candle', [
+        'SPY{=d}', 1_786_543_200_000, 0xC, 0, 1_786_543_200_000, 0, 1, 100,
+        null, null, null, null, null, 690, 695, 689, 694,
+      ]],
+    })
+    await expect(firstRead).resolves.toMatchObject({ series: [{ symbol: 'SPY' }] })
+
+    // Second read opens fresh after the first released.
+    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(2))
+    const secondSocket = FakeUpstreamWebSocket.instances[1]!
+    secondSocket.open()
+    await context.drain()
+    secondSocket.message({ type: 'AUTH_STATE', channel: 0, state: 'AUTHORIZED' })
+    await context.drain()
+    secondSocket.message({ type: 'CHANNEL_OPENED', channel: 5, service: 'FEED', parameters: { contract: 'AUTO' } })
+    await context.drain()
+    secondSocket.message({
+      type: 'FEED_CONFIG', channel: 5, aggregationPeriod: 0.25,
+      dataFormat: 'COMPACT', eventFields: { Candle: CANDLE_FIELDS },
+    })
+    await context.drain()
+    secondSocket.message({
+      type: 'FEED_DATA',
+      channel: 5,
+      data: ['Candle', [
+        'NVDA{=d}', 1_786_543_200_000, 0xC, 0, 1_786_543_200_000, 0, 1, 100,
+        null, null, null, null, null, 130, 138, 129, 137,
+      ]],
+    })
+    await expect(secondRead).resolves.toMatchObject({ series: [{ symbol: 'NVDA' }] })
   })
 
   it('drops a reader that stopped announcing itself and closes the upstream with it', async () => {
@@ -619,13 +678,13 @@ describe('MarketFeedCore', () => {
       type: 'FEED_DATA',
       channel: 5,
       data: ['Candle', [
-        'SPY{=5m,tho=true}', 1_786_629_600_000, 0, 0, 1_786_629_600_000, 1, 0, 0,
+        'SPY{=d}', 1_786_629_600_000, 0, 0, 1_786_629_600_000, 1, 0, 0,
         null, null, null, null, null, null, null, null, null,
-        'SPY{=5m,tho=true}', 0, 0x8, 0, 0, 0, 0, 0,
+        'SPY{=d}', 0, 0x8, 0, 0, 0, 0, 0,
         null, null, null, null, null, null, null, null, null,
-        'SPY{=5m,tho=true}', 1_786_629_900_000, null, null, 1_786_629_900_000, null, null, null,
+        'SPY{=d}', 1_786_629_900_000, null, null, 1_786_629_900_000, null, null, null,
         null, null, null, null, null, null, null, null, null,
-        'SPY{=5m,tho=true}', null, null, null, null, null, null, null,
+        'SPY{=d}', null, null, null, null, null, null, null,
         null, null, null, null, null, null, null, null, null,
       ]],
     })
@@ -672,8 +731,8 @@ describe('MarketFeedCore', () => {
         // over a row that carries no value at all.
         'SPY{=d}', 0, 0x0e, 0, 0, 0, 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN',
         'NaN', 'NaN', 'NaN', 'NaN',
-        // A live bucket that traded nothing prices the same way on the intraday series.
-        'SPY{=5m,tho=true}', 1_786_629_900_000, 0, 0, 1_786_629_900_000, 0, 0, 'NaN',
+        // A quiet daily bucket with NaN prices must also be survivable.
+        'SPY{=d}', 1_786_629_900_000, 0, 0, 1_786_629_900_000, 0, 0, 'NaN',
         'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN',
       ]],
     })
@@ -753,7 +812,7 @@ describe('MarketFeedCore', () => {
       type: 'FEED_DATA',
       channel: 5,
       data: ['Candle', [
-        'SPY{=5m,tho=true}', 1_786_629_600_000, 0, 0, 1_786_629_600_000, 0, 0, 0,
+        'SPY{=d}', 1_786_629_600_000, 0, 0, 1_786_629_600_000, 0, 0, 0,
         null, null, null, null, null, null, null, null, 'not-a-number',
       ]],
     })

@@ -141,10 +141,6 @@ describe('offline snapshot boundary', () => {
     await hydrateCollections({ ...owner, tickers: [original] }, 'owner')
     const liveAt = new Date(Date.parse(original.updatedAt) + 60_000).toISOString()
     applyLiveMarketEvent({
-      candleSnapshot: [
-        ...original.sparkline,
-        { close: original.price + 10, sequence: 1, time: Date.parse(liveAt) },
-      ],
       price: original.price + 10,
       symbol: original.symbol,
       timestamp: liveAt,
@@ -157,7 +153,6 @@ describe('offline snapshot boundary', () => {
       change: 1,
       changePercent: 0.5,
       price: original.price - 5,
-      sparkline: original.sparkline.slice(-2),
     }
     const publicSnapshot = {
       ...owner,
@@ -341,41 +336,6 @@ describe('live market subscriptions', () => {
     const preference = preferenceCollection.get('primary')
     expect(preference?.selectedSymbol).not.toBe('INTC')
     expect(preference?.selectedByUser).toBe(false)
-  })
-
-  it('does not replace a richer live candle series with a shorter broker candle series', async () => {
-    const snapshot = marketSnapshotFixture()
-    const original = snapshot.tickers[0]!
-    const baseTime = Date.parse(original.updatedAt)
-    const fallback = [
-      { time: baseTime - 5 * 60_000, sequence: 0, close: original.price - original.change },
-      { time: baseTime, sequence: 0, close: original.price },
-    ]
-    await hydrateCollections({ ...snapshot, tickers: [{ ...original, sparkline: fallback }] }, 'owner')
-    const liveCandles = Array.from({ length: 6 }, (_, index) => ({
-      time: baseTime - (5 - index) * 60_000,
-      sequence: index + 1,
-      close: original.price + index,
-    }))
-    applyLiveMarketEvent({
-      type: 'market', symbol: original.symbol, candleSnapshot: liveCandles, timestamp: original.updatedAt,
-    }, 'owner')
-
-    const refreshedAt = new Date(baseTime + 60_000).toISOString()
-    await hydrateCollections({
-      ...snapshot,
-      tickers: [{
-        ...original,
-        updatedAt: refreshedAt,
-        sparkline: [
-          { time: baseTime - 4 * 60_000, sequence: 0, close: original.price - original.change },
-          { time: baseTime + 60_000, sequence: 0, close: original.price + 1 },
-        ],
-      }],
-    }, 'owner')
-
-    expect(tickerCollection.get(original.symbol)?.sparkline).toEqual(liveCandles)
-    expect(tickerCollection.get(original.symbol)?.updatedAt).toBe(refreshedAt)
   })
 })
 

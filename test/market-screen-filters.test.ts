@@ -21,7 +21,6 @@ function ticker(overrides: Partial<Ticker> & Pick<Ticker, 'symbol'>): Ticker {
     marketCap: 100_000_000_000,
     name: `${overrides.symbol} Corp`,
     price: 100,
-    sparkline: [],
     updatedAt: '2026-09-04T15:00:00.000Z',
     volume: 10_000_000,
     ...overrides,

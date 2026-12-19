@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
 import { DailyBriefSchema } from './brief'
-import { CatalystSchema, snapshotCatalyst } from './catalyst'
-import { CandlePointSchema, MAX_YEAR_CANDLES } from './candle'
+import { CatalystSchema, marketDate, snapshotCatalyst } from './catalyst'
+import { MAX_YEAR_CANDLES } from './candle'
 import { EquitySymbolSchema } from './instrument'
 import { IsoDateSchema } from './iso-date'
 import { type JsonValue } from './json-payload'
@@ -40,9 +40,6 @@ export const TickerSchema = z.object({
   price: z.number(),
   change: z.number(),
   changePercent: z.number(),
-  // REST quotes do not contain candle history. Keep this empty until real DXLink
-  // candles arrive instead of drawing a synthetic move from previous close.
-  sparkline: z.array(CandlePointSchema),
   // Where this symbol's year began. Enough to sort by return and print the move; the closes
   // themselves are large enough that carrying them here cost every reader a year of history
   // per tab focus, including the ones whose screens never draw the chart.
@@ -75,7 +72,7 @@ export const TickerSchema = z.object({
  * Held context reaches a reader through their own agent instead. The audiences still differ on
  * the watchlist, whose `kind` reveals provenance, so the two snapshot contracts stay distinct.
  */
-export const PublicTickerSchema = TickerSchema.partial({ earningsDate: true, sparkline: true }).strict()
+export const PublicTickerSchema = TickerSchema.partial({ earningsDate: true }).strict()
 
 /**
  * A year of daily closes, oldest first. Only the closes travel: the year chart spaces points
@@ -90,6 +87,31 @@ export const YearCandlesSchema = z.object({
   })),
 })
 
+/**
+ * Pair a cached daily-close series with the ticker's live price so the 1Y chart's right edge
+ * agrees with the 1Y % return printed beside it.
+ *
+ * - Quote newer than `asOf` (e.g. during the next session before the post-close refresh): append
+ *   the live price as today's point.
+ * - Quote on the same market date as `asOf` (e.g. extended-hours move after the 16:30 ET refresh):
+ *   replace the final point in place so that day is not duplicated.
+ * - Quote older than `asOf` or invalid: keep the stored closes unchanged.
+ */
+export function yearClosesWithLivePrice(
+  closes: readonly number[] | undefined,
+  asOf: string | undefined,
+  price: number,
+  quoteUpdatedAt: string,
+): readonly number[] | undefined {
+  if (!closes?.length || !Number.isFinite(price) || price <= 0) return closes
+  const quoteTime = Date.parse(quoteUpdatedAt)
+  if (!Number.isFinite(quoteTime)) return closes
+  const quoteDay = marketDate(new Date(quoteTime))
+  if (!asOf || quoteDay > asOf) return [...closes, price]
+  if (quoteDay === asOf) return [...closes.slice(0, -1), price]
+  return closes
+}
+
 export const MarketStateSchema = z.enum(['open', 'closed', 'pre', 'after', 'unknown'])
 
 export type MarketState = z.infer<typeof MarketStateSchema>
@@ -97,7 +119,7 @@ export type MarketState = z.infer<typeof MarketStateSchema>
 /** The session as a server-written page words it; a page never infers a session of its own. */
 export { formatMarketMetric, formatMarketPrice, MARKET_STATE_LABELS } from './display-format'
 
-const CASH_OPEN_MINUTE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+const NEW_YORK_CLOCK_FORMATTER = new Intl.DateTimeFormat('en-US', {
   hour: '2-digit',
   hourCycle: 'h23',
   minute: '2-digit',
@@ -105,16 +127,33 @@ const CASH_OPEN_MINUTE_FORMATTER = new Intl.DateTimeFormat('en-US', {
   weekday: 'short',
 })
 
-/**
- * Cloudflare cron is UTC and cannot name "09:30 America/New_York", so the Worker fires both
- * DST offsets and this keeps the year-candle read on the fire that is actually the cash open.
- */
-export function isCashOpenMinute(at: Date): boolean {
+function newYorkClockParts(at: Date) {
   const parts = Object.fromEntries(
-    CASH_OPEN_MINUTE_FORMATTER.formatToParts(at).map((part) => [part.type, part.value]),
+    NEW_YORK_CLOCK_FORMATTER.formatToParts(at).map((part) => [part.type, part.value]),
   )
-  if (parts.weekday === 'Sat' || parts.weekday === 'Sun') return false
-  return parts.hour === '09' && parts.minute === '30'
+  return {
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    weekday: parts.weekday ?? '',
+  }
+}
+
+/**
+ * Cloudflare cron is UTC and cannot name "16:30 America/New_York", so the Worker fires both
+ * DST offsets (20:30 and 21:30 UTC) and this keeps the year-candle read on the fire 30 minutes
+ * after the 16:00 ET regular close, once official closing auctions have settled.
+ */
+export function isYearCandleRefreshMinute(at: Date): boolean {
+  const { hour, minute, weekday } = newYorkClockParts(at)
+  if (weekday === 'Sat' || weekday === 'Sun') return false
+  return hour === 16 && minute === 30
+}
+
+/** True once the regular 16:00 America/New_York equity session has closed (or on weekends). */
+export function isAfterCashClose(at: Date): boolean {
+  const { hour, weekday } = newYorkClockParts(at)
+  if (weekday === 'Sat' || weekday === 'Sun') return true
+  return hour >= 16
 }
 
 export const MarketSnapshotSchema = z.object({
@@ -171,14 +210,11 @@ export function publicTickerFromTicker(ticker: Ticker): PublicTicker {
   return PublicTickerSchema.parse(ticker)
 }
 
-/** REST never fills sparklines (those arrive on the live feed) and most names have no
- *  earnings date. Omitting the empty fields is what a visitor actually downloads. */
+/** Most names have no earnings date; omitting the null keeps the public payload lean. */
 type SlimPublicTicker = Omit<PublicTicker, 'earningsDate'> & { earningsDate?: string }
 
 export function slimPublicTicker(ticker: PublicTicker): SlimPublicTicker {
-  const { earningsDate, sparkline = [], ...rest } = ticker
-  if (sparkline.length && earningsDate) return { ...rest, earningsDate, sparkline }
-  if (sparkline.length) return { ...rest, sparkline }
+  const { earningsDate, ...rest } = ticker
   if (earningsDate) return { ...rest, earningsDate }
   return rest
 }
@@ -196,7 +232,6 @@ export function tickerFromPublic(ticker: PublicTicker): Ticker {
   return {
     ...ticker,
     earningsDate: ticker.earningsDate ?? null,
-    sparkline: ticker.sparkline ?? [],
   }
 }
 

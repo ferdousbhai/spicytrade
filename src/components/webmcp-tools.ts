@@ -37,11 +37,6 @@ export type WebMcpWorkspace = {
 const APP_VIEWS = ['/watch', '/dd', '/connect'] as const
 export type AppView = (typeof APP_VIEWS)[number]
 
-/** The intraday sparkline is drawing data, and large; an agent reads the numbers beside it. */
-function tickerFacts({ sparkline: _sparkline, ...facts }: Ticker | PublicSymbolLookup['ticker']) {
-  return facts
-}
-
 const ReadMarketInput = z.object({
   favoritesOnly: z.boolean().optional(),
   symbols: z.array(EquitySymbolSchema).optional(),
@@ -104,7 +99,7 @@ export function registerWorkspaceWebMcpTools(
           notLoaded: [...wanted].filter((symbol) => !loaded.has(symbol)),
           selectedSymbol: workspace.selectedSymbol ?? null,
           syncedAt: workspace.syncedAt ?? null,
-          tickers: tickers.map(tickerFacts),
+          tickers,
         }
       },
       inputSchema: {
@@ -131,7 +126,7 @@ export function registerWorkspaceWebMcpTools(
           return {
             catalysts: workspace.catalysts.filter((catalyst) => catalyst.symbol === loaded.symbol),
             favorite: workspace.pinnedSymbols.includes(loaded.symbol),
-            ticker: tickerFacts(loaded),
+            ticker: loaded,
           }
         }
         const lookup = await lookupSymbol(query, callSignal)
@@ -139,7 +134,7 @@ export function registerWorkspaceWebMcpTools(
         return {
           catalysts: lookup.catalysts,
           favorite: workspace.pinnedSymbols.includes(lookup.ticker.symbol),
-          ticker: tickerFacts(lookup.ticker),
+          ticker: lookup.ticker,
           watchlisted: lookup.watchlisted,
         }
       },

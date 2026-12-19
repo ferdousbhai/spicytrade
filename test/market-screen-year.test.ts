@@ -33,7 +33,8 @@ it('retries failed year reads and renews successful reads on the next market dat
     return Response.json({ catalysts: [], evidence: [], ran: false })
   }))
   const snapshot = marketSnapshotFixture()
-  for (const ticker of snapshot.tickers) ticker.sparkline = []
+  const nvda = snapshot.tickers.find((ticker) => ticker.symbol === 'NVDA')!
+  nvda.updatedAt = '2026-09-01T15:00:00.000Z'
 
   renderMarketScreen({ tickers: snapshot.tickers })
 
@@ -49,6 +50,9 @@ it('retries failed year reads and renews successful reads on the next market dat
     window.dispatchEvent(new Event('focus'))
     expect(document.querySelector('.watch-row .year-sparkline')).not.toBeNull()
   })
+  // Quote is newer than asOf (2026-09-01 > 2026-08-31), so the 4 cached closes get a 5th live point.
+  const polylinePoints = document.querySelector('.watch-row .year-sparkline polyline')?.getAttribute('points')?.trim().split(/\s+/) ?? []
+  expect(polylinePoints).toHaveLength(5)
   expect(screen.queryByText('Year charts unavailable.')).toBeNull()
   const successfulReads = yearReads
   window.dispatchEvent(new Event('focus'))

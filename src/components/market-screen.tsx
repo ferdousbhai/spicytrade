@@ -18,7 +18,6 @@ import { equitySymbolFromModelText } from '../domain/instrument'
 import { RecommendationCard } from './brief-card'
 import { cn } from '#/lib/utils'
 import { type BriefRecommendation, type BriefWatch, type DailyBrief } from '../domain/brief'
-import { latestSessionCandles, REGULAR_SESSION_MS, type CandlePoint } from '../domain/candle'
 import {
   catalystCountdown,
   catalystKindName,
@@ -43,6 +42,7 @@ import {
   issuerName,
   tickerFromPublic,
   volatilityVerdict,
+  yearClosesWithLivePrice,
   type IvTermStructure,
   type Ticker,
   type PublicSymbolLookup,
@@ -90,7 +90,7 @@ type SortDirection = 'asc' | 'desc'
 type SortKey = 'marketCap' | 'year' | 'volume' | 'premium' | 'liquidity'
 type Sort = { direction: SortDirection; key: SortKey }
 
-/** The breakpoint the year column appears at, so nothing loads history a screen cannot show. */
+/** The breakpoint where the table shows its own 1Y column instead of FocusYearChart. */
 const WIDE_VIEWPORT = '(min-width: 1120px)'
 /**
  * Below this the table gives way to a list. Eight columns need 850px, and a phone showed the
@@ -202,9 +202,8 @@ function yearReturn(ticker: Pick<Ticker, 'price' | 'yearAgoClose'>): number | un
 }
 
 /*
- * Both sparklines draw into one 100-wide box, stretched to their CSS size. The line's extremes
- * stay inside a small top and bottom inset so a close at the high or low never runs its stroke
- * into the edge of the box.
+ * The 1Y sparkline draws into one 100-wide box stretched to its CSS size. Top and bottom insets
+ * keep a close at the high or low from clipping into the SVG edge.
  */
 const SPARK_WIDTH = 100
 const SPARK_HEIGHT = 26
@@ -218,27 +217,23 @@ function sparkY(value: number, low: number, span: number): number {
   return SPARK_HEIGHT - SPARK_BOTTOM_INSET - ((value - low) / span) * drawable
 }
 
-/** One polyline in the shared box, scaled between the series' low and high, with directional area wash. */
-function SparkPolyline({
-  className,
-  points,
-  tone = 'flat',
-}: {
-  className: string
-  points: ReadonlyArray<readonly [x: number, close: number]>
-  tone?: 'up' | 'down' | 'flat'
-}) {
+/**
+ * A year of daily closes (with the ticker's live price at the right edge) stretched across the
+ * box with directional area wash. The caller guarantees at least two closes.
+ */
+function YearSparkline({ closes, tone }: { closes: readonly number[]; tone?: 'up' | 'down' | 'flat' }) {
   const gradientId = useId()
-  const closes = points.map(([, close]) => close)
+  const step = SPARK_WIDTH / (closes.length - 1)
   const low = Math.min(...closes)
   const span = Math.max(...closes) - low || 1
-  const coords = points.map(([x, close]) => [x, sparkY(close, low, span)] as const)
+  const coords = closes.map((close, index) => [index * step, sparkY(close, low, span)] as const)
   const line = coords.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
   const first = coords[0]!
   const last = coords[coords.length - 1]!
   const area = `${first[0].toFixed(2)},${SPARK_HEIGHT} ${line} ${last[0].toFixed(2)},${SPARK_HEIGHT}`
+  const derived = tone ?? changeTone(closes[closes.length - 1]! - closes[0]!)
   return (
-    <svg aria-hidden="true" className={`sparkline ${className}`} data-tone={tone} preserveAspectRatio="none" viewBox={SPARK_VIEW_BOX}>
+    <svg aria-hidden="true" className="sparkline year-sparkline" data-tone={derived} preserveAspectRatio="none" viewBox={SPARK_VIEW_BOX}>
       <defs>
         <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
@@ -253,36 +248,8 @@ function SparkPolyline({
 }
 
 /**
- * A year of daily closes reads on its own elapsed span rather than a fixed one: the series is
- * whatever the cache holds, so stretching it to the full width is honest here in a way it is
- * not for a session that has barely started. The caller guarantees at least two closes.
- */
-function YearSparkline({ closes, tone }: { closes: readonly number[]; tone?: 'up' | 'down' | 'flat' }) {
-  const step = SPARK_WIDTH / (closes.length - 1)
-  const derived = tone ?? changeTone(closes[closes.length - 1]! - closes[0]!)
-  return <SparkPolyline className="year-sparkline" points={closes.map((close, index) => [index * step, close] as const)} tone={derived} />
-}
-
-/**
- * Draws one session, which the caller narrows: the stored series deliberately keeps the prior
- * session, so a guard on the stored length would pass on yesterday's bars while this session
- * holds one point, and the polyline would be a single vertex — an empty chart in a filled slot.
- */
-function Sparkline({ session, tone }: { session: readonly CandlePoint[]; tone?: 'up' | 'down' | 'flat' }) {
-  // The axis is the whole session rather than the data it has so far, so a partial morning
-  // draws a short line at the left instead of stretching a few bars across the full width.
-  const openedAt = session[0]!.time
-  const points = session.map((point) => [
-    Math.min(SPARK_WIDTH, ((point.time - openedAt) / REGULAR_SESSION_MS) * SPARK_WIDTH),
-    point.close,
-  ] as const)
-  const derived = tone ?? changeTone(session[session.length - 1]!.close - session[0]!.close)
-  return <SparkPolyline className="session-sparkline" points={points} tone={derived} />
-}
-
-/**
- * A larger 1Y area chart for the focus inspector, drawn strictly from the cached year series.
- * Omitted when the series has not loaded rather than showing an empty frame.
+ * A larger 1Y area chart for the focus inspector, drawn from the cached daily closes plus the
+ * live quote tail. Omitted when the series has not loaded rather than showing an empty frame.
  */
 function FocusYearChart({ closes, movePercent }: { closes: readonly number[]; movePercent: number | undefined }) {
   const gradientId = useId()
@@ -794,6 +761,7 @@ const MarketTickerRow = memo(function MarketTickerRow({
   onSelectTicker,
   onTogglePinned,
   ticker,
+  yearCandlesAsOf,
   yearCloses,
 }: {
   catalyst: Catalyst | undefined
@@ -804,14 +772,15 @@ const MarketTickerRow = memo(function MarketTickerRow({
   onSelectTicker: (symbol: string) => void
   onTogglePinned: (symbol: string) => void
   ticker: Ticker
+  yearCandlesAsOf?: string
   yearCloses?: readonly number[]
 }) {
   const verdict = volatilityVerdict(ticker)
   const rangePosition = fiftyTwoWeekPosition(ticker)
-  const session = latestSessionCandles(ticker.sparkline)
   const dayTone = changeTone(ticker.changePercent)
   const oneYear = yearReturn(ticker)
   const yearTone = oneYear === undefined ? 'flat' : changeTone(oneYear)
+  const plottedYearCloses = yearClosesWithLivePrice(yearCloses, yearCandlesAsOf, ticker.price, ticker.updatedAt)
   const rowMetricsAge = metricsAgeLabel(ticker)
   const distinctMetricsAge = rowMetricsAge && rowMetricsAge !== commonMetricsAge ? rowMetricsAge : undefined
 
@@ -834,8 +803,6 @@ const MarketTickerRow = memo(function MarketTickerRow({
       </TableCell>
       <TableCell className="price-cell">
         <div className="price-session">
-          {/* Only a live candle series draws a session chart. */}
-          {session.length > 2 ? <Sparkline session={session} tone={dayTone} /> : null}
           <span>
             <strong>{formatMarketPrice(ticker.price)}</strong>
             <small data-tone={dayTone}>{formatSignedMetric(ticker.changePercent, '%')}</small>
@@ -849,7 +816,7 @@ const MarketTickerRow = memo(function MarketTickerRow({
       {/* The series is fetched on its own, only where the column is drawn, so it is absent
           until that request answers. The move beside it needs only the snapshot's anchor. */}
       <TableCell className="year-cell">
-        {yearCloses && yearCloses.length > 1 ? <YearSparkline closes={yearCloses} tone={yearTone} /> : null}
+        {plottedYearCloses && plottedYearCloses.length > 1 ? <YearSparkline closes={plottedYearCloses} tone={yearTone} /> : null}
         <strong data-tone={yearTone}>{formatSignedMetric(oneYear, '%')}</strong>
       </TableCell>
       {/* tastytrade reports equity day share volume here, not 24-hour or option-contract
@@ -901,8 +868,8 @@ const MarketTickerRow = memo(function MarketTickerRow({
 
 /**
  * The phone row: what the table says, one screen wide. Symbol, issuer and next catalyst on the
- * left, the session chart when the feed carries one, and the active sorting metric
- * on the right. Memoized on the same terms as the table row.
+ * left, the 1Y trend sparkline when loaded, and the active sorting metric on the right.
+ * Memoized on the same terms as the table row.
  */
 const MarketListRow = memo(function MarketListRow({
   catalyst,
@@ -913,6 +880,7 @@ const MarketListRow = memo(function MarketListRow({
   onSelectTicker,
   onTogglePinned,
   ticker,
+  yearCandlesAsOf,
   yearCloses,
 }: {
   catalyst: Catalyst | undefined
@@ -923,13 +891,14 @@ const MarketListRow = memo(function MarketListRow({
   onSelectTicker: (symbol: string) => void
   onTogglePinned: (symbol: string) => void
   ticker: Ticker
+  yearCandlesAsOf?: string
   yearCloses?: readonly number[]
 }) {
   const pill = listPill(ticker, metric)
-  const session = latestSessionCandles(ticker.sparkline)
   const dayTone = changeTone(ticker.changePercent)
   const oneYear = yearReturn(ticker)
   const yearTone = oneYear === undefined ? 'flat' : changeTone(oneYear)
+  const plottedYearCloses = yearClosesWithLivePrice(yearCloses, yearCandlesAsOf, ticker.price, ticker.updatedAt)
   const verdict = volatilityVerdict(ticker)
 
   return (
@@ -942,12 +911,9 @@ const MarketListRow = memo(function MarketListRow({
         onSelect={onSelectTicker}
         ticker={ticker}
       />
-      {/* Prefer the full 1Y trend curve on mobile rows (day change % is already next to price);
-          only fall back to intraday candles when 1Y closes have not loaded, avoiding 3px vertical
-          needles right after the 9:30 AM ET open. */}
-      {yearCloses && yearCloses.length > 1
-        ? <YearSparkline closes={yearCloses} tone={yearTone} />
-        : session.length > 2 ? <Sparkline session={session} tone={dayTone} /> : null}
+      {plottedYearCloses && plottedYearCloses.length > 1
+        ? <YearSparkline closes={plottedYearCloses} tone={yearTone} />
+        : null}
       <div className="watch-row-quote">
         <span className="watch-row-price">
           <strong>{formatMarketPrice(ticker.price)}</strong>
@@ -1108,9 +1074,9 @@ export function MarketScreen({
   // What comes back joins the calendar on this visit rather than waiting for the next snapshot.
   const catalystSearch = useCatalystSearch(selected.symbol)
   const focusedRead = usePublicCatalysts(selected.symbol)
-  // The year series is fetched only where something draws it: the table's year column at the
-  // wide breakpoint, and every phone row, which has the room the table's middle widths lack.
-  const yearCandles = useYearCandles(wide || narrow)
+  // Every viewport renders either the table's 1Y column (wide), the phone row sparkline (narrow),
+  // or the Focus Inspector's 1Y trajectory chart (narrow and medium).
+  const yearCandles = useYearCandles()
   // A tap on a phone both selects and opens the detail, as a stocks app does; a wide screen
   // keeps the card beside the list and only selects.
   const selectFromList = useCallback((symbol: string) => {
@@ -1186,7 +1152,12 @@ export function MarketScreen({
   const metricsAge = useElapsedLabel(selected.metricsUpdatedAt)
   const selectedRangePosition = fiftyTwoWeekPosition(selected)
   const selectedDayTone = changeTone(selected.changePercent)
-  const selectedYearCloses = yearCandles.series.get(selected.symbol)
+  const selectedYearCloses = yearClosesWithLivePrice(
+    yearCandles.series.get(selected.symbol),
+    yearCandles.asOf,
+    selected.price,
+    selected.updatedAt,
+  )
   const selectedYearReturn = yearReturn(selected)
   // Factor out the shared IV metrics age into the table header when the majority of visible rows agree,
   // avoiding repeating "· 5h" on every row while still surfacing any row with a different timestamp.
@@ -1412,6 +1383,7 @@ export function MarketScreen({
                 onSelectTicker={selectFromList}
                 onTogglePinned={toggleResultPinned}
                 ticker={ticker}
+                yearCandlesAsOf={yearCandles.asOf}
                 yearCloses={yearCandles.series.get(ticker.symbol)}
               />
             ))}
@@ -1457,6 +1429,7 @@ export function MarketScreen({
                 onSelectTicker={selectResult}
                 onTogglePinned={toggleResultPinned}
                 ticker={ticker}
+                yearCandlesAsOf={yearCandles.asOf}
                 yearCloses={yearCandles.series.get(ticker.symbol)}
               />
             ))}

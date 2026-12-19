@@ -87,8 +87,6 @@ describe('stored market read model', () => {
       // The two provider instants stay distinct: the quote's and the metrics' own.
       metricsUpdatedAt: '2026-08-28T09:05:00.000Z',
     })
-    // Candle history is live-only state and is never reconstructed from the store.
-    expect(ticker.sparkline).toEqual([])
     // Four decimal places, for the same reason: the percentage is a projection of ours, and
     // -0.7722980062959091 claims sixteen digits of a move the provider reported to the cent.
     expect(ticker.changePercent).toBe(-0.7723)

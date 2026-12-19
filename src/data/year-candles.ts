@@ -13,6 +13,7 @@ import { useRetryOnFocus } from './retry-on-focus'
  * One shared request, outside React, so several views asking are one answer.
  */
 type YearCandlesRead = {
+  asOf?: string
   failed: boolean
   loadedDay?: string
   series: ReadonlyMap<string, readonly number[]>
@@ -29,6 +30,7 @@ function loadYearCandles(day: string): Promise<YearCandlesRead> {
     day,
     promise: loadPublicJson('/api/public-year-candles', YearCandlesSchema)
       .then((parsed): YearCandlesRead => ({
+        asOf: parsed.asOf,
         failed: false,
         loadedDay: day,
         series: new Map(parsed.series.map((entry) => [entry.symbol, entry.closes])),
@@ -44,28 +46,26 @@ function loadYearCandles(day: string): Promise<YearCandlesRead> {
 }
 
 /**
- * Loads the series only when something is actually going to draw it. A failed read is asked
- * again when the window regains focus, so a mounted list does not keep its failure all session.
+ * Loads the cached 1Y daily close series once per market date. A failed read is asked again
+ * when the window regains focus, and a successful read renews on the next market date.
  */
-export function useYearCandles(enabled: boolean): YearCandlesRead {
+export function useYearCandles(): YearCandlesRead {
   const [read, setRead] = useState<YearCandlesRead>(NOT_YET_READ)
   const [attempt, setAttempt] = useState(0)
   const day = marketDate()
 
   useEffect(() => {
-    if (!enabled) return
     let cancelled = false
     void loadYearCandles(day).then((loaded) => {
       if (!cancelled) setRead(loaded)
     })
     return () => { cancelled = true }
-  }, [attempt, day, enabled])
+  }, [attempt, day])
 
   // A successful read also needs renewal after an overnight tab returns to focus.
-  useRetryOnFocus(enabled, () => {
+  useRetryOnFocus(true, () => {
     if (read.failed || read.loadedDay !== marketDate()) setAttempt((current) => current + 1)
   })
 
-  // A failure is reported only where the series would be drawn.
-  return enabled ? read : NOT_YET_READ
+  return read
 }

@@ -5,9 +5,7 @@ import {
   DXLINK_SNAPSHOT_BEGIN,
   DXLINK_SNAPSHOT_END,
   DXLINK_SNAPSHOT_SNIP,
-  MAX_INTRADAY_CANDLES,
-  type CandlePoint,
-  updateCandleSeries,
+  type CandleFrame,
 } from '../domain/candle'
 import { toError } from '../domain/failure'
 import { EquitySymbolSchema } from '../domain/instrument'
@@ -18,8 +16,8 @@ import {
   DailyCandleRequestRegistry,
   type DailyCandlesReadResult,
   DailyCandlesReadResultSchema,
-  candleFeedPeriod,
-  candleSubscription,
+  dailyCandleSubscription,
+  isDailyCandleSymbol,
   isoFromEpoch,
   type LiveMarketEvent,
   MarketFeedSymbolsSchema,
@@ -29,6 +27,7 @@ import {
   OptionGreeksRequestRegistry,
   optionGreeksFromRow,
   OptionStreamerSymbolSchema,
+  parseDailyCandleSymbols,
   parseRequestedSymbols,
 } from './market-feed-contracts'
 // dxFeed COMPACT rows encode absent numeric slots as null or empty strings, which
@@ -92,10 +91,8 @@ const PUBLISHED_UNIVERSE_REFRESH_MS = 5 * 60 * 1_000
 // These bound one interactive read/setup attempt; the persistent relay reconnects separately.
 const OPTION_GREEKS_TIMEOUT_MS = 10_000
 const UPSTREAM_SETUP_TIMEOUT_MS = 15_000
-// Reaches past a weekend plus a holiday, so the backfill always clears the bar cap even on a
-// Monday morning. The cap, not this window, decides how much of the series survives.
-const CANDLE_BACKFILL_MS = 4 * 24 * 60 * 60 * 1_000
-// A year of closes, with slack so the oldest week is not clipped by an inclusive boundary.
+// A year of closes plus a week of slack so weekends and holidays never clip the one-year anchor;
+// `normalizeYearCandles` trims the returned series to the exact 1-calendar-year anchor.
 const YEAR_CANDLE_BACKFILL_MS = 372 * 24 * 60 * 60 * 1_000
 // A year of daily bars for a whole watchlist is a large snapshot, so this waits longer than
 // the interactive Greeks read. Nothing blocks on it: the caller is a background refresh.
@@ -307,13 +304,8 @@ function candleFieldsFromRow(row: JsonObject): {
  * `null` means the row was well formed and simply carries no price to publish. A quote with
  * no bid or no ask is an ordinary market state — a name that is not quoted right now — and
  * conflating the two tore the whole feed down over one unquoted symbol.
- *
- * The candle branch raises `FeedFrameError` naming the field instead of returning `undefined`,
- * because it reads four numeric slots and an anonymous refusal cannot be diagnosed. Both
- * callers turn `undefined` into that same error, so the outcome is unchanged; only the message
- * is. For a candle, `undefined` therefore now means one thing: the symbol did not normalize.
  */
-function eventFromRow(type: Exclude<FeedType, 'Greeks'>, row: JsonObject): LiveMarketEvent | null | undefined {
+function eventFromRow(type: 'Quote' | 'Trade', row: JsonObject): LiveMarketEvent | null | undefined {
   const symbol = normalizedSymbol(row.eventSymbol)
   if (!symbol) return undefined
   if (type === 'Quote') {
@@ -328,40 +320,59 @@ function eventFromRow(type: Exclude<FeedType, 'Greeks'>, row: JsonObject): LiveM
     return { type: 'market', symbol, price: (bid + ask) / 2, bid, ask, timestamp: quotedAt }
   }
   const timestamp = eventTimestamp(row)
-  if (type === 'Trade') {
-    // A trade without an instant is malformed; a candle decides for itself below, because it
-    // can legitimately carry none.
-    if (!timestamp) return undefined
-    const price = jsonNumber(row.price)
-    const change = jsonNumber(row.change)
-    // A change field that is present but unreadable breaks the contract; a trade with no
-    // positive price is simply nothing to publish yet.
-    if (change === undefined && !compactValueIsAbsent(row.change)) return undefined
-    if (price === undefined || price <= 0) return null
-    const trade: LiveMarketEvent = { type: 'market', symbol, price, timestamp }
-    if (change !== undefined) trade.change = change
-    return trade
-  }
+  if (!timestamp) return undefined
+  const price = jsonNumber(row.price)
+  const change = jsonNumber(row.change)
+  // A change field that is present but unreadable breaks the contract; a trade with no
+  // positive price is simply nothing to publish yet.
+  if (change === undefined && !compactValueIsAbsent(row.change)) return undefined
+  if (price === undefined || price <= 0) return null
+  const trade: LiveMarketEvent = { type: 'market', symbol, price, timestamp }
+  if (change !== undefined) trade.change = change
+  return trade
+}
+
+/**
+ * Parse one upstream daily `{=d}` candle row, returning the frame to feed into the snapshot
+ * accumulator, or `null` for a quiet bucket with no price and no snapshot boundary flags.
+ * Throws `FeedFrameError` naming the broken field if the row violates the wire contract.
+ */
+function dailyCandleFrameFromRow(row: JsonObject): { frame: CandleFrame; symbol: string } | null {
+  const streamerSymbol = TextFrameSchema.safeParse(row.eventSymbol).data
+  const symbol = streamerSymbol && isDailyCandleSymbol(streamerSymbol) ? normalizedSymbol(streamerSymbol) : undefined
+  if (!symbol) throw new FeedFrameError('Malformed upstream Candle row.')
   const fields = candleFieldsFromRow(row)
-  if (!fields) return fields
+  if (!fields) return null
   const { candleClose, candleTime, eventFlags, sequence } = fields
-  // A backfill reaching back days crosses buckets in which nothing traded, and dxFeed marks
-  // snapshot boundaries the same way: no close, sometimes no instant at all. Those are ordinary
-  // frames with nothing to publish. Reading them as a broken contract tore the whole feed down
-  // over a quiet five minutes.
-  if (!timestamp) return null
-  if (!(eventFlags & DXLINK_REMOVE_EVENT) && !(candleClose && candleClose > 0)) return null
-  return {
-    type: 'market',
-    symbol,
-    candle: {
-      time: candleTime,
-      sequence,
-      close: candleClose && candleClose > 0 ? candleClose : 0,
-      eventFlags,
-    },
-    timestamp,
+  const hasPoint = isoFromEpoch(candleTime) !== undefined
+    && ((eventFlags & DXLINK_REMOVE_EVENT) !== 0 || (candleClose !== undefined && candleClose > 0))
+  if (hasPoint) {
+    return {
+      symbol,
+      frame: {
+        close: candleClose && candleClose > 0 ? candleClose : 0,
+        eventFlags,
+        sequence,
+        time: candleTime,
+      },
+    }
   }
+  // A row with no price or no instant publishes nothing, but its flags may still open or close
+  // the snapshot: an empty year arrives as one BEGIN|END|REMOVE row with a zero time and every
+  // value NaN. Passing its boundary on as a removal settles the snapshot without placing a point.
+  const boundary = DXLINK_SNAPSHOT_BEGIN | DXLINK_SNAPSHOT_END | DXLINK_SNAPSHOT_SNIP
+  if (eventFlags & boundary) {
+    return {
+      symbol,
+      frame: {
+        close: 0,
+        eventFlags: eventFlags | DXLINK_REMOVE_EVENT,
+        sequence,
+        time: candleTime,
+      },
+    }
+  }
+  return null
 }
 
 /**
@@ -376,18 +387,17 @@ export class MarketFeedCore {
   private connectInFlight?: Promise<void>
   private reconcileInFlight?: Promise<void>
   private reconcileNeeded = false
-  private readonly subscribedByType = new Map<FeedType, Set<string>>()
+  private readonly subscribedByType = new Map<FeedType, Map<string, JsonObject>>()
   private openedChannels = new Set<number>()
   private configuredChannels = new Set<number>()
   private reconnectAttempt = 0
   private upstreamAuthorization: 'authorized' | 'awaiting' | 'initial-unauthorized' = 'awaiting'
   private keepalive?: ReturnType<typeof setInterval>
   private setupTimeout?: ReturnType<typeof setTimeout>
-  private candleFromTime?: number
-  private candles = new Map<string, CandlePoint[]>()
   private quoteToken?: { credentials: { token: string; url: string }; expiresAt: number }
   private readonly greekRequests = new OptionGreeksRequestRegistry()
   private readonly dailyRequests = new DailyCandleRequestRegistry()
+  private dailyReadTail?: Promise<void>
   private feedState: MarketFeedStatus['state'] = 'connecting'
   private droppedSymbolCount = 0
   private publishedUniverse?: { loadedAt: number; symbols: ReadonlySet<string> }
@@ -414,7 +424,6 @@ export class MarketFeedCore {
     server.serializeAttachment({ seenAt: Date.now(), symbols } satisfies SocketAttachment)
     this.sendStatus(server, this.feedState)
     await this.reconcile()
-    this.replayCandles(server, symbols)
     return new Response(null, { status: 101, webSocket: client })
   }
 
@@ -441,18 +450,31 @@ export class MarketFeedCore {
    * every connect would cost far more than storing it.
    */
   async readDailyCandles(requestedSymbols: readonly string[]): Promise<DailyCandlesReadResult> {
-    const lease = this.dailyRequests.register(requestedSymbols, DAILY_CANDLE_TIMEOUT_MS)
+    const validated = parseDailyCandleSymbols(requestedSymbols)
+    // tastytrade caps a dxLink session at 100 concurrent `Candle` subscriptions, so overlapping
+    // daily reads queue behind one another rather than pushing Channel 5 past that hard limit.
+    const prior = this.dailyReadTail
+    let releaseQueue!: () => void
+    const current = new Promise<void>((resolve) => { releaseQueue = resolve })
+    this.dailyReadTail = current
+    if (prior) await prior
     try {
-      await this.reconcile()
-      const series = await lease.promise
-      return DailyCandlesReadResultSchema.parse({
-        asOf: new Date().toISOString(),
-        series: [...series].map(([symbol, closes]) => ({ symbol, closes })),
-        source: 'tastytrade-dxlink',
-      })
+      const lease = this.dailyRequests.register(validated, DAILY_CANDLE_TIMEOUT_MS)
+      try {
+        await this.reconcile()
+        const series = await lease.promise
+        return DailyCandlesReadResultSchema.parse({
+          asOf: new Date().toISOString(),
+          series: [...series].map(([symbol, closes]) => ({ symbol, closes })),
+          source: 'tastytrade-dxlink',
+        })
+      } finally {
+        lease.release()
+        await this.reconcile().catch((cause: unknown) => this.logError('MarketFeedCleanupFailed', toError(cause)))
+      }
     } finally {
-      lease.release()
-      await this.reconcile().catch((cause: unknown) => this.logError('MarketFeedCleanupFailed', toError(cause)))
+      if (this.dailyReadTail === current) this.dailyReadTail = undefined
+      releaseQueue()
     }
   }
 
@@ -574,10 +596,9 @@ export class MarketFeedCore {
 
   private desiredSymbols(type: FeedType): Set<string> {
     if (type === 'Greeks') return this.greekRequests.demandSymbols()
-    // A daily-candle read demands the Candle channel with no browser attached — the cron path
-    // has no downstream socket at all — so its symbols must count here too, or the setup
-    // timeout and the `live` status both decide the feed is healthy without that channel.
-    if (type === 'Candle') return new Set([...this.downstreamSymbols(), ...this.dailyRequests.demandSymbols()])
+    // Channel 5 carries only one-shot daily `{=d}` reads for the 1Y store; browser sockets never
+    // subscribe to candles, leaving all 100 per-session dxLink Candle slots for daily refreshes.
+    if (type === 'Candle') return this.dailyRequests.demandSymbols()
     return this.downstreamSymbols()
   }
 
@@ -645,7 +666,6 @@ export class MarketFeedCore {
     this.broadcastStatus('connecting')
     const credentials = await this.credentials()
     if (!this.hasDemand() || (this.upstream && this.upstream.readyState <= WebSocket.OPEN)) return
-    this.candleFromTime = Date.now() - CANDLE_BACKFILL_MS
     const socket = new WebSocket(credentials.url)
     this.upstream = socket
     this.upstreamAuthorization = 'awaiting'
@@ -798,23 +818,16 @@ export class MarketFeedCore {
   }
 
   /**
-   * Keyed by the exact upstream streamer symbol, so the two candle periods stay distinct
-   * subscriptions and a remove always names what the matching add named.
+   * Keyed by the exact upstream streamer symbol so adds and removes match one-to-one.
    */
   private desiredSubscriptions(type: FeedType): Map<string, JsonObject> {
     if (type !== 'Candle') {
       return new Map([...this.desiredSymbols(type)].map((symbol) => [symbol, { symbol, type }]))
     }
     const entries = new Map<string, JsonObject>()
-    if (this.candleFromTime !== undefined) {
-      for (const symbol of this.downstreamSymbols()) {
-        const subscription = candleSubscription(symbol, this.candleFromTime, 'intraday')
-        entries.set(subscription.symbol, subscription)
-      }
-    }
     const yearFromTime = Date.now() - YEAR_CANDLE_BACKFILL_MS
     for (const symbol of this.dailyRequests.demandSymbols()) {
-      const subscription = candleSubscription(symbol, yearFromTime, 'daily')
+      const subscription = dailyCandleSubscription(symbol, yearFromTime)
       entries.set(subscription.symbol, subscription)
     }
     return entries
@@ -825,14 +838,21 @@ export class MarketFeedCore {
       const channel = CHANNELS[type]
       if (!this.openedChannels.has(channel)) continue
       const next = this.desiredSubscriptions(type)
-      const current = this.subscribedByType.get(type) ?? new Set<string>()
+      const current = this.subscribedByType.get(type) ?? new Map<string, JsonObject>()
       const added = [...next.keys()].filter((symbol) => !current.has(symbol))
-      const removed = [...current].filter((symbol) => !next.has(symbol))
+      const removed = [...current.keys()].filter((symbol) => !next.has(symbol))
       const frame: JsonObject = { type: 'FEED_SUBSCRIPTION', channel }
       if (added.length) frame.add = added.map((symbol) => next.get(symbol)!)
-      if (removed.length) frame.remove = removed.map((symbol) => ({ symbol, type }))
+      // dxLink's FeedTimeSeriesSubscription requires `fromTime` on `remove` as well as `add`;
+      // replaying the stored subscription object satisfies both regular and Candle removals
+      // without triggering `BAD_ACTION`.
+      if (removed.length) frame.remove = removed.map((symbol) => current.get(symbol)!)
       if ((added.length || removed.length) && !await this.sendToUpstream(socket, frame)) return
-      this.subscribedByType.set(type, new Set(next.keys()))
+      const retained = new Map<string, JsonObject>()
+      for (const [symbol, subscription] of next) {
+        retained.set(symbol, current.get(symbol) ?? subscription)
+      }
+      this.subscribedByType.set(type, retained)
     }
   }
 
@@ -867,79 +887,26 @@ export class MarketFeedCore {
       }
       return
     }
-    // One upstream channel carries both candle periods, so the year series is split off here
-    // rather than merging into the intraday series that shares its symbol.
-    const live = type === 'Candle' ? rows.filter((row) => !this.acceptDailyRow(row)) : rows
-    const mapped = live.map((row) => eventFromRow(type, row))
+    if (type === 'Candle') {
+      // Validate every row in the batch before delivering any frame so a malformed sibling row
+      // rejects the batch atomically rather than settling a waiter on half-trusted data.
+      const frames = rows.map((row) => dailyCandleFrameFromRow(row))
+      for (const item of frames) {
+        if (item) this.dailyRequests.accept(item.symbol, item.frame)
+      }
+      return
+    }
+    const mapped = rows.map((row) => eventFromRow(type, row))
     if (mapped.some((event) => event === undefined)) {
       throw new FeedFrameError(`Malformed upstream ${type} row.`)
     }
     const events = mapped.filter((event) => event !== null && event !== undefined)
     for (const event of events) {
-      this.cacheCandle(event)
       const serialized = JSON.stringify(event)
       for (const socket of this.ctx.getWebSockets()) {
         if (this.socketSymbols(socket).includes(event.symbol)) {
           try { socket.send(serialized) } catch { socket.close(1011, 'Delivery failed') }
         }
-      }
-    }
-  }
-
-  /** Returns true when the row belongs to the year series and has been consumed. */
-  private acceptDailyRow(row: JsonObject): boolean {
-    const streamerSymbol = TextFrameSchema.safeParse(row.eventSymbol).data
-    if (!streamerSymbol || candleFeedPeriod(streamerSymbol) !== 'daily') return false
-    const event = eventFromRow('Candle', row)
-    if (event === undefined) throw new FeedFrameError('Malformed upstream Candle row.')
-    if (event !== null && event.candle) {
-      this.dailyRequests.accept(event.symbol, event.candle)
-      return true
-    }
-    // A row with no price or no instant publishes nothing, but its flags may still open or close
-    // the snapshot: an empty year arrives as one BEGIN|END|REMOVE row with a zero time and every
-    // value NaN. Dropping it left the reader waiting out `DAILY_CANDLE_TIMEOUT_MS` for a snapshot
-    // that had already finished empty. Its boundary is passed on as a removal, so it settles the
-    // snapshot without placing a point the row never carried.
-    // `eventFromRow` returned `null`, not `undefined`, so the symbol normalized and the fields
-    // validated; reading them again cannot throw.
-    const symbol = normalizedSymbol(row.eventSymbol)
-    const fields = candleFieldsFromRow(row)
-    const boundary = DXLINK_SNAPSHOT_BEGIN | DXLINK_SNAPSHOT_END | DXLINK_SNAPSHOT_SNIP
-    if (symbol && fields && fields.eventFlags & boundary) {
-      this.dailyRequests.accept(symbol, {
-        close: 0,
-        eventFlags: fields.eventFlags | DXLINK_REMOVE_EVENT,
-        sequence: fields.sequence,
-        time: fields.candleTime,
-      })
-    }
-    return true
-  }
-
-  private cacheCandle(event: LiveMarketEvent): void {
-    if (!event.candle) return
-    const { eventFlags, ...point } = event.candle
-    const current = eventFlags & DXLINK_SNAPSHOT_BEGIN ? [] : this.candles.get(event.symbol) ?? []
-    this.candles.set(event.symbol, updateCandleSeries(
-      current,
-      point,
-      Boolean(eventFlags & DXLINK_REMOVE_EVENT),
-      MAX_INTRADAY_CANDLES,
-    ))
-  }
-
-  private replayCandles(socket: FeedClientSocket, symbols: readonly string[]): void {
-    for (const symbol of symbols) {
-      const candleSnapshot = this.candles.get(symbol)
-      if (!candleSnapshot?.length) continue
-      try {
-        socket.send(JSON.stringify({
-          type: 'market', symbol, candleSnapshot, timestamp: new Date().toISOString(),
-        } satisfies LiveMarketEvent))
-      } catch {
-        socket.close(1011, 'Delivery failed')
-        return
       }
     }
   }

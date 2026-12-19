@@ -7,18 +7,17 @@ import { loadStoredPublicMarketUniverse } from '../server/public-market-universe
 import { appEnv } from '../server/worker-env'
 import { readYearCandleSeries } from '../server/year-candle-store'
 
-// The scheduled refresh writes the year once a market day, so the default snapshot freshness
-// would spend a request an hour on an answer that cannot have changed. These are a staleness
-// budget, not a provider figure: a browser rechecks within a quarter hour and the edge within an
-// hour, so the morning's refresh reaches every reader well inside the session it describes.
+// The scheduled refresh writes the year once a market day after the close, so the default
+// snapshot freshness would spend a request an hour on an answer that cannot have changed. These
+// are a staleness budget, not a provider figure: a browser rechecks within a quarter hour and
+// the edge within an hour, so the post-close refresh reaches readers promptly.
 const YEAR_CANDLES_BROWSER_MAX_AGE_SECONDS = 15 * 60
 const YEAR_CANDLES_EDGE_MAX_AGE_SECONDS = 60 * 60
 
 /**
- * The year series on its own, for the one column that draws it. It changes once a day, which
- * is the argument for a separately cached resource rather than for riding the market snapshot
- * a reader refetches on every tab focus — a year of closes for a hundred symbols dwarfs
- * everything else in that payload, and most screens never render the chart at all.
+ * The year series on its own, for the 1Y charts. It changes once a day, which is the argument
+ * for a separately cached resource rather than riding the market snapshot a reader refetches on
+ * every tab focus — a year of closes for a hundred symbols dwarfs everything else in that payload.
  *
  * Daily closes are not account-derived, so one public response serves every audience. Only
  * the published universe is served, the same source-neutral list the public snapshot reads.

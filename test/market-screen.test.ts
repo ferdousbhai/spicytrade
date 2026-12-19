@@ -111,6 +111,12 @@ describe('selected market context', () => {
 })
 
 describe('watchlist market data', () => {
+  it('keeps the 52-week range slider in the price cell without an intraday sparkline', () => {
+    const html = renderMarket(marketSnapshotFixture(), { symbol: 'NVDA' })
+    expect(html).not.toContain('session-sparkline')
+    expect(html).toContain('price-range')
+    expect(html).toContain('aria-label="96% of 52-week range"')
+  })
 
   it('dates the quote and the metrics separately, and says when the metrics carry no date', () => {
     const snapshot = marketSnapshotFixture()

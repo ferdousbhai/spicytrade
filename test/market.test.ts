@@ -4,7 +4,8 @@ import { snapshotCatalyst } from '../src/domain/catalyst'
 import {
   fiftyTwoWeekPosition,
   formatMarketMetric,
-  isCashOpenMinute,
+  isAfterCashClose,
+  isYearCandleRefreshMinute,
   issuerName,
   MarketSnapshotSchema,
   marketSnapshotFromPublic,
@@ -12,6 +13,7 @@ import {
   slimPublicSnapshot,
   slimPublicTicker,
   volatilityVerdict,
+  yearClosesWithLivePrice,
 } from '../src/domain/market'
 import { marketSnapshotFixture } from './fixtures/market'
 import { normalizeTastytradeMarketTicker, tickerFromStoredRecords } from '../src/server/tastytrade-market-normalization'
@@ -218,7 +220,7 @@ describe('tastytrade normalization', () => {
       symbol: 'SPY', price: 700, ivIndex: 18, ivRank: 25, ivPercentile: 30,
       marketCap: 900_000_000_000, volume: 12_345_678,
       updatedAt: '2026-08-13T13:31:00.000Z',
-      sparkline: [], change: 5, changePercent: expect.closeTo(0.7194244604),
+      change: 5, changePercent: expect.closeTo(0.7194244604),
     })
     expect(liveTicker('SPY', { ...metrics, 'market-cap': '0' }, quote).marketCap)
       .toBeUndefined()
@@ -315,32 +317,49 @@ describe('tastytrade normalization', () => {
   })
 })
 
-describe('the cash-open minute', () => {
-  it('is 09:30 America/New_York on a weekday, in either DST offset', () => {
-    expect(isCashOpenMinute(new Date('2026-09-16T13:30:00.000Z'))).toBe(true)
-    expect(isCashOpenMinute(new Date('2026-09-16T14:30:00.000Z'))).toBe(false)
-    expect(isCashOpenMinute(new Date('2026-01-14T14:30:00.000Z'))).toBe(true)
-    expect(isCashOpenMinute(new Date('2026-01-14T13:30:00.000Z'))).toBe(false)
+describe('the post-close year-candle refresh schedule', () => {
+  it('is 16:30 America/New_York on a weekday, in either DST offset', () => {
+    expect(isYearCandleRefreshMinute(new Date('2026-09-16T20:30:00.000Z'))).toBe(true)
+    expect(isYearCandleRefreshMinute(new Date('2026-09-16T21:30:00.000Z'))).toBe(false)
+    expect(isYearCandleRefreshMinute(new Date('2026-01-14T21:30:00.000Z'))).toBe(true)
+    expect(isYearCandleRefreshMinute(new Date('2026-01-14T20:30:00.000Z'))).toBe(false)
   })
 
-  it('does not treat a weekend 09:30 as the cash open', () => {
-    expect(isCashOpenMinute(new Date('2026-09-19T13:30:00.000Z'))).toBe(false)
+  it('does not treat a weekend 16:30 as a scheduled refresh', () => {
+    expect(isYearCandleRefreshMinute(new Date('2026-09-19T20:30:00.000Z'))).toBe(false)
+  })
+
+  it('distinguishes pre-close from post-close eastern times', () => {
+    expect(isAfterCashClose(new Date('2026-09-16T13:30:00.000Z'))).toBe(false)
+    expect(isAfterCashClose(new Date('2026-09-16T19:59:00.000Z'))).toBe(false)
+    expect(isAfterCashClose(new Date('2026-09-16T20:00:00.000Z'))).toBe(true)
+    expect(isAfterCashClose(new Date('2026-01-14T21:30:00.000Z'))).toBe(true)
+    expect(isAfterCashClose(new Date('2026-09-19T14:00:00.000Z'))).toBe(true)
+  })
+
+  it('aligns cached year closes with the live quote date and price', () => {
+    expect(yearClosesWithLivePrice([100, 110], '2026-12-16', 135.77, '2026-12-18T14:30:00.000Z'))
+      .toEqual([100, 110, 135.77])
+    expect(yearClosesWithLivePrice([100, 110], '2026-12-18', 112.5, '2026-12-18T22:15:00.000Z'))
+      .toEqual([100, 112.5])
+    expect(yearClosesWithLivePrice([100, 110], '2026-12-18', 105, '2026-12-17T20:00:00.000Z'))
+      .toEqual([100, 110])
+    expect(yearClosesWithLivePrice(undefined, '2026-12-18', 135.77, '2026-12-18T14:30:00.000Z'))
+      .toBeUndefined()
   })
 })
 
 describe('public snapshot wire', () => {
-  it('drops empty sparklines and null earnings dates, and keeps non-empty ones', () => {
+  it('drops null earnings dates and keeps populated ones', () => {
     const empty = slimPublicTicker({
       symbol: 'SPY',
       name: 'SPDR S&P 500 ETF',
       price: 1,
       change: 0,
       changePercent: 0,
-      sparkline: [],
       earningsDate: null,
       updatedAt: '2026-09-16T13:30:00.000Z',
     })
-    expect(empty).not.toHaveProperty('sparkline')
     expect(empty).not.toHaveProperty('earningsDate')
 
     const populated = slimPublicTicker({
@@ -349,13 +368,11 @@ describe('public snapshot wire', () => {
       price: 1,
       change: 0,
       changePercent: 0,
-      sparkline: [{ close: 1, sequence: 0, time: 1 }],
       earningsDate: '2026-11-18',
       updatedAt: '2026-09-16T13:30:00.000Z',
     })
     expect(populated).toEqual(expect.objectContaining({
       earningsDate: '2026-11-18',
-      sparkline: [{ close: 1, sequence: 0, time: 1 }],
     }))
   })
 

@@ -35,11 +35,12 @@ export default defineConfig({
       BrokerGate: exports.durableObject({ storage: 'sqlite' }),
     },
     triggers: [
-      // 13:30 UTC is 09:30 EDT; 14:30 UTC is 09:30 EST. The year-candle job runs only at the
-      // Eastern cash open, so the off-season fire is a no-op. The lease and unresolved-instrument sweeps still run both times.
+      // 20:30 UTC is 16:30 EDT; 21:30 UTC is 16:30 EST — 30 minutes after the 16:00 ET regular
+      // close so official daily closing prints have settled before `year_candles` refreshes. The
+      // off-season fire is a no-op for year candles while the sweeps still run both times.
       // Day names, not numbers: Cloudflare cron counts 1 as Sunday, so '1-5' ran Sunday through
       // Thursday and skipped Fridays.
-      triggers.scheduled({ schedule: '30 13,14 * * MON-FRI' }),
+      triggers.scheduled({ schedule: '30 20,21 * * MON-FRI' }),
     ],
     env: {
       // Public HTTP and MCP requests: a burst allowance for shared networks.

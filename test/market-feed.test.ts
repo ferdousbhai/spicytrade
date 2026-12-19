@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  candleFeedPeriod,
-  candleSubscription,
+  dailyCandleSubscription,
+  isDailyCandleSymbol,
   isSameOriginWebSocketRequest,
   MarketFeedStatusSchema,
   MAX_OPTION_GREEKS_CONTRACTS,
@@ -74,25 +74,16 @@ describe('market feed subscription boundary', () => {
     }))).toBe(false)
   })
 
-  it('requests bounded regular-session candle history', () => {
-    expect(candleSubscription('NVDA', 1_765_000_000_000, 'intraday')).toEqual({
-      type: 'Candle',
-      symbol: 'NVDA{=5m,tho=true}',
-      fromTime: 1_765_000_000_000,
-    })
-  })
-
-  it('keeps the two candle periods distinct in both directions', () => {
-    expect(candleSubscription('NVDA', 1_765_000_000_000, 'daily')).toEqual({
+  it('builds and recognizes daily candle subscriptions only', () => {
+    expect(dailyCandleSubscription('NVDA', 1_765_000_000_000)).toEqual({
       type: 'Candle',
       symbol: 'NVDA{=d}',
       fromTime: 1_765_000_000_000,
     })
-    expect(candleFeedPeriod('NVDA{=5m,tho=true}')).toBe('intraday')
-    expect(candleFeedPeriod('NVDA{=d}')).toBe('daily')
-    // An unknown or absent suffix must not be guessed into one of the two series.
-    expect(candleFeedPeriod('NVDA{=1h}')).toBeUndefined()
-    expect(candleFeedPeriod('NVDA')).toBeUndefined()
+    expect(isDailyCandleSymbol('NVDA{=d}')).toBe(true)
+    expect(isDailyCandleSymbol('NVDA{=5m,tho=true}')).toBe(false)
+    expect(isDailyCandleSymbol('NVDA{=1h}')).toBe(false)
+    expect(isDailyCandleSymbol('NVDA')).toBe(false)
   })
 
   it('parses complete finite Greeks with explicit event, receipt, source, and IV units', () => {

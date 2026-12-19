@@ -884,7 +884,6 @@ body::after {
 }
 
 @media (max-width: 1379px) and (min-width: 960px) {
-  .premium-data-table .price-session .sparkline { display: none; }
   .market-screen .watch-filters { flex: 1 0 100%; }
 }
 
@@ -895,7 +894,6 @@ body::after {
 }
 
 @media (min-width: 1380px) {
-  .premium-data-table .price-cell { width: 184px; }
   .market-screen .section-header { flex-wrap: nowrap; gap: 8px; }
   .market-screen .watch-search { order: 3; }
   .market-screen .watch-filters { order: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

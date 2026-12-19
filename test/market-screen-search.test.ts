@@ -97,7 +97,6 @@ describe('searching beyond the loaded watchlist', () => {
           price: 92.4,
           change: 1.2,
           changePercent: 1.32,
-          sparkline: [],
           ivRank: 41,
           ivPercentile: 47,
           ivIndex: 52.6,

@@ -3,8 +3,6 @@ import { z } from 'zod'
 import {
   CandlePointSchema,
   CandleSnapshotAccumulator,
-  DXLINK_REMOVE_EVENT,
-  MAX_INTRADAY_CANDLES,
   MAX_YEAR_CANDLES,
   type CandleFrame,
   type CandlePoint,
@@ -38,16 +36,7 @@ export const LiveMarketEventSchema = z.object({
   change: z.number().finite().optional(),
   bid: z.number().finite().positive().optional(),
   ask: z.number().finite().positive().optional(),
-  candle: CandlePointSchema.extend({
-    close: z.number().finite().nonnegative(),
-    eventFlags: z.number().int().nonnegative(),
-  }).optional(),
-  candleSnapshot: z.array(CandlePointSchema).max(MAX_INTRADAY_CANDLES).optional(),
   timestamp: z.string().datetime(),
-}).superRefine((event, context) => {
-  if (event.candle && !(event.candle.eventFlags & DXLINK_REMOVE_EVENT) && event.candle.close <= 0) {
-    context.addIssue({ code: 'custom', message: 'A non-remove candle needs a positive close.', path: ['candle', 'close'] })
-  }
 })
 
 export type LiveMarketEvent = z.infer<typeof LiveMarketEventSchema>
@@ -305,56 +294,30 @@ export class OptionGreeksRequestRegistry {
   }
 }
 
-/**
- * One aggregation period and session scope per subscription. `intraday` is the span a 1D chart
- * draws, so `tho=true` holds it to the regular session; `daily` carries a year of closes and
- * takes the default scope, since a daily bar has no session to exclude.
- */
-const CANDLE_FEED_PERIODS = ['intraday', 'daily'] as const
+const DAILY_CANDLE_SUFFIX = '{=d}'
 
-type CandleFeedPeriod = typeof CANDLE_FEED_PERIODS[number]
-
-const CANDLE_PERIOD_SUFFIXES = {
-  intraday: '{=5m,tho=true}',
-  daily: '{=d}',
-} as const satisfies Record<CandleFeedPeriod, string>
-
-/**
- * The suffix is part of the subscription identity, and both periods share one upstream channel.
- * Adds, removes, and inbound routing must build and read it the same way or a remove silently
- * misses, the upstream subscription leaks, and two periods merge into one corrupted series.
- */
-function candleStreamerSymbol(symbol: string, period: CandleFeedPeriod): string {
-  return `${symbol}${CANDLE_PERIOD_SUFFIXES[period]}`
+/** Daily `{=d}` candle time-series subscription for the cached 1Y close series. */
+export function dailyCandleSubscription(symbol: string, fromTime: number) {
+  return { type: 'Candle' as const, symbol: `${symbol}${DAILY_CANDLE_SUFFIX}`, fromTime }
 }
 
-export function candleSubscription(
-  symbol: string,
-  fromTime: number,
-  period: CandleFeedPeriod,
-) {
-  return { type: 'Candle' as const, symbol: candleStreamerSymbol(symbol, period), fromTime }
-}
-
-/** Recover which series an upstream row belongs to, since one channel carries both. */
-export function candleFeedPeriod(streamerSymbol: string): CandleFeedPeriod | undefined {
+/** True when an upstream Candle row carries the daily `{=d}` suffix we subscribe to. */
+export function isDailyCandleSymbol(streamerSymbol: string): boolean {
   const suffixAt = streamerSymbol.indexOf('{')
-  if (suffixAt < 0) return undefined
-  const suffix = streamerSymbol.slice(suffixAt)
-  return CANDLE_FEED_PERIODS.find((period) => CANDLE_PERIOD_SUFFIXES[period] === suffix)
+  return suffixAt > 0 && streamerSymbol.slice(suffixAt) === DAILY_CANDLE_SUFFIX
 }
 
 /**
- * How many symbols one daily-candle RPC reads from DXLink. This is a named per-request budget so
- * one read finishes inside the relay's daily-candle timeout; scheduled refreshes page the full
- * published universe into chunks of this size rather than truncating the store.
+ * tastytrade enforces a hard cap of 100 concurrent `Candle` subscriptions per dxLink session.
+ * Scheduled refreshes page the full published universe into chunks of this size, and
+ * `MarketFeedCore.readDailyCandles` serializes overlapping callers so one session never breaches it.
  */
 export const MAX_DAILY_CANDLE_SYMBOLS = 100
 
 const DailyCandleSymbolsSchema = z.array(EquitySymbolSchema).min(1).max(MAX_DAILY_CANDLE_SYMBOLS)
 
 /** Validate a year-candle read before normalization can change its cardinality. */
-function parseDailyCandleSymbols(value: readonly string[]): string[] {
+export function parseDailyCandleSymbols(value: readonly string[]): string[] {
   return [...new Set(DailyCandleSymbolsSchema.parse(value))]
 }
 

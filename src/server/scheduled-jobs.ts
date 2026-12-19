@@ -1,7 +1,7 @@
 import { marketDate } from '../domain/catalyst'
-import { type CandlePoint } from '../domain/candle'
+import { normalizeYearCandles, type CandlePoint } from '../domain/candle'
 import { chunked } from '../domain/chunked'
-import { isCashOpenMinute } from '../domain/market'
+import { isAfterCashClose, isYearCandleRefreshMinute } from '../domain/market'
 import { type AppEnv } from './env'
 import { MARKET_FEED_INSTANCE, MAX_DAILY_CANDLE_SYMBOLS } from './market-feed-contracts'
 import { loadStoredPublicMarketUniverse } from './public-market-universe'
@@ -15,7 +15,7 @@ import { replaceYearCandles } from './year-candle-store'
  */
 type YearCandleRefresh =
   | { status: 'refreshed'; symbolCount: number }
-  | { reason: 'not-cash-open'; status: 'skipped' }
+  | { reason: 'not-post-close'; status: 'skipped' }
 
 /** The tick's log line for a refresh: an event name and a count, never symbols or content. */
 export function yearCandleRefreshEvent(refresh: YearCandleRefresh) {
@@ -25,15 +25,14 @@ export function yearCandleRefreshEvent(refresh: YearCandleRefresh) {
 }
 
 /**
- * Refresh the cached year of daily closes. A daily bar changes once a session, so this runs on
- * the schedule rather than on the live feed, and the read path serves whatever was last stored.
- * Returning the count keeps the caller's log honest about a partial refresh.
+ * Refresh the cached year of settled daily closes. A daily bar settles once a session, so this
+ * runs 30 minutes after the 16:00 ET close rather than during trading hours (when dxLink's
+ * `{=d}` emits an in-progress bar) and trims every series to the 1-calendar-year anchor.
  */
 export async function refreshYearCandles(env: AppEnv, asOf = new Date()): Promise<YearCandleRefresh> {
-  // The trigger fires at 13:30 and 14:30 UTC so one of them is 09:30 Eastern in either DST
-  // offset. The off-season fire is a no-op rather than a second DXLink subscription. Its skip
-  // reason names the minute, not the session: at 10:30 Eastern the market is open.
-  if (!isCashOpenMinute(asOf)) return { reason: 'not-cash-open', status: 'skipped' }
+  // The trigger fires at 20:30 and 21:30 UTC so one of them is 16:30 Eastern in either DST
+  // offset. The off-season fire is a no-op rather than a second DXLink subscription.
+  if (!isYearCandleRefreshMinute(asOf)) return { reason: 'not-post-close', status: 'skipped' }
   // A missing binding is a misconfiguration, not a refresh of nothing: throw its name so the
   // tick's failure log says which one, rather than logging a count of zero that reads as success.
   if (!env.DB) throw new ConfigurationError('BindingMissing', 'DB')
@@ -41,14 +40,18 @@ export async function refreshYearCandles(env: AppEnv, asOf = new Date()): Promis
   const { symbols } = await loadStoredPublicMarketUniverse(env)
   if (!symbols.length) return { status: 'refreshed', symbolCount: 0 }
   const feed = env.MARKET_FEED.getByName(MARKET_FEED_INSTANCE)
+  const asOfDay = marketDate(asOf)
+  const includeToday = isAfterCashClose(asOf)
   const series = new Map<string, readonly CandlePoint[]>()
-  // The published universe grows independently of what one DXLink daily-candle read admits;
-  // page it into feed-sized chunks and merge them before writing the full universe atomically.
+  // The published universe grows independently of tastytrade's 100-subscription dxLink Candle
+  // limit; page it into feed-sized chunks and merge them before writing the full universe atomically.
   for (const chunk of chunked(symbols, MAX_DAILY_CANDLE_SYMBOLS)) {
     const result = await feed.readDailyCandles(chunk)
-    for (const { symbol, closes } of result.series) series.set(symbol, closes)
+    for (const { symbol, closes } of result.series) {
+      series.set(symbol, normalizeYearCandles(closes, asOfDay, includeToday))
+    }
   }
-  await replaceYearCandles(env.DB, marketDate(asOf), symbols, series)
+  await replaceYearCandles(env.DB, asOfDay, symbols, series)
   // The count is what was stored: a series that arrived empty retires its row rather than
   // refreshing it, so it is not a refreshed symbol.
   const symbolCount = [...series.values()].filter((closes) => closes.length > 0).length

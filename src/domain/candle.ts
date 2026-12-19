@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { IsoDateSchema, isValidIsoDate } from './iso-date'
+
 // dxFeed delivers history as a snapshot transaction rather than a plain run of events.
 const DXLINK_TX_PENDING = 0x1
 export const DXLINK_REMOVE_EVENT = 0x2
@@ -7,17 +9,9 @@ export const DXLINK_SNAPSHOT_BEGIN = 0x4
 export const DXLINK_SNAPSHOT_END = 0x8
 export const DXLINK_SNAPSHOT_SNIP = 0x10
 
-// A regular US equity session is 6.5 hours, which the 1D chart draws end to end.
-export const REGULAR_SESSION_MS = (6 * 60 + 30) * 60 * 1_000
-// Two sessions are kept, not one: the newest is what the chart draws, and holding the prior
-// session means the column still shows a full day before today's opening bell. Trimming by bar
-// count rather than by session is what keeps it there across the overnight gap and the weekend.
-export const MAX_INTRADAY_CANDLES = (REGULAR_SESSION_MS / (5 * 60 * 1_000)) * 2
 // A US trading year is about 252 sessions; the margin absorbs a provider that counts holidays
 // differently rather than silently dropping the oldest weeks of the year chart.
 export const MAX_YEAR_CANDLES = 260
-// A gap this large cannot occur inside a regular session, so it separates one session from the next.
-const SESSION_BREAK_MS = 4 * 60 * 60 * 1_000
 
 export const CandlePointSchema = z.object({
   time: z.number().int().nonnegative(),
@@ -27,13 +21,6 @@ export const CandlePointSchema = z.object({
 
 export type CandlePoint = z.infer<typeof CandlePointSchema>
 
-/** The newest session in the series, which is the span a 1D chart draws. */
-export function latestSessionCandles(points: readonly CandlePoint[]): readonly CandlePoint[] {
-  let start = points.length - 1
-  while (start > 0 && points[start]!.time - points[start - 1]!.time < SESSION_BREAK_MS) start -= 1
-  return points.slice(Math.max(0, start))
-}
-
 function sameCandle(left: CandlePoint, right: Pick<CandlePoint, 'sequence' | 'time'>): boolean {
   return left.time === right.time && left.sequence === right.sequence
 }
@@ -42,7 +29,7 @@ export function updateCandleSeries(
   current: readonly CandlePoint[],
   point: CandlePoint,
   remove = false,
-  limit = MAX_INTRADAY_CANDLES,
+  limit = MAX_YEAR_CANDLES,
 ): CandlePoint[] {
   const next = current.filter((candidate) => !sameCandle(candidate, point))
   if (!remove) next.push(point)
@@ -50,18 +37,51 @@ export function updateCandleSeries(
   return next.slice(Math.max(0, next.length - limit))
 }
 
-/** Keep the richer live series unless the incoming data reaches further forward in time. */
-export function reconcileCandleSeries(
-  current: readonly CandlePoint[],
-  incoming: readonly CandlePoint[],
-): CandlePoint[] {
-  if (!current.length) return incoming.slice(-MAX_INTRADAY_CANDLES)
-  if (!incoming.length) return current.slice(-MAX_INTRADAY_CANDLES)
+/** UTC calendar date (`YYYY-MM-DD`) of a dxFeed daily candle timestamp. */
+export function candleUtcDate(timeMs: number): string {
+  return new Date(timeMs).toISOString().slice(0, 10)
+}
 
-  const currentLatest = current[current.length - 1]!
-  const incomingLatest = incoming[incoming.length - 1]!
-  if (incomingLatest.time <= currentLatest.time) return current.slice(-MAX_INTRADAY_CANDLES)
-  return (incoming.length >= current.length ? incoming : current).slice(-MAX_INTRADAY_CANDLES)
+/** Exact date one calendar year before `isoDate`, clamping leap day (Feb 29) to Feb 28. */
+export function oneYearBeforeIsoDate(isoDate: string): string {
+  const [yearText = '', month = '', day = ''] = IsoDateSchema.parse(isoDate).split('-')
+  const priorYear = String(Number(yearText) - 1).padStart(4, '0')
+  const candidate = `${priorYear}-${month}-${day}`
+  return isValidIsoDate(candidate) ? candidate : `${priorYear}-02-28`
+}
+
+/**
+ * Trim a daily backfill to settled closes spanning one calendar year ending at `asOfDate`.
+ *
+ * dxFeed `{=d}` bars carry UTC midnight for their session date and emit today's in-progress
+ * bar during regular hours. Requiring `date < asOfDate` when `includeAsOfDate` is false keeps
+ * an opening or intraday print from freezing into D1 as a closing price. Slicing from the last
+ * session on or before one calendar year ago aligns `year_ago_close` and the 1Y chart with
+ * standard 1-year return anchors rather than the backfill's extra slack days.
+ */
+export function normalizeYearCandles(
+  points: readonly CandlePoint[],
+  asOfDate: string,
+  includeAsOfDate: boolean,
+): CandlePoint[] {
+  const cutoff = IsoDateSchema.parse(asOfDate)
+  const settled = points
+    .filter((point) => {
+      const date = candleUtcDate(point.time)
+      return includeAsOfDate ? date <= cutoff : date < cutoff
+    })
+    .sort((left, right) => left.time - right.time || left.sequence - right.sequence)
+  if (!settled.length) return []
+  const anchorDate = oneYearBeforeIsoDate(cutoff)
+  let anchorIndex = -1
+  for (let index = settled.length - 1; index >= 0; index -= 1) {
+    if (candleUtcDate(settled[index]!.time) <= anchorDate) {
+      anchorIndex = index
+      break
+    }
+  }
+  const anchored = anchorIndex >= 0 ? settled.slice(anchorIndex) : settled
+  return anchored.slice(Math.max(0, anchored.length - MAX_YEAR_CANDLES))
 }
 
 export type CandleFrame = CandlePoint & { eventFlags: number }
@@ -77,13 +97,12 @@ type CandleSnapshotResult =
 /**
  * A snapshot arrives as BEGIN, a run of points, then END or SNIP, with TX_PENDING marking a
  * batch that is still mid-transaction. Buffering the run and committing it whole is what keeps
- * a half-delivered series off the chart, and it is the same protocol for a day of five-minute
- * bars as for a year of daily ones.
+ * a half-delivered daily year series out of the store.
  */
 export class CandleSnapshotAccumulator {
   private readonly pending = new Map<string, { endSeen: boolean; points: CandlePoint[] }>()
 
-  accept(symbol: string, frame: CandleFrame, limit = MAX_INTRADAY_CANDLES): CandleSnapshotResult {
+  accept(symbol: string, frame: CandleFrame, limit = MAX_YEAR_CANDLES): CandleSnapshotResult {
     const { eventFlags, ...point } = frame
     if (eventFlags & DXLINK_SNAPSHOT_BEGIN) this.pending.set(symbol, { endSeen: false, points: [] })
     const pending = this.pending.get(symbol)

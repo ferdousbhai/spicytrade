@@ -3,12 +3,6 @@ import { z } from 'zod'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { type JsonValue } from '../domain/json-payload'
 import {
-  CandleSnapshotAccumulator,
-  DXLINK_REMOVE_EVENT,
-  reconcileCandleSeries,
-  updateCandleSeries,
-} from '../domain/candle'
-import {
   LiveMarketEventSchema,
   type LiveMarketEvent,
 } from '../server/market-feed-contracts'
@@ -33,9 +27,8 @@ import { createReactiveCollection, type PersistedMutation } from './reactive-sto
 
 // One versioned row now commits the audience and complete server snapshot together.
 // Earlier versions spread one snapshot across five independently persisted collections.
-// 10: the brief gained `reviewed` and lost `positions`, which a stored v9 row may still carry and
-// this build's strict brief schema refuses.
-export const OFFLINE_SNAPSHOT_VERSION = 10 as const
+// 11: intraday sparklines were removed from ticker rows.
+export const OFFLINE_SNAPSHOT_VERSION = 11 as const
 const SnapshotAudienceSchema = z.enum(['owner', 'public'])
 export type SnapshotAudience = z.infer<typeof SnapshotAudienceSchema>
 
@@ -166,9 +159,6 @@ async function replaceLiveTickers(
   // TanStack applies deletes optimistically, so snapshot the iterator before mutating it.
   const deletedKeys = Array.from(tickerCollection.keys()).filter((key) => !incoming.has(key))
   if (deletedKeys.length) mutations.push(tickerCollection.delete(deletedKeys))
-  // A symbol that leaves the overlay takes its half-delivered snapshot with it; otherwise the
-  // buffered points outlive the row they were being assembled for.
-  for (const key of deletedKeys) candleSnapshots.forget(key)
   const insertedRows: Ticker[] = []
   const updatedRows: Ticker[] = []
   for (const row of rows) {
@@ -183,13 +173,12 @@ async function replaceLiveTickers(
           assignTickerRow(draft, ticker)
           return
         }
-        const sparkline = reconcileCandleSeries(draft.sparkline, ticker.sparkline)
         if (Date.parse(draft.updatedAt) > Date.parse(ticker.updatedAt)) {
           const { change, changePercent, price, updatedAt } = draft
-          assignTickerRow(draft, { ...ticker, change, changePercent, price, sparkline, updatedAt })
+          assignTickerRow(draft, { ...ticker, change, changePercent, price, updatedAt })
           return
         }
-        assignTickerRow(draft, { ...ticker, sparkline })
+        assignTickerRow(draft, ticker)
       })
     }))
   }
@@ -261,9 +250,9 @@ async function updateSnapshotPreference(snapshot: MarketSnapshot): Promise<void>
  * owner's names a provenance the public one must not. Rows therefore cross audiences only by
  * wholesale replacement, never by merge, so the overlay always matches one snapshot's rows.
  * Within one audience a refresh merges only the live quote -- price, change, and their instant
- * when a tick is newer than the snapshot, and the richer candle series -- so a live tick is not
- * pulled back to the snapshot's price on every poll. Every other field, in either case, is the
- * incoming row's, including a field it no longer carries.
+ * when a tick is newer than the snapshot -- so a live tick is not pulled back to the snapshot's
+ * price on every poll. Every other field, in either case, is the incoming row's, including a
+ * field it no longer carries.
  */
 let liveOverlayAudience: SnapshotAudience | undefined
 
@@ -273,7 +262,6 @@ async function replaceLiveOverlay(
   forceReplace = false,
 ): Promise<void> {
   const replaceExisting = forceReplace || liveOverlayAudience !== audience
-  if (replaceExisting) candleSnapshots.clear()
   // Unset before the swap so a failed replacement is never mistaken for a completed one.
   liveOverlayAudience = undefined
   await replaceLiveTickers(rows, replaceExisting)
@@ -479,8 +467,6 @@ export function selectTicker(symbol: string, lookup?: PublicSymbolLookup): Promi
   })
 }
 
-const candleSnapshots = new CandleSnapshotAccumulator()
-
 /**
  * `socketAudience` is the audience the stream was opened for. Every audience reads live quotes,
  * but a socket outlives its audience: a stream opened before sign-in or sign-out can still
@@ -507,23 +493,6 @@ export function applyLiveMarketEvent(untrusted: JsonValue, socketAudience: Snaps
         : priorClose
       if (referenceClose > 0) ticker.changePercent = (ticker.change / referenceClose) * 100
       ticker.updatedAt = event.timestamp
-    }
-    if (event.candleSnapshot?.length) {
-      candleSnapshots.forget(event.symbol)
-      ticker.sparkline = event.candleSnapshot
-    }
-    if (event.candle) {
-      const { eventFlags, ...point } = event.candle
-      const result = candleSnapshots.accept(event.symbol, event.candle)
-      if (result.status === 'live') {
-        ticker.sparkline = updateCandleSeries(
-          ticker.sparkline,
-          point,
-          Boolean(eventFlags & DXLINK_REMOVE_EVENT),
-        )
-      } else if (result.status === 'complete' && result.points.length) {
-        ticker.sparkline = result.points
-      }
     }
   })
 }
