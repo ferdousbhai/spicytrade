@@ -165,6 +165,58 @@ describe('SEC EDGAR parsers and attention-funded cache', () => {
     expect(q4Fy25?.freeCashFlow).toBe(140_000_000)
   })
 
+  it('derives standalone Q2/Q3 FCF from cumulative YTD 10-Q cash flows and merges migrated revenue tags', () => {
+    const ytdFacts = {
+      cik: 1045810,
+      entityName: 'NVIDIA CORP',
+      facts: {
+        'us-gaap': {
+          CashAndCashEquivalentsAtCarryingValue: {
+            units: { USD: [{ end: '2026-10-25', form: '10-Q', val: 29_000_000_000 }] },
+          },
+          DebtSecuritiesCurrent: {
+            units: { USD: [{ end: '2026-10-25', form: '10-Q', val: 24_000_000_000 }] },
+          },
+          LongTermDebtNoncurrent: {
+            units: { USD: [{ end: '2026-10-25', form: '10-Q', val: 32_000_000_000 }] },
+          },
+          NetCashProvidedByUsedInOperatingActivities: {
+            units: {
+              USD: [
+                { end: '2026-04-26', form: '10-Q', fp: 'Q1', fy: 2027, start: '2026-01-26', val: 20_000_000_000 },
+                { end: '2026-07-26', form: '10-Q', fp: 'Q2', fy: 2027, start: '2026-01-26', val: 45_000_000_000 },
+                { end: '2026-10-25', form: '10-Q', fp: 'Q3', fy: 2027, start: '2026-01-26', val: 75_000_000_000 },
+              ],
+            },
+          },
+          PaymentsToAcquirePropertyPlantAndEquipment: {
+            units: {
+              USD: [
+                { end: '2026-04-26', form: '10-Q', fp: 'Q1', fy: 2027, start: '2026-01-26', val: 1_000_000_000 },
+                { end: '2026-07-26', form: '10-Q', fp: 'Q2', fy: 2027, start: '2026-01-26', val: 2_500_000_000 },
+                { end: '2026-10-25', form: '10-Q', fp: 'Q3', fy: 2027, start: '2026-01-26', val: 4_500_000_000 },
+              ],
+            },
+          },
+          Revenues: {
+            units: {
+              USD: [{ end: '2026-10-25', form: '10-Q', fp: 'Q3', fy: 2027, start: '2026-07-27', val: 115_000_000_000 }],
+            },
+          },
+        },
+      },
+    }
+    const parsed = parseSecCompanyFacts(ytdFacts, '0001045810', 'NVIDIA CORP')
+    expect(parsed?.quarterly[0]).toMatchObject({
+      capex: 2_000_000_000,
+      endDate: '2026-10-25',
+      freeCashFlow: 28_000_000_000,
+      netCash: 21_000_000_000,
+      operatingCashFlow: 30_000_000_000,
+      revenue: 115_000_000_000,
+    })
+  })
+
   it('flags activist 13D/G, S-3/424B5 dilution shelves, and recent Form 4 counts from SEC submissions', () => {
     const parsed = parseSecSubmissions({
       cik: '1766502',

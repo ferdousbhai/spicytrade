@@ -90,6 +90,8 @@ const SecCompanyFactsApiSchema = z.object({
       CostOfGoodsAndServicesSold: SecConceptSchema.optional(),
       CostOfRevenue: SecConceptSchema.optional(),
       DebtCurrent: SecConceptSchema.optional(),
+      DebtLongtermAndShorttermCombinedAmount: SecConceptSchema.optional(),
+      DebtSecuritiesCurrent: SecConceptSchema.optional(),
       GrossProfit: SecConceptSchema.optional(),
       LongTermDebt: SecConceptSchema.optional(),
       LongTermDebtAndCapitalLeaseObligations: SecConceptSchema.optional(),
@@ -273,9 +275,11 @@ function extractDurationFacts(
   minDays: number,
   maxDays: number,
 ): Map<string, SecFact> {
-  const byEndDate = new Map<string, SecFact>()
-  for (const concept of concepts) {
-    const entries = concept?.units?.[unit]
+  // Priority order matters only when two concepts report the exact same period endDate; iterating
+  // all concepts ensures companies that migrated US-GAAP tags across years keep an unbroken series.
+  const byEndDate = new Map<string, { fact: SecFact; rank: number }>()
+  for (let rank = 0; rank < concepts.length; rank += 1) {
+    const entries = concepts[rank]?.units?.[unit]
     if (!entries?.length) continue
     for (const entry of entries) {
       if (!entry.start || !isValidIsoDate(entry.start) || !isValidIsoDate(entry.end)) continue
@@ -283,36 +287,102 @@ function extractDurationFacts(
       const days = calendarDaysBetween(entry.start, entry.end)
       if (days === undefined || days < minDays || days > maxDays) continue
       const existing = byEndDate.get(entry.end)
-      if (!existing || factPriorityKey(entry) > factPriorityKey(existing)) {
-        byEndDate.set(entry.end, entry)
+      if (
+        !existing
+        || (existing.rank === rank && factPriorityKey(entry) > factPriorityKey(existing.fact))
+      ) {
+        byEndDate.set(entry.end, { fact: entry, rank })
       }
     }
-    // Use the first US-GAAP concept that actually supplies series points rather than mixing
-    // legacy and ASC 606 tags unless an earlier period is missing.
-    if (byEndDate.size >= MAX_QUARTERLY_PERIODS) break
   }
-  return byEndDate
+  return new Map([...byEndDate].map(([endDate, entry]) => [endDate, entry.fact]))
+}
+
+/**
+ * SEC 10-Q cash flow statements report cumulative YTD figures (3m in Q1, 6m in Q2, 9m in Q3, 12m
+ * in 10-K). Derive exact standalone quarterly cash flows by subtracting the immediately preceding
+ * YTD period sharing the same fiscal-year `start` date (`Q2 = 6m - 3m`, `Q3 = 9m - 6m`,
+ * `Q4 = 12m - 9m`) while keeping any directly reported 3-month quarters intact.
+ */
+function extractQuarterlyCashFlowFacts(
+  concepts: ReadonlyArray<SecConcept | undefined>,
+): Map<string, SecFact> {
+  const bySpan = new Map<string, { fact: SecFact; rank: number }>()
+  for (let rank = 0; rank < concepts.length; rank += 1) {
+    const entries = concepts[rank]?.units?.USD
+    if (!entries?.length) continue
+    for (const entry of entries) {
+      if (!entry.start || !isValidIsoDate(entry.start) || !isValidIsoDate(entry.end)) continue
+      if (entry.form && !VALID_PERIODIC_FORMS.has(entry.form)) continue
+      const days = calendarDaysBetween(entry.start, entry.end)
+      if (days === undefined || days < QUARTER_MIN_DAYS || days > ANNUAL_MAX_DAYS) continue
+      const spanKey = `${entry.start}|${entry.end}`
+      const existing = bySpan.get(spanKey)
+      if (
+        !existing
+        || (existing.rank === rank && factPriorityKey(entry) > factPriorityKey(existing.fact))
+      ) {
+        bySpan.set(spanKey, { fact: entry, rank })
+      }
+    }
+  }
+
+  const standalone = new Map<string, SecFact>()
+  const byStart = new Map<string, SecFact[]>()
+  for (const { fact } of bySpan.values()) {
+    const days = calendarDaysBetween(fact.start!, fact.end)
+    if (days === undefined) continue
+    if (days >= QUARTER_MIN_DAYS && days <= QUARTER_MAX_DAYS) {
+      const existing = standalone.get(fact.end)
+      if (!existing || factPriorityKey(fact) > factPriorityKey(existing)) {
+        standalone.set(fact.end, fact)
+      }
+    }
+    const group = byStart.get(fact.start!) ?? []
+    group.push(fact)
+    byStart.set(fact.start!, group)
+  }
+
+  for (const facts of byStart.values()) {
+    facts.sort((a, b) => a.end.localeCompare(b.end))
+    for (let index = 1; index < facts.length; index += 1) {
+      const current = facts[index]!
+      if (standalone.has(current.end)) continue
+      // Find the immediately preceding YTD period sharing this exact fiscal-year start date.
+      for (let prevIdx = index - 1; prevIdx >= 0; prevIdx -= 1) {
+        const previous = facts[prevIdx]!
+        const stepDays = calendarDaysBetween(previous.end, current.end)
+        if (stepDays !== undefined && stepDays >= QUARTER_MIN_DAYS && stepDays <= QUARTER_MAX_DAYS) {
+          standalone.set(current.end, { ...current, val: current.val - previous.val })
+          break
+        }
+      }
+    }
+  }
+  return standalone
 }
 
 function extractInstantFacts(
   concepts: ReadonlyArray<SecConcept | undefined>,
   unit: 'USD' | 'shares',
 ): Map<string, SecFact> {
-  const byEndDate = new Map<string, SecFact>()
-  for (const concept of concepts) {
-    const entries = concept?.units?.[unit]
+  const byEndDate = new Map<string, { fact: SecFact; rank: number }>()
+  for (let rank = 0; rank < concepts.length; rank += 1) {
+    const entries = concepts[rank]?.units?.[unit]
     if (!entries?.length) continue
     for (const entry of entries) {
       if (entry.start || !isValidIsoDate(entry.end)) continue
       if (entry.form && !VALID_PERIODIC_FORMS.has(entry.form)) continue
       const existing = byEndDate.get(entry.end)
-      if (!existing || factPriorityKey(entry) > factPriorityKey(existing)) {
-        byEndDate.set(entry.end, entry)
+      if (
+        !existing
+        || (existing.rank === rank && factPriorityKey(entry) > factPriorityKey(existing.fact))
+      ) {
+        byEndDate.set(entry.end, { fact: entry, rank })
       }
     }
-    if (byEndDate.size >= MAX_QUARTERLY_PERIODS) break
   }
-  return byEndDate
+  return new Map([...byEndDate].map(([endDate, entry]) => [endDate, entry.fact]))
 }
 
 function nearestInstantValue(map: ReadonlyMap<string, SecFact>, endDate: string): number | undefined {
@@ -396,7 +466,8 @@ export function parseSecCompanyFacts(
   ]
   const cashCombinedConcepts = [gaap.CashCashEquivalentsAndShortTermInvestments]
   const cashOnlyConcepts = [gaap.CashAndCashEquivalentsAtCarryingValue]
-  const stInvConcepts = [gaap.ShortTermInvestments, gaap.MarketableSecuritiesCurrent]
+  const stInvConcepts = [gaap.ShortTermInvestments, gaap.MarketableSecuritiesCurrent, gaap.DebtSecuritiesCurrent]
+  const combinedDebtConcepts = [gaap.DebtLongtermAndShorttermCombinedAmount]
   const ltDebtConcepts = [
     gaap.LongTermDebtAndCapitalLeaseObligations,
     gaap.LongTermDebtNoncurrent,
@@ -412,6 +483,7 @@ export function parseSecCompanyFacts(
   const cashCombinedMap = extractInstantFacts(cashCombinedConcepts, 'USD')
   const cashOnlyMap = extractInstantFacts(cashOnlyConcepts, 'USD')
   const stInvMap = extractInstantFacts(stInvConcepts, 'USD')
+  const combinedDebtMap = extractInstantFacts(combinedDebtConcepts, 'USD')
   const ltDebtMap = extractInstantFacts(ltDebtConcepts, 'USD')
   const stDebtMap = extractInstantFacts(stDebtConcepts, 'USD')
   const instantSharesMap = extractInstantFacts(instantSharesConcepts, 'shares')
@@ -422,8 +494,12 @@ export function parseSecCompanyFacts(
     const cogsMap = extractDurationFacts(cogsConcepts, 'USD', minDays, maxDays)
     const opMap = extractDurationFacts(opIncConcepts, 'USD', minDays, maxDays)
     const niMap = extractDurationFacts(netIncConcepts, 'USD', minDays, maxDays)
-    const ocfMap = extractDurationFacts(ocfConcepts, 'USD', minDays, maxDays)
-    const capexMap = extractDurationFacts(capexConcepts, 'USD', minDays, maxDays)
+    const ocfMap = isAnnual
+      ? extractDurationFacts(ocfConcepts, 'USD', minDays, maxDays)
+      : extractQuarterlyCashFlowFacts(ocfConcepts)
+    const capexMap = isAnnual
+      ? extractDurationFacts(capexConcepts, 'USD', minDays, maxDays)
+      : extractQuarterlyCashFlowFacts(capexConcepts)
     const sharesMap = extractDurationFacts(dilutedSharesConcepts, 'shares', minDays, maxDays)
 
     const dates = [...new Set([...revMap.keys(), ...opMap.keys(), ...niMap.keys(), ...ocfMap.keys()])]
@@ -455,11 +531,14 @@ export function parseSecCompanyFacts(
       const cashOnly = nearestInstantValue(cashOnlyMap, endDate)
       const stInv = nearestInstantValue(stInvMap, endDate)
       const cashAndEquivalents = cashCombined ?? (cashOnly !== undefined ? cashOnly + (stInv ?? 0) : undefined)
+      const combinedDebt = nearestInstantValue(combinedDebtMap, endDate)
       const ltDebt = nearestInstantValue(ltDebtMap, endDate)
       const stDebt = nearestInstantValue(stDebtMap, endDate)
-      const totalDebt = ltDebt !== undefined || stDebt !== undefined
-        ? (ltDebt ?? 0) + (stDebt ?? 0)
-        : undefined
+      const totalDebt = combinedDebt ?? (
+        ltDebt !== undefined || stDebt !== undefined
+          ? (ltDebt ?? 0) + (stDebt ?? 0)
+          : undefined
+      )
       const netCash = cashAndEquivalents !== undefined && totalDebt !== undefined
         ? cashAndEquivalents - totalDebt
         : undefined
