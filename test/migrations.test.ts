@@ -582,4 +582,22 @@ describe('D1 migrations', () => {
     expect(db.prepare('SELECT count(*) AS count FROM thesis_updates').get()).toEqual({ count: 0 })
     db.close()
   })
+
+  it('creates source-isolated SEC and Yahoo fundamental/positioning tables with symbol and CIK checks', async () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec(await read('0063_dd_fundamentals.sql'))
+    expect(() => db.prepare(
+      `INSERT INTO sec_entity_map (symbol, cik, entity_name, status, fetched_at)
+       VALUES ('CHWY', '0001766502', 'Chewy, Inc.', 'found', '2026-12-19T00:00:00.000Z')`,
+    ).run()).not.toThrow()
+    expect(() => db.prepare(
+      `INSERT INTO sec_entity_map (symbol, cik, entity_name, status, fetched_at)
+       VALUES ('NVDA', '1045810', 'NVIDIA', 'found', '2026-12-19T00:00:00.000Z')`,
+    ).run()).toThrow()
+    expect(() => db.prepare(
+      `INSERT INTO yahoo_positioning (symbol, payload_json, status, fetched_at)
+       VALUES ('CHWY', '{not-json', 'complete', '2026-12-19T00:00:00.000Z')`,
+    ).run()).toThrow()
+    db.close()
+  })
 })

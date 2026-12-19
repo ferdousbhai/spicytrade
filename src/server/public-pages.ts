@@ -4,6 +4,7 @@ import { CallerVisibleError } from './caller-visible-error'
 import { listDailyBriefRecords, readAdjacentBriefDates, readDailyBriefOn } from './daily-brief-store'
 import { type AppEnv } from './env'
 import { loadStoredPublicMarketUniverse } from './public-market-universe'
+import { readStoredSymbolDdResearch } from './symbol-dd-research'
 import { readSymbolEvidence } from './symbol-evidence'
 import { brokerApi, loadStoredPublicSymbol } from './tastytrade'
 import { readStoredQuotedSymbols } from './tastytrade-market-store'
@@ -29,15 +30,21 @@ export async function readSymbolPage(env: AppEnv, symbol: string, now = new Date
   const db = database(env)
   const stored = await loadStoredPublicSymbol(env, symbol)
   if (!stored) return null
-  const [dd, evidence] = await Promise.all([
+  const [dd, evidence, research] = await Promise.all([
     readThesesForSymbol(db, stored.ticker.symbol),
     readSymbolEvidence(db, stored.ticker.symbol),
+    readStoredSymbolDdResearch(db, stored.ticker.symbol, {
+      livePrice: stored.ticker.price,
+      now,
+      yearHigh: stored.ticker.yearHigh,
+    }),
   ])
   return {
     // The store keeps one row per producer; a reader is shown one row per event.
     catalysts: upcomingCatalystsForSymbol(stored.ticker.symbol, stored.catalysts, now),
     evidence,
     marketState: stored.marketState,
+    research,
     syncedAt: stored.syncedAt,
     theses: dd.theses,
     ticker: stored.ticker,

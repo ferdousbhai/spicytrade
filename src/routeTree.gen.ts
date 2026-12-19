@@ -33,6 +33,7 @@ import { Route as ApiPublicCatalystRefreshRouteImport } from './routes/api.publi
 import { Route as ApiPublicCatalystsRouteImport } from './routes/api.public-catalysts'
 import { Route as ApiPublicDailyBriefsRouteImport } from './routes/api.public-daily-briefs'
 import { Route as ApiPublicSnapshotRouteImport } from './routes/api.public-snapshot'
+import { Route as ApiPublicSymbolDdRefreshRouteImport } from './routes/api.public-symbol-dd-refresh'
 import { Route as ApiPublicSymbolEvidenceRouteImport } from './routes/api.public-symbol-evidence'
 import { Route as ApiPublicSymbolSearchRouteImport } from './routes/api.public-symbol-search'
 import { Route as ApiPublicThesesRouteImport } from './routes/api.public-theses'
@@ -175,6 +176,12 @@ const ApiPublicSnapshotRoute = ApiPublicSnapshotRouteImport.update({
   path: '/api/public-snapshot',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicSymbolDdRefreshRoute =
+  ApiPublicSymbolDdRefreshRouteImport.update({
+    id: '/api/public-symbol-dd-refresh',
+    path: '/api/public-symbol-dd-refresh',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicSymbolEvidenceRoute = ApiPublicSymbolEvidenceRouteImport.update({
   id: '/api/public-symbol-evidence',
   path: '/api/public-symbol-evidence',
@@ -308,6 +315,7 @@ export interface FileRoutesByFullPath {
   '/api/public-catalysts': typeof ApiPublicCatalystsRoute
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
+  '/api/public-symbol-dd-refresh': typeof ApiPublicSymbolDdRefreshRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
@@ -353,6 +361,7 @@ export interface FileRoutesByTo {
   '/api/public-catalysts': typeof ApiPublicCatalystsRoute
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
+  '/api/public-symbol-dd-refresh': typeof ApiPublicSymbolDdRefreshRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
@@ -401,6 +410,7 @@ export interface FileRoutesById {
   '/api/public-catalysts': typeof ApiPublicCatalystsRoute
   '/api/public-daily-briefs': typeof ApiPublicDailyBriefsRoute
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
+  '/api/public-symbol-dd-refresh': typeof ApiPublicSymbolDdRefreshRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
@@ -449,6 +459,7 @@ export interface FileRouteTypes {
     | '/api/public-catalysts'
     | '/api/public-daily-briefs'
     | '/api/public-snapshot'
+    | '/api/public-symbol-dd-refresh'
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
@@ -494,6 +505,7 @@ export interface FileRouteTypes {
     | '/api/public-catalysts'
     | '/api/public-daily-briefs'
     | '/api/public-snapshot'
+    | '/api/public-symbol-dd-refresh'
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
@@ -541,6 +553,7 @@ export interface FileRouteTypes {
     | '/api/public-catalysts'
     | '/api/public-daily-briefs'
     | '/api/public-snapshot'
+    | '/api/public-symbol-dd-refresh'
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
@@ -586,6 +599,7 @@ export interface RootRouteChildren {
   ApiPublicCatalystsRoute: typeof ApiPublicCatalystsRoute
   ApiPublicDailyBriefsRoute: typeof ApiPublicDailyBriefsRoute
   ApiPublicSnapshotRoute: typeof ApiPublicSnapshotRoute
+  ApiPublicSymbolDdRefreshRoute: typeof ApiPublicSymbolDdRefreshRoute
   ApiPublicSymbolEvidenceRoute: typeof ApiPublicSymbolEvidenceRoute
   ApiPublicSymbolSearchRoute: typeof ApiPublicSymbolSearchRoute
   ApiPublicThesesRoute: typeof ApiPublicThesesRoute
@@ -774,6 +788,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public-snapshot'
       fullPath: '/api/public-snapshot'
       preLoaderRoute: typeof ApiPublicSnapshotRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public-symbol-dd-refresh': {
+      id: '/api/public-symbol-dd-refresh'
+      path: '/api/public-symbol-dd-refresh'
+      fullPath: '/api/public-symbol-dd-refresh'
+      preLoaderRoute: typeof ApiPublicSymbolDdRefreshRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public-symbol-evidence': {
@@ -988,6 +1009,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicCatalystsRoute: ApiPublicCatalystsRoute,
   ApiPublicDailyBriefsRoute: ApiPublicDailyBriefsRoute,
   ApiPublicSnapshotRoute: ApiPublicSnapshotRoute,
+  ApiPublicSymbolDdRefreshRoute: ApiPublicSymbolDdRefreshRoute,
   ApiPublicSymbolEvidenceRoute: ApiPublicSymbolEvidenceRoute,
   ApiPublicSymbolSearchRoute: ApiPublicSymbolSearchRoute,
   ApiPublicThesesRoute: ApiPublicThesesRoute,

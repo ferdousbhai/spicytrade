@@ -31,10 +31,13 @@ const ANNOTATIONS = {
   preview_brokerage_order: read('Preview a brokerage order', true),
   read_account_history: read('Read account history', true),
   read_account_snapshot: read('Read the account snapshot', true),
+  read_fundamentals: read('Read SEC fundamentals', true),
   read_instrument_quotes: read('Read quotes', true),
   read_market_metrics: read('Read market metrics', true),
   read_option_greeks: read('Read option Greeks', true),
+  read_positioning: read('Read short interest and insiders', true),
   read_price_history: read('Read price history', true),
+  read_sec_filings: read('Read SEC filings', true),
   // Reads answered entirely from spicytrade's own stores.
   read_catalysts: read('Read catalysts', false),
   read_daily_brief: read('Read the daily brief', false),

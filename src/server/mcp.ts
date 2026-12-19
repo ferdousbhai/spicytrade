@@ -18,6 +18,7 @@ import { createBrokerageReconciliationTool } from './brokerage-reconciliation'
 import { createCatalystRecordTool } from './catalyst-record-tool'
 import { createSymbolEvidenceTool } from './symbol-evidence-tool'
 import { createBrokerageReadTools } from './brokerage-read-tools'
+import { createDdResearchTools } from './dd-research-tools'
 import { type AppEnv } from './env'
 import { createMarketResearchTools } from './market-research-tools'
 import { createPublicMarketReadTools } from './public-market-tools'
@@ -87,6 +88,8 @@ function createSpiceMcpServer(
     ...createMarketResearchTools(),
     // D1 reads. Already public through the website, and free of any per-call provider cost.
     ...createResearchReadTools(env),
+    // Attention-funded fundamental, SEC filing, and positioning reads cached in D1.
+    ...createDdResearchTools(env),
     // One name at every tier. Only the owner may ask for a symbol's provenance: it names the
     // provider watchlists that seeded it, which are the owner's brokerage data and never public.
     caller.owner ? createWatchlistReadTool(env) : createWatchlistIndexTool(env),

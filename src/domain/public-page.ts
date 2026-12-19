@@ -2,6 +2,7 @@ import type { DailyBrief } from './brief'
 import { isValidIsoDate } from './calendar-date'
 import type { Catalyst } from './catalyst'
 import { parseEquitySymbol } from './equity-symbol'
+import type { SymbolDdResearchResponse } from './fundamentals'
 import type { MarketState, PublicTicker } from './market'
 import type { SymbolEvidence } from './symbol-evidence'
 import { thesisSlugFromPageAddress, type ThesisWithUpdates, type WatchingSetup } from './thesis'
@@ -23,6 +24,8 @@ export type SymbolPageData = {
   /** Verified evidence cards already on file for this symbol, newest first. */
   evidence?: SymbolEvidence[]
   marketState: MarketState
+  /** Cached SEC EDGAR fundamentals, filings, Yahoo positioning, and multi-horizon price regime. */
+  research?: SymbolDdResearchResponse
   /** The store's instant for this symbol's oldest reading, the same bound a snapshot reports. */
   syncedAt: string
   /** Durable theses (active first, then historical) published on this symbol. */

@@ -41,10 +41,13 @@ const AttentionParametersSchema = z.object({
 const ATTENTION_TOOLS = new Set([
   'find_option_contracts',
   'read_catalysts',
+  'read_fundamentals',
   'read_instrument_quotes',
   'read_market_metrics',
   'read_option_greeks',
+  'read_positioning',
   'read_price_history',
+  'read_sec_filings',
   'record_evidence',
 ])
 

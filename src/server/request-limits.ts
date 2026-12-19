@@ -10,7 +10,11 @@ import { MCP_PATH } from '../domain/site'
  */
 function limiterFor(request: Request, env: AppEnv): [RequestLimiter | undefined, string] | null {
   const { pathname } = new URL(request.url)
-  if (pathname === '/api/public-symbol-search' || (pathname === MCP_PATH && !request.headers.has('Authorization'))) {
+  if (
+    pathname === '/api/public-symbol-search'
+    || pathname === '/api/public-symbol-dd-refresh'
+    || (pathname === MCP_PATH && !request.headers.has('Authorization'))
+  ) {
     return [env.PUBLIC_READ_LIMITER, 'Public request limiter unavailable']
   }
   // Registration is open to anyone, because that is how an MCP client bootstraps, and every

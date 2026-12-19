@@ -67,7 +67,7 @@ server's own guards decide what is admissible.
 - [Thesis dossiers](${at('/sitemap.xml')}): One permanent server-rendered page per DD thesis at \`${thesisPagePath('symbol-YYYY-MM-DD')}\` -- variant view, kill switch, live scoreboard, monitoring timeline, payoff calculator, and evidence.
 - [DD & brief archive](${at(BRIEF_ARCHIVE_PATH)}): Every published daily issue by market date, server-rendered, linking to one page per issue at \`${briefPagePath('YYYY-MM-DD')}\`.
 - [Brief Atom feed](${at(BRIEF_FEED_PATH)}): Atom 1.0 feed of published daily options briefs.
-- [Symbol pages](${at('/sitemap.xml')}): One server-rendered page per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- price, IV rank and percentile, volatility, liquidity, and stored catalysts; the sitemap lists them all.
+- [Symbol pages](${at('/sitemap.xml')}): One server-rendered Ticker DD Workbench per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- living DD status, price regime & returns, 8-quarter SEC EDGAR financials, short interest & insider positioning, SEC primary filings, IV metrics, payoff calculator, catalysts, and verified evidence; the sitemap lists them all.
 - [Connect](${at('/connect')}): Setup commands for connecting an agent.
 
 ## Optional

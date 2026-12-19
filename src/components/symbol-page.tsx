@@ -17,6 +17,7 @@ import { fiftyTwoWeekPosition, volatilityVerdict, type PublicTicker, type Volati
 import type { SymbolPageData } from '../domain/public-page'
 import { latestThesisCheckIn, THESIS_STATUS_LABELS, THESIS_UPDATE_LABELS } from '../domain/thesis'
 import { Disclaimer } from './disclaimer'
+import { DdWorkbenchPanels } from './dd-workbench-panels'
 import { ArrowUpRight } from './icons'
 import { formatCalendarDay, nyDate, nyDateTime, nyTime } from './ny-time'
 import { StructureExplorer } from './payoff-explorer'
@@ -298,6 +299,7 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
               )}
             </section>
           )}
+          <DdWorkbenchPanels initialResearch={page.research} symbol={ticker.symbol} />
           <section aria-labelledby="symbol-readings-title" className="symbol-card">
             <div className="symbol-card-head">
               <h2 id="symbol-readings-title">Price and volatility</h2>

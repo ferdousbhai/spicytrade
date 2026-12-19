@@ -171,6 +171,11 @@ What is not obvious from the tool list:
 - \`read_theses\` reads durable DD theses with chronological monitoring check-ins (opened, hold,
   closed, expired), entry/exit prices vs SPY, and persistent setups on watch with entry triggers.
   Filter by status (active, closed, expired, or all), symbol, or slug.
+- \`read_fundamentals\`, \`read_sec_filings\`, and \`read_positioning\` supply the fundamental DD
+  workbench data: quarterly/annual GAAP financials (revenue, YoY growth, margins, FCF, net cash,
+  dilution), primary SEC filings (10-K, 10-Q, 8-K, SC 13D/G activist, S-3/424B5 dilution flags),
+  and Yahoo Finance short interest, valuation multiples, forward estimates, and insider trades.
+  Each is attention-funded and cached in D1.
 - \`read_daily_brief\` is the standing DD: high-conviction plays (with variant view and kill switch),
   setups on watch with entry triggers, names reviewed and passed on, and primary links, as the site shows them, or
   with a before date the earlier issue. It is prior work argued here, not a

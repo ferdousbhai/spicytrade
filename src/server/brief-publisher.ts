@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 
 import { type DailyBrief, type DailyBriefSubmission } from '../domain/brief'
+import { type SymbolDdResearchResponse } from '../domain/fundamentals'
 import { publishBrief } from './brief-publish'
 import {
   applyDailyCatalystCuration,
@@ -12,6 +13,7 @@ import {
   type StaleWatchlistCandidate,
 } from './daily-catalyst-curation'
 import { type AppEnv } from './env'
+import { readSymbolResearchForWorkflow } from './symbol-dd-research'
 
 /**
  * The private service-binding entrypoint reached only by the spicy-workflow Worker in this
@@ -40,5 +42,9 @@ export class BriefPublisher extends WorkerEntrypoint<AppEnv> {
     submission: DailyCatalystCurationSubmission,
   ): Promise<DailyCatalystCurationResult> {
     return applyDailyCatalystCuration(this.env, submission)
+  }
+
+  async readSymbolResearch(symbol: string): Promise<SymbolDdResearchResponse> {
+    return readSymbolResearchForWorkflow(this.env, symbol)
   }
 }
