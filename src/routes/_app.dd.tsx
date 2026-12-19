@@ -29,13 +29,13 @@ function DdSkeleton() {
 }
 
 function DdView() {
-  const { brief, chooseSymbol, snapshotReady, tickers } = useWorkspace()
+  const { brief, chooseSymbol, snapshotReady, theses, tickers } = useWorkspace()
   const listed = useMemo(() => new Set(tickers.map((ticker) => ticker.symbol)), [tickers])
   return (
     <>
       <SnapshotPending skeleton={<DdSkeleton />} />
       {snapshotReady && (
-        <BriefScreen latest={brief} listed={listed} onSymbol={chooseSymbol} tickers={tickers} />
+        <BriefScreen latest={brief} listed={listed} onSymbol={chooseSymbol} theses={theses} tickers={tickers} />
       )}
     </>
   )

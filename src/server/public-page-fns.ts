@@ -3,6 +3,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { isValidIsoDate } from '../domain/calendar-date'
 import { parseEquitySymbol } from '../domain/equity-symbol'
 import { errorName, toError } from '../domain/failure'
+import { thesisSlugFromPageAddress } from '../domain/thesis'
 import { appEnv } from './worker-env'
 
 const publicPages = () => import('./public-pages')
@@ -19,6 +20,13 @@ function requireIsoDateInput(data: string): string {
     throw new Error('Use a real YYYY-MM-DD date')
   }
   return data
+}
+
+function requireThesisSlugInput(data: string): string {
+  if (Object.prototype.toString.call(data) !== '[object String]') throw new Error('Invalid thesis slug')
+  const slug = thesisSlugFromPageAddress(data)
+  if (!slug) throw new Error('Invalid thesis slug')
+  return slug
 }
 
 /*
@@ -51,3 +59,7 @@ export const loadBriefPage = createServerFn({ method: 'GET' })
 
 export const loadBriefArchive = createServerFn({ method: 'GET' })
   .handler(() => publicPageRead('BriefArchiveUnavailable', async () => (await publicPages()).readBriefArchive(appEnv)))
+
+export const loadThesisPage = createServerFn({ method: 'GET' })
+  .validator(requireThesisSlugInput)
+  .handler(({ data }) => publicPageRead('ThesisPageUnavailable', async () => (await publicPages()).readThesisPage(appEnv, data)))

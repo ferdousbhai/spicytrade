@@ -6,12 +6,14 @@ import { EquitySymbolSchema, ModelTextEquitySymbolType } from '../domain/instrum
 import { tickerSymbolsArgument } from './ticker-arguments'
 import { dailyBriefReadResult, READ_DAILY_BRIEF, type DailyBriefReadResult } from '../domain/daily-brief-tool'
 import { addDays, IsoDateType, isValidIsoDate } from '../domain/iso-date'
+import { THESIS_STATUSES, ThesisSlugSchema } from '../domain/thesis'
 import { type AppEnv } from './env'
 import { textResult } from './agent-tool-result'
 import { CATALYST_PROVIDER, CATALYST_RUN_BUDGET_MS } from './catalyst-refresh'
 import { CALENDAR_EVENT_RANK, CATALYST_COLUMNS, CURRENT_CATALYSTS } from './catalysts'
 import { readDailyBriefBefore, readLatestDailyBrief } from './daily-brief-store'
 import { CallerVisibleError } from './caller-visible-error'
+import { queryTheses } from './thesis-store'
 
 // The row ceiling is a model-context budget and is observable through `truncated`; it counts
 // events, each one row once folded. The symbol list rides as one JSON parameter (`json_each`), so
@@ -91,6 +93,34 @@ type CatalystReadResult = {
 const BriefReadParameters = z.strictObject({
   before: IsoDateType.describe(READ_DAILY_BRIEF.beforeDescription).optional(),
 })
+
+const ThesesReadParameters = z.strictObject({
+  slug: ThesisSlugSchema.describe('One thesis slug, e.g. chwy-2026-12-17.').optional(),
+  status: z.enum([...THESIS_STATUSES, 'all'])
+    .describe('Filter by lifecycle status: active (default), closed, expired, or all.')
+    .optional(),
+  symbol: ModelTextEquitySymbolType.describe('Filter theses and watching setups to one equity ticker.').optional(),
+})
+
+async function readThesesState(
+  env: AppEnv,
+  params: z.infer<typeof ThesesReadParameters>,
+) {
+  if (!env.DB) throw new CallerVisibleError('Theses are unavailable.')
+  const symbol = params.symbol ? tickerSymbolsArgument([params.symbol])[0] : undefined
+  const status = params.slug ? undefined : (params.status ?? 'active')
+  const { theses, watching } = await queryTheses(env.DB, {
+    slug: params.slug,
+    status,
+    symbol,
+  })
+  return {
+    fetchedAt: new Date().toISOString(),
+    source: 'spice-thesis-store' as const,
+    theses,
+    watching,
+  }
+}
 
 /** The standing brief, or with `before` the archive neighbour the site's previous-brief link opens. */
 async function readDailyBriefState(env: AppEnv, before?: string): Promise<DailyBriefReadResult> {
@@ -175,6 +205,16 @@ export async function readCatalysts(
   }
 }
 
+export function createThesesReadTool(env: AppEnv): AgentTool<typeof ThesesReadParameters> {
+  return {
+    description: 'Durable DD theses with chronological monitoring updates (opened, hold, closed, expired) '
+      + 'and active trigger-radar setups on watch. Defaults to active theses; filter by status, symbol, or slug.',
+    execute: async (params) => textResult(await readThesesState(env, params)),
+    name: 'read_theses',
+    parameters: ThesesReadParameters,
+  }
+}
+
 /** Each call reads the clock itself: a tool list is built once and answers for many calls. */
 export function createResearchReadTools(env: AppEnv) {
   const catalysts: AgentTool<typeof CatalystReadParameters> = {
@@ -193,5 +233,5 @@ export function createResearchReadTools(env: AppEnv) {
     name: READ_DAILY_BRIEF.name,
     parameters: BriefReadParameters,
   }
-  return [catalysts, brief]
+  return [catalysts, brief, createThesesReadTool(env)]
 }

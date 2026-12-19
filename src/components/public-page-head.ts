@@ -1,7 +1,9 @@
 import type { DailyBrief } from '../domain/brief'
+import { BRIEF_DIRECTION_LABELS } from '../domain/brief'
 import { issuerName } from '../domain/issuer-name'
 import type { PublicTicker } from '../domain/market'
-import { BRIEF_ARCHIVE_PATH, briefPagePath, publicPageHead, SITE_NAME, symbolPagePath } from '../domain/site'
+import { BRIEF_ARCHIVE_PATH, briefPagePath, publicPageHead, SITE_NAME, symbolPagePath, thesisPagePath } from '../domain/site'
+import type { Thesis } from '../domain/thesis'
 import { formatCalendarDay } from './ny-time'
 
 export { publicPageHead }
@@ -42,5 +44,16 @@ export function briefArchiveHead() {
     description: `Every ${SITE_NAME} daily options brief by market date, newest first, with the names each one traded and reviewed.`,
     path: BRIEF_ARCHIVE_PATH,
     title: 'Daily options briefs',
+  })
+}
+
+export function thesisPageHead(thesis: Pick<Thesis, 'direction' | 'horizon' | 'id' | 'killSwitch' | 'openedDate' | 'symbol' | 'trade' | 'variant'>) {
+  const opened = formatCalendarDay(thesis.openedDate)
+  const summary = thesis.variant ?? thesis.trade
+  const horizonPart = thesis.horizon ? ` (${thesis.horizon})` : ''
+  return publicPageHead({
+    description: `${thesis.symbol} ${BRIEF_DIRECTION_LABELS[thesis.direction]} DD${horizonPart}, opened ${opened}: ${summary}`,
+    path: thesisPagePath(thesis.id),
+    title: `${thesis.symbol} DD · ${thesis.trade}`,
   })
 }

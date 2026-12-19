@@ -1,6 +1,6 @@
-import { useId, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 
+import { BRIEF_DIRECTION_LABELS } from '../domain/brief'
 import { catalystCountdown, marketDate, type Catalyst } from '../domain/catalyst'
 import {
   catalystKindName,
@@ -11,20 +11,15 @@ import {
   MARKET_STATE_LABELS,
 } from '../domain/display-format'
 import { frontExpectedMove, thirtyDayExpectedMove } from '../domain/expected-move'
+import { sourceHost } from '../domain/https-url'
 import { issuerName } from '../domain/issuer-name'
 import { fiftyTwoWeekPosition, volatilityVerdict, type PublicTicker, type VolatilityVerdict } from '../domain/market'
-import {
-  agentEvaluationPrompt,
-  computeOptionPayoff,
-  defaultStructureInputs,
-  OPTION_STRUCTURE_LABELS,
-  type OptionStructureKind,
-} from '../domain/option-payoff'
 import type { SymbolPageData } from '../domain/public-page'
-import { CopyBlock } from './copy-block'
+import { latestThesisCheckIn, THESIS_STATUS_LABELS, THESIS_UPDATE_LABELS } from '../domain/thesis'
 import { Disclaimer } from './disclaimer'
 import { ArrowUpRight } from './icons'
-import { formatCalendarDay, nyDateTime, nyTime } from './ny-time'
+import { formatCalendarDay, nyDate, nyDateTime, nyTime } from './ny-time'
+import { StructureExplorer } from './payoff-explorer'
 import { SitePage } from './site-page'
 
 const compact = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, notation: 'compact' })
@@ -104,264 +99,6 @@ function CatalystRow({ catalyst, index, now }: { catalyst: Catalyst; index: numb
   )
 }
 
-const STRUCTURE_KINDS: readonly OptionStructureKind[] = ['call_spread', 'put_spread', 'leaps_call', 'long_call', 'long_put']
-
-function parsePositiveInput(raw: string): number {
-  const parsed = Number(raw)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : Number.NaN
-}
-
-/** Exact expiration P/L per contract (100 shares) at underlying price `s`. */
-function expirationPnl(
-  s: number,
-  kind: OptionStructureKind,
-  longStrike: number,
-  shortStrike: number | undefined,
-  debit: number,
-): number {
-  const longIntrinsic = kind === 'long_call' || kind === 'leaps_call' || kind === 'call_spread'
-    ? Math.max(0, s - longStrike)
-    : Math.max(0, longStrike - s)
-  const shortIntrinsic = shortStrike === undefined
-    ? 0
-    : kind === 'call_spread'
-      ? Math.max(0, s - shortStrike)
-      : Math.max(0, shortStrike - s)
-  return (longIntrinsic - shortIntrinsic - debit) * 100
-}
-
-/**
- * Interactive SVG payoff diagram at expiration: exact piecewise P/L curve colored green above
- * breakeven and crimson below, with spot price line, breakeven marker, and optional implied-move band.
- */
-function PayoffDiagram({
-  breakevenPrice,
-  debit,
-  expectedMovePct,
-  kind,
-  longStrike,
-  shortStrike,
-  spotPrice,
-}: {
-  breakevenPrice: number
-  debit: number
-  expectedMovePct: number | undefined
-  kind: OptionStructureKind
-  longStrike: number
-  shortStrike: number | undefined
-  spotPrice: number
-}) {
-  const profitGrad = useId()
-  const lossGrad = useId()
-  const moveSpan = expectedMovePct !== undefined ? spotPrice * (expectedMovePct / 100) : spotPrice * 0.18
-  const anchors = [spotPrice, longStrike, breakevenPrice, ...(shortStrike !== undefined ? [shortStrike] : [])]
-  const minAnchor = Math.min(...anchors, spotPrice - moveSpan)
-  const maxAnchor = Math.max(...anchors, spotPrice + moveSpan)
-  const padPrice = Math.max((maxAnchor - minAnchor) * 0.18, spotPrice * 0.04)
-  const minPrice = Math.max(0.01, minAnchor - padPrice)
-  const maxPrice = maxAnchor + padPrice
-  const priceSpan = maxPrice - minPrice || 1
-
-  const samples = 64
-  const points = Array.from({ length: samples + 1 }, (_, index) => {
-    const s = minPrice + (index / samples) * priceSpan
-    return [s, expirationPnl(s, kind, longStrike, shortStrike, debit)] as const
-  })
-  const pnls = points.map(([, p]) => p)
-  const minPnl = Math.min(...pnls, -debit * 100)
-  const maxPnl = Math.max(...pnls, debit * 100)
-  const pnlSpan = maxPnl - minPnl || 1
-
-  const w = 360
-  const h = 112
-  const padY = 10
-  const toX = (s: number) => ((s - minPrice) / priceSpan) * w
-  const toY = (p: number) => h - padY - ((p - minPnl) / pnlSpan) * (h - 2 * padY)
-  const zeroY = toY(0)
-  const spotX = toX(spotPrice)
-  const beX = toX(breakevenPrice)
-
-  const profitPath: string[] = []
-  const lossPath: string[] = []
-  const profitFill: string[] = []
-  const lossFill: string[] = []
-  for (const [s, p] of points) {
-    const x = toX(s)
-    const y = toY(p)
-    const pt = `${x.toFixed(1)},${y.toFixed(1)}`
-    if (p >= 0) {
-      profitPath.push(pt)
-      profitFill.push(pt)
-    } else {
-      lossPath.push(pt)
-      lossFill.push(pt)
-    }
-  }
-  // Ensure curve joins seamlessly at breakeven on the zero line.
-  const bePt = `${beX.toFixed(1)},${zeroY.toFixed(1)}`
-  const fullLine = points.map(([s, p]) => `${toX(s).toFixed(1)},${toY(p).toFixed(1)}`).join(' ')
-  const bandLeft = expectedMovePct !== undefined ? Math.max(0, toX(spotPrice - moveSpan)) : undefined
-  const bandRight = expectedMovePct !== undefined ? Math.min(w, toX(spotPrice + moveSpan)) : undefined
-
-  const buildArea = (pts: string[]) => {
-    if (pts.length < 2) return ''
-    const firstX = pts[0]!.split(',')[0]
-    const lastX = pts[pts.length - 1]!.split(',')[0]
-    return `${firstX},${zeroY.toFixed(1)} ${pts.join(' ')} ${lastX},${zeroY.toFixed(1)}`
-  }
-  const profitArea = buildArea(kind === 'long_put' || kind === 'put_spread' ? [...profitFill, bePt] : [bePt, ...profitFill])
-  const lossArea = buildArea(kind === 'long_put' || kind === 'put_spread' ? [bePt, ...lossFill] : [...lossFill, bePt])
-
-  return (
-    <div className="payoff-diagram">
-      <div className="payoff-diagram-head">
-        <span>Expiration P/L</span>
-        <span>
-          {`Spot ${formatMarketPrice(spotPrice)}`}
-          {expectedMovePct !== undefined ? ` · ±${formatMarketMetric(expectedMovePct)}% band` : ''}
-        </span>
-      </div>
-      <svg aria-hidden="true" preserveAspectRatio="none" viewBox={`0 0 ${w} ${h}`}>
-        <defs>
-          <linearGradient id={profitGrad} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="var(--up)" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="var(--up)" stopOpacity="0.02" />
-          </linearGradient>
-          <linearGradient id={lossGrad} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="var(--down)" stopOpacity="0.02" />
-            <stop offset="100%" stopColor="var(--down)" stopOpacity="0.26" />
-          </linearGradient>
-        </defs>
-        {bandLeft !== undefined && bandRight !== undefined && bandRight > bandLeft && (
-          <rect className="payoff-move-band" height={h} width={bandRight - bandLeft} x={bandLeft} y="0" />
-        )}
-        <line className="payoff-zero" x1="0" x2={w} y1={zeroY} y2={zeroY} />
-        <line className="payoff-spot" x1={spotX} x2={spotX} y1="4" y2={h - 4} />
-        {profitArea && <polygon fill={`url(#${profitGrad})`} points={profitArea} />}
-        {lossArea && <polygon fill={`url(#${lossGrad})`} points={lossArea} />}
-        <polyline className="payoff-curve-base" points={fullLine} />
-        {profitPath.length > 1 && <polyline className="payoff-curve-profit" points={profitPath.join(' ')} />}
-        {lossPath.length > 1 && <polyline className="payoff-curve-loss" points={lossPath.join(' ')} />}
-        <circle className="payoff-be-dot" cx={beX} cy={zeroY} r="3.5" />
-      </svg>
-      <div className="payoff-axis">
-        <span>{formatMarketPrice(minPrice)}</span>
-        <span>BE {formatMarketPrice(breakevenPrice)}</span>
-        <span>{formatMarketPrice(maxPrice)}</span>
-      </div>
-    </div>
-  )
-}
-
-function StructureExplorer({
-  expectedMovePct,
-  price,
-  symbol,
-}: {
-  expectedMovePct: number | undefined
-  price: number
-  symbol: string
-}) {
-  const initial = defaultStructureInputs(price, 'call_spread', expectedMovePct)
-  const [kind, setKind] = useState<OptionStructureKind>('call_spread')
-  const [longStrikeText, setLongStrikeText] = useState(String(initial.longStrike))
-  const [shortStrikeText, setShortStrikeText] = useState(initial.shortStrike === undefined ? '' : String(initial.shortStrike))
-  const [debitText, setDebitText] = useState(String(initial.debit))
-
-  const selectKind = (next: OptionStructureKind) => {
-    const seeded = defaultStructureInputs(price, next, expectedMovePct)
-    setKind(next)
-    setLongStrikeText(String(seeded.longStrike))
-    setShortStrikeText(seeded.shortStrike === undefined ? '' : String(seeded.shortStrike))
-    setDebitText(String(seeded.debit))
-  }
-
-  const isSpread = kind === 'call_spread' || kind === 'put_spread'
-  const longStrike = parsePositiveInput(longStrikeText)
-  const shortStrike = isSpread ? parsePositiveInput(shortStrikeText) : undefined
-  const debit = parsePositiveInput(debitText)
-  const payoff = computeOptionPayoff({ debit, kind, longStrike, shortStrike, spotPrice: price })
-  const prompt = agentEvaluationPrompt(
-    symbol,
-    kind,
-    Number.isFinite(longStrike) ? longStrike : initial.longStrike,
-    isSpread && shortStrike !== undefined && Number.isFinite(shortStrike) ? shortStrike : undefined,
-  )
-
-  return (
-    <section aria-labelledby="symbol-payoff-title" className="structure-explorer">
-      <h2 id="symbol-payoff-title">Payoff calculator</h2>
-      <p className="public-page-meta">At expiration, 100 shares per contract; not live quotes.</p>
-      <div aria-label="Option structure" className="watch-filters" role="group">
-        {STRUCTURE_KINDS.map((option) => (
-          <button
-            aria-pressed={kind === option}
-            className="watch-filter-chip"
-            key={option}
-            onClick={() => selectKind(option)}
-            type="button"
-          >
-            {OPTION_STRUCTURE_LABELS[option]}
-          </button>
-        ))}
-      </div>
-      <div className="structure-inputs">
-        <label>
-          <span>Long strike</span>
-          <input inputMode="decimal" onChange={(event) => setLongStrikeText(event.target.value)} step="0.5" type="number" value={longStrikeText} />
-        </label>
-        {isSpread && (
-          <label>
-            <span>Short strike</span>
-            <input inputMode="decimal" onChange={(event) => setShortStrikeText(event.target.value)} step="0.5" type="number" value={shortStrikeText} />
-          </label>
-        )}
-        <label>
-          <span>Debit per share</span>
-          <input inputMode="decimal" onChange={(event) => setDebitText(event.target.value)} step="0.05" type="number" value={debitText} />
-        </label>
-      </div>
-      {payoff ? (
-        <>
-          <PayoffDiagram
-            breakevenPrice={payoff.breakevenPrice}
-            debit={debit}
-            expectedMovePct={expectedMovePct}
-            kind={kind}
-            longStrike={longStrike}
-            shortStrike={shortStrike}
-            spotPrice={price}
-          />
-          <dl className="public-readings payoff-kpis">
-            <div>
-              <dt>Max loss</dt>
-              <dd data-tone="down">{formatMarketPrice(payoff.maxLossDollars)}</dd>
-            </div>
-            <div>
-              <dt>Max profit</dt>
-              <dd data-tone="up">
-                {payoff.maxProfitDollars === undefined
-                  ? 'Unlimited'
-                  : `${formatMarketPrice(payoff.maxProfitDollars)}${payoff.returnOnRiskPercent === undefined ? '' : ` (${formatMarketMetric(payoff.returnOnRiskPercent)}% on risk)`}`}
-              </dd>
-            </div>
-            <div>
-              <dt>Breakeven</dt>
-              <dd>
-                {`${formatMarketPrice(payoff.breakevenPrice)} (${signed(payoff.breakevenMovePercent, (value) => `${formatMarketMetric(value)}%`)})`}
-                {expectedMovePct === undefined ? '' : ` · implied move ±${formatMarketMetric(expectedMovePct)}%`}
-              </dd>
-            </div>
-          </dl>
-        </>
-      ) : (
-        <p>{isSpread ? 'Enter valid strikes and a debit below spread width.' : 'Enter a debit above $0.'}</p>
-      )}
-      <CopyBlock label="Agent prompt" value={prompt} />
-    </section>
-  )
-}
-
 const VERDICT_NAMES = {
   cheap: 'Cheap',
   fair: 'Fair',
@@ -389,6 +126,11 @@ function SymbolSegments({ filled, tone }: { filled: number; tone: 'cheap' | 'fai
  */
 export function SymbolPage({ page }: { page: SymbolPageData }) {
   const { catalysts, ticker } = page
+  const theses = page.theses ?? []
+  const watching = page.watching ?? null
+  const evidence = page.evidence ?? []
+  const activeThesis = theses.find((thesis) => thesis.status === 'active')
+  const priorTheses = theses.filter((thesis) => thesis.status !== 'active')
   const name = issuerName(ticker.name)
   const syncedDay = page.syncedAt.slice(0, 10)
   const expectedMovePct = frontExpectedMove(ticker, syncedDay)?.percent
@@ -467,6 +209,95 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
     >
       <div className="symbol-studio-grid">
         <div className="symbol-studio-main">
+          {(activeThesis || watching || priorTheses.length > 0) && (
+            <section aria-labelledby="symbol-dd-title" className="symbol-card symbol-dd-card">
+              <div className="symbol-card-head">
+                <h2 id="symbol-dd-title">spicytrade DD</h2>
+                <Link to="/dd">All active DD →</Link>
+              </div>
+              {activeThesis && (() => {
+                const checkIn = latestThesisCheckIn(activeThesis.updates)
+                return (
+                  <div className="symbol-dd-active">
+                    <div className="brief-card-head">
+                      <Link className="trade-line trade-link" params={{ slug: activeThesis.id }} to="/dd/$slug">
+                        {activeThesis.trade}
+                      </Link>
+                      <div className="brief-card-tags">
+                        <span className="thesis-status-pill" data-status={activeThesis.status}>
+                          {THESIS_STATUS_LABELS[activeThesis.status]}
+                        </span>
+                        <span className="brief-dir-pill" data-direction={activeThesis.direction}>
+                          {BRIEF_DIRECTION_LABELS[activeThesis.direction]}
+                        </span>
+                        {activeThesis.horizon && <span className="brief-horizon-pill">{activeThesis.horizon}</span>}
+                      </div>
+                    </div>
+                    {(activeThesis.variant || activeThesis.killSwitch) && (
+                      <dl className="brief-dossier">
+                        {activeThesis.variant && (
+                          <div data-kind="variant">
+                            <dt>Variant view</dt>
+                            <dd>{activeThesis.variant}</dd>
+                          </div>
+                        )}
+                        {activeThesis.killSwitch && (
+                          <div data-kind="kill-switch">
+                            <dt>Kill switch</dt>
+                            <dd>{activeThesis.killSwitch}</dd>
+                          </div>
+                        )}
+                      </dl>
+                    )}
+                    {checkIn && (
+                      <div className="thesis-checkin" data-kind={checkIn.kind}>
+                        <span className="thesis-checkin-tag">
+                          {THESIS_UPDATE_LABELS[checkIn.kind]} ·{' '}
+                          <time dateTime={checkIn.marketDate}>{formatCalendarDay(checkIn.marketDate)}</time>
+                        </span>
+                        <p>{checkIn.note}</p>
+                      </div>
+                    )}
+                    <div className="thesis-card-actions">
+                      <Link className="thesis-action-link" params={{ slug: activeThesis.id }} to="/dd/$slug">
+                        Read full dossier &amp; monitoring log →
+                      </Link>
+                    </div>
+                  </div>
+                )
+              })()}
+              {!activeThesis && watching && (
+                <div className="symbol-dd-watch">
+                  <div className="brief-watch-head">
+                    <span className="brief-dir-pill" data-direction={watching.direction}>
+                      On watch · {BRIEF_DIRECTION_LABELS[watching.direction]}
+                    </span>
+                    <span className="watch-since-pill">
+                      Since <time dateTime={watching.firstWatchedDate}>{formatCalendarDay(watching.firstWatchedDate)}</time>
+                    </span>
+                  </div>
+                  <p className="brief-watch-thesis">{watching.thesis}</p>
+                  <p className="brief-watch-trigger">
+                    <span>Trigger</span>
+                    {watching.trigger}
+                  </p>
+                </div>
+              )}
+              {priorTheses.length > 0 && (
+                <ul className="symbol-dd-history">
+                  {priorTheses.map((thesis) => (
+                    <li key={thesis.id}>
+                      <Link params={{ slug: thesis.id }} to="/dd/$slug">
+                        <span>{THESIS_STATUS_LABELS[thesis.status]}</span>
+                        <strong>{thesis.trade}</strong>
+                        <time dateTime={thesis.openedDate}>{formatCalendarDay(thesis.openedDate)}</time>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
           <section aria-labelledby="symbol-readings-title" className="symbol-card">
             <div className="symbol-card-head">
               <h2 id="symbol-readings-title">Price and volatility</h2>
@@ -504,6 +335,26 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
               )
               : <p>None on file; this page does not run a search.</p>}
           </section>
+          {evidence.length > 0 && (
+            <section aria-labelledby="symbol-evidence-title" className="symbol-card">
+              <h2 id="symbol-evidence-title">Verified evidence</h2>
+              <ol className="evidence-cards">
+                {evidence.map((card) => (
+                  <li className="evidence-card" key={card.id}>
+                    <blockquote>{card.quote}</blockquote>
+                    {card.note && <p className="evidence-note">{card.note}</p>}
+                    <p className="evidence-meta">
+                      {card.byline && <span>{card.byline}</span>}
+                      <a href={card.sourceUrl} rel="noreferrer" target="_blank">
+                        {sourceHost(card.sourceUrl)}<ArrowUpRight aria-hidden="true" />
+                      </a>
+                      <time dateTime={card.recordedAt}>{nyDate.format(new Date(card.recordedAt))}</time>
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
         </div>
         {ticker.price > 0 && (
           <div className="symbol-studio-aside">

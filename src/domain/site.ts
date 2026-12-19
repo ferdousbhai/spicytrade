@@ -48,10 +48,17 @@ export const CLOUDFLARE_WEB_ANALYTICS_BEACON = JSON.stringify({ token: 'a9302b6b
 /** The element the server fills with a plain snapshot reading on `/watch` (`server/watch-summary.ts`). */
 export const WATCH_SUMMARY_ID = 'watch-summary'
 
+/** The living DD hub: active theses, trigger radar, and track record. */
+export const DD_PATH = '/dd'
 /** The archive of published daily briefs, one server-rendered page per market date under it. */
 export const BRIEF_ARCHIVE_PATH = '/briefs'
 /** Atom 1.0 feed for published daily briefs. */
 export const BRIEF_FEED_PATH = `${BRIEF_ARCHIVE_PATH}/feed.xml`
+
+/** One durable thesis's permanent server-rendered dossier address (`/dd/<slug>`). */
+export function thesisPagePath(slug: string): string {
+  return `${DD_PATH}/${encodeURIComponent(slug)}`
+}
 
 /** One published brief's own address, keyed by its market date (`YYYY-MM-DD`). */
 export function briefPagePath(marketDate: string): string {
@@ -114,7 +121,7 @@ const APP_VIEWS = {
     title: 'Connect',
   },
   '/dd': {
-    description: 'Daily options DD: high-conviction asymmetric plays, setups on watch with entry triggers, passed names, and primary sources.',
+    description: 'Fundamental options DD and live thesis monitoring: active high-conviction plays tracked over time, trigger-radar setups on watch, and closed track record.',
     title: 'DD',
   },
   '/watch': {

@@ -548,4 +548,38 @@ describe('D1 migrations', () => {
     expect(db.prepare('SELECT count(*) AS count FROM symbol_evidence').get()).toEqual({ count: 0 })
     db.close()
   })
+
+  it('enforces durable thesis, update, and watching_setups constraints and cascades updates', async () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    db.exec(await read('0001_spice.sql'))
+    db.exec(await read('0062_theses.sql'))
+    const insertThesis = db.prepare(
+      `INSERT INTO theses (
+        id, symbol, author_kind, status, direction, trade, thesis_markdown,
+        opened_date, opened_at, last_reviewed_date
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    expect(() => insertThesis.run(
+      'chwy-2026-12-17', 'CHWY', 'house', 'active', 'bullish', 'Buy CHWY 30c 1/15/27',
+      'Margin inflection.', '2026-12-17', '2026-12-17T14:30:00.000Z', '2026-12-17',
+    )).not.toThrow()
+    // Invalid slug or lowercase symbol must fail at the database boundary.
+    expect(() => insertThesis.run(
+      'CHWY-2026-12-17', 'CHWY', 'house', 'active', 'bullish', 'Buy CHWY',
+      'Bad uppercase slug.', '2026-12-17', '2026-12-17T14:30:00.000Z', '2026-12-17',
+    )).toThrow()
+    expect(() => insertThesis.run(
+      'bad-2026-12-17', 'chwy', 'house', 'active', 'bullish', 'Buy CHWY',
+      'Bad lowercase symbol.', '2026-12-17', '2026-12-17T14:30:00.000Z', '2026-12-17',
+    )).toThrow()
+
+    db.prepare(
+      `INSERT INTO thesis_updates (id, thesis_id, market_date, recorded_at, kind, note)
+       VALUES ('chwy-2026-12-17:2026-12-18:hold', 'chwy-2026-12-17', '2026-12-18', '2026-12-18T14:30:00.000Z', 'hold', 'Still intact.')`,
+    ).run()
+    db.prepare(`DELETE FROM theses WHERE id = 'chwy-2026-12-17'`).run()
+    expect(db.prepare('SELECT count(*) AS count FROM thesis_updates').get()).toEqual({ count: 0 })
+    db.close()
+  })
 })

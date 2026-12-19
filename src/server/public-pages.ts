@@ -1,11 +1,13 @@
 import { upcomingCatalystsForSymbol } from '../domain/catalyst'
-import { type BriefArchiveEntry, type BriefPageData, type SymbolPageData } from '../domain/public-page'
+import { type BriefArchiveEntry, type BriefPageData, type SymbolPageData, type ThesisPageData } from '../domain/public-page'
 import { CallerVisibleError } from './caller-visible-error'
 import { listDailyBriefRecords, readAdjacentBriefDates, readDailyBriefOn } from './daily-brief-store'
 import { type AppEnv } from './env'
 import { loadStoredPublicMarketUniverse } from './public-market-universe'
+import { readSymbolEvidence } from './symbol-evidence'
 import { brokerApi, loadStoredPublicSymbol } from './tastytrade'
 import { readStoredQuotedSymbols } from './tastytrade-market-store'
+import { listThesisSlugs, readThesesForSymbol, readThesisBySlug } from './thesis-store'
 
 /*
  * What the server-rendered public pages read. Every function here is a read over rows already
@@ -24,17 +26,49 @@ function database(env: AppEnv): D1Database {
 
 /** One symbol on the public snapshot, or `null` for a symbol that snapshot does not show. */
 export async function readSymbolPage(env: AppEnv, symbol: string, now = new Date()): Promise<SymbolPageData | null> {
-  // Nothing here reads the brief store, but a Worker without its database is this page's outage to name.
-  database(env)
+  const db = database(env)
   const stored = await loadStoredPublicSymbol(env, symbol)
   if (!stored) return null
+  const [dd, evidence] = await Promise.all([
+    readThesesForSymbol(db, stored.ticker.symbol),
+    readSymbolEvidence(db, stored.ticker.symbol),
+  ])
   return {
     // The store keeps one row per producer; a reader is shown one row per event.
     catalysts: upcomingCatalystsForSymbol(stored.ticker.symbol, stored.catalysts, now),
+    evidence,
     marketState: stored.marketState,
     syncedAt: stored.syncedAt,
+    theses: dd.theses,
     ticker: stored.ticker,
+    watching: dd.watching,
   }
+}
+
+/** One durable thesis's permanent server-rendered dossier, or `null` when no such slug exists. */
+export async function readThesisPage(env: AppEnv, slug: string, now = new Date()): Promise<ThesisPageData | null> {
+  const db = database(env)
+  const thesis = await readThesisBySlug(db, slug)
+  if (!thesis) return null
+  const [stored, spyStored, evidence] = await Promise.all([
+    loadStoredPublicSymbol(env, thesis.symbol).catch(() => null),
+    loadStoredPublicSymbol(env, 'SPY').catch(() => null),
+    readSymbolEvidence(db, thesis.symbol),
+  ])
+  return {
+    catalysts: stored ? upcomingCatalystsForSymbol(thesis.symbol, stored.catalysts, now) : [],
+    evidence,
+    marketState: stored?.marketState ?? null,
+    spyPrice: spyStored?.ticker.price ?? null,
+    syncedAt: stored?.syncedAt ?? null,
+    thesis,
+    ticker: stored?.ticker ?? null,
+  }
+}
+
+/** Every published thesis slug for `/sitemap.xml`. */
+export async function readThesisPageSlugs(env: AppEnv): Promise<string[]> {
+  return listThesisSlugs(database(env))
 }
 
 /** The brief published for one market date with its archive neighbours, or `null` for none. */

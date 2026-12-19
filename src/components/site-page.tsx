@@ -35,17 +35,17 @@ export function SitePage({
     <div className="site-page" data-layout={layout}>
       <a className="skip-link" href="#page-content">Skip to content</a>
       <header className="site-header">
-        <Link aria-label={HOME_LINK_LABEL} className="site-brand" to="/watch">
+        <Link aria-label={HOME_LINK_LABEL} className="site-brand" to="/dd">
           <BrandMark />
         </Link>
         <nav aria-label="Primary" className="site-app-nav">
-          <Link data-active={activeNav === 'watch' ? 'true' : undefined} to="/watch">
-            <Gauge aria-hidden="true" />
-            <span>Watch</span>
-          </Link>
           <Link data-active={activeNav === 'dd' ? 'true' : undefined} to="/dd">
             <Newspaper aria-hidden="true" />
             <span>DD</span>
+          </Link>
+          <Link data-active={activeNav === 'watch' ? 'true' : undefined} to="/watch">
+            <Gauge aria-hidden="true" />
+            <span>Watch</span>
           </Link>
           <a href="/connect">
             <Plug aria-hidden="true" />

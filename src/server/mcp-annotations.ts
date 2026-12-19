@@ -38,6 +38,7 @@ const ANNOTATIONS = {
   // Reads answered entirely from spicytrade's own stores.
   read_catalysts: read('Read catalysts', false),
   read_daily_brief: read('Read the daily brief', false),
+  read_theses: read('Read DD theses', false),
   read_watchlist: read('Read the watchlist', false),
   // Answered with an authorization challenge at the HTTP layer; it changes nothing here. Its
   // effect is the client's sign-in, which happens in the user's browser.

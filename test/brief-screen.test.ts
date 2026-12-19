@@ -98,6 +98,110 @@ describe('the DD screen', () => {
     expect(html).toContain('No DD yet')
     expect(html).toContain('href="/briefs"')
   })
+
+  it('renders the Living DD Hub with active theses, monitoring check-ins, persistent watch setups, and closed track record', () => {
+    const html = renderToStaticMarkup(createElement(BriefScreen, {
+      latest: {
+        ...dailyBriefFixture,
+        recommendations: [],
+        reviewed: [
+          { decision: 'hold', reason: 'Still holding.', symbol: 'CHWY' },
+          { decision: 'pass', reason: 'Too pricey.', symbol: 'AMD' },
+        ],
+      },
+      listed: new Set(['CHWY', 'NVDA', 'AMD']),
+      onSymbol: () => undefined,
+      theses: {
+        active: [{
+          authorKind: 'house',
+          byline: null,
+          closeReason: null,
+          closedAt: null,
+          closedDate: null,
+          direction: 'bullish',
+          entryPrice: 30,
+          entrySpyPrice: 600,
+          exitPrice: null,
+          exitSpyPrice: null,
+          horizon: '6-12m LEAPS',
+          id: 'chwy-2026-12-17',
+          killSwitch: 'Active customers decline YoY.',
+          lastReviewedDate: '2026-12-18',
+          model: 'gemini-3.1-pro',
+          openedAt: '2026-12-17T14:30:00.000Z',
+          openedDate: '2026-12-17',
+          sourceBriefId: 'brief-2026-12-17',
+          status: 'active',
+          symbol: 'CHWY',
+          thesisMarkdown: 'Autoship ad margin expansion.',
+          trade: 'Buy CHWY 30c 1/15/27',
+          updates: [
+            {
+              id: 'chwy-2026-12-17:2026-12-18:hold',
+              kind: 'hold',
+              marketDate: '2026-12-18',
+              note: 'Autoship retention confirmed.',
+              recordedAt: '2026-12-18T14:30:00.000Z',
+              sourceBriefId: 'brief-2026-12-18',
+              spyPrice: 606,
+              thesisId: 'chwy-2026-12-17',
+              trade: null,
+              underlyingPrice: 33,
+            },
+          ],
+          variant: 'Street misses sponsored ads margin.',
+        }],
+        closed: [{
+          authorKind: 'house',
+          byline: null,
+          closeReason: 'Target reached.',
+          closedAt: '2026-12-18T14:30:00.000Z',
+          closedDate: '2026-12-18',
+          direction: 'bullish',
+          entryPrice: 175,
+          entrySpyPrice: 600,
+          exitPrice: 210,
+          exitSpyPrice: 606,
+          horizon: '6-12m LEAPS',
+          id: 'orcl-2026-12-15',
+          killSwitch: null,
+          lastReviewedDate: '2026-12-18',
+          model: 'gemini-3.1-pro',
+          openedAt: '2026-12-15T14:30:00.000Z',
+          openedDate: '2026-12-15',
+          sourceBriefId: 'brief-2026-12-15',
+          status: 'closed',
+          symbol: 'ORCL',
+          thesisMarkdown: 'OCI backlog.',
+          trade: 'ORCL 1/15/27: Buy 180c Sell 220c',
+          updates: [],
+          variant: null,
+        }],
+        latestBriefDate: '2026-12-18',
+        watching: [{
+          direction: 'bullish',
+          firstWatchedDate: '2026-12-15',
+          lastWatchedDate: '2026-12-18',
+          promotedThesisId: null,
+          sourceBriefId: 'brief-2026-12-18',
+          status: 'watching',
+          symbol: 'NVDA',
+          thesis: 'Rubin rack cycle.',
+          trigger: 'Enter on dip below $170.',
+        }],
+      },
+    }))
+    expect(html).toContain('Active DD')
+    expect(html).toContain('href="/dd/chwy-2026-12-17"')
+    expect(html).toContain('Autoship retention confirmed.')
+    expect(html).toContain('Track record')
+    expect(html).toContain('href="/dd/orcl-2026-12-15"')
+    expect(html).toContain('Target reached.')
+    expect(html).toContain('Enter on dip below $170.')
+    // Hold already shown on CHWY's active thesis card is not duplicated in Passed.
+    expect(html).toContain('Too pricey.')
+    expect(html).not.toContain('Still holding.')
+  })
 })
 
 describe('brief publication line', () => {

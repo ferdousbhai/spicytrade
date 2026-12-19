@@ -35,6 +35,7 @@ import { Route as ApiPublicDailyBriefsRouteImport } from './routes/api.public-da
 import { Route as ApiPublicSnapshotRouteImport } from './routes/api.public-snapshot'
 import { Route as ApiPublicSymbolEvidenceRouteImport } from './routes/api.public-symbol-evidence'
 import { Route as ApiPublicSymbolSearchRouteImport } from './routes/api.public-symbol-search'
+import { Route as ApiPublicThesesRouteImport } from './routes/api.public-theses'
 import { Route as ApiPublicYearCandlesRouteImport } from './routes/api.public-year-candles'
 import { Route as ApiSnapshotRouteImport } from './routes/api.snapshot'
 import { Route as ApiStreamRouteImport } from './routes/api.stream'
@@ -46,6 +47,7 @@ import { Route as BriefsDateRouteImport } from './routes/briefs.$date'
 import { Route as BriefsFeedDotxmlRouteImport } from './routes/briefs.feed[.]xml'
 import { Route as ConnectAgentRouteImport } from './routes/connect.agent'
 import { Route as ConnectGuideRouteImport } from './routes/connect.guide'
+import { Route as DdSlugRouteImport } from './routes/dd.$slug'
 import { Route as OptionsSymbolRouteImport } from './routes/options.$symbol'
 import { Route as ApiAgentLoginsExchangeRouteImport } from './routes/api.agent-logins.exchange'
 import { Route as ApiAuthSplatRouteImport } from './routes/api.auth.$'
@@ -183,6 +185,11 @@ const ApiPublicSymbolSearchRoute = ApiPublicSymbolSearchRouteImport.update({
   path: '/api/public-symbol-search',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicThesesRoute = ApiPublicThesesRouteImport.update({
+  id: '/api/public-theses',
+  path: '/api/public-theses',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicYearCandlesRoute = ApiPublicYearCandlesRouteImport.update({
   id: '/api/public-year-candles',
   path: '/api/public-year-candles',
@@ -236,6 +243,11 @@ const ConnectAgentRoute = ConnectAgentRouteImport.update({
 const ConnectGuideRoute = ConnectGuideRouteImport.update({
   id: '/connect/guide',
   path: '/connect/guide',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DdSlugRoute = DdSlugRouteImport.update({
+  id: '/dd/$slug',
+  path: '/dd/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OptionsSymbolRoute = OptionsSymbolRouteImport.update({
@@ -298,6 +310,7 @@ export interface FileRoutesByFullPath {
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
+  '/api/public-theses': typeof ApiPublicThesesRoute
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
@@ -307,6 +320,7 @@ export interface FileRoutesByFullPath {
   '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
   '/connect/agent': typeof ConnectAgentRoute
   '/connect/guide': typeof ConnectGuideRoute
+  '/dd/$slug': typeof DdSlugRoute
   '/options/$symbol': typeof OptionsSymbolRoute
   '/authorize/': typeof AuthorizeIndexRoute
   '/briefs/': typeof BriefsIndexRoute
@@ -341,6 +355,7 @@ export interface FileRoutesByTo {
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
+  '/api/public-theses': typeof ApiPublicThesesRoute
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
@@ -350,6 +365,7 @@ export interface FileRoutesByTo {
   '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
   '/connect/agent': typeof ConnectAgentRoute
   '/connect/guide': typeof ConnectGuideRoute
+  '/dd/$slug': typeof DdSlugRoute
   '/options/$symbol': typeof OptionsSymbolRoute
   '/authorize': typeof AuthorizeIndexRoute
   '/briefs': typeof BriefsIndexRoute
@@ -387,6 +403,7 @@ export interface FileRoutesById {
   '/api/public-snapshot': typeof ApiPublicSnapshotRoute
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
+  '/api/public-theses': typeof ApiPublicThesesRoute
   '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
@@ -396,6 +413,7 @@ export interface FileRoutesById {
   '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
   '/connect/agent': typeof ConnectAgentRoute
   '/connect/guide': typeof ConnectGuideRoute
+  '/dd/$slug': typeof DdSlugRoute
   '/options/$symbol': typeof OptionsSymbolRoute
   '/authorize/': typeof AuthorizeIndexRoute
   '/briefs/': typeof BriefsIndexRoute
@@ -433,6 +451,7 @@ export interface FileRouteTypes {
     | '/api/public-snapshot'
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
+    | '/api/public-theses'
     | '/api/public-year-candles'
     | '/api/snapshot'
     | '/api/stream'
@@ -442,6 +461,7 @@ export interface FileRouteTypes {
     | '/briefs/feed.xml'
     | '/connect/agent'
     | '/connect/guide'
+    | '/dd/$slug'
     | '/options/$symbol'
     | '/authorize/'
     | '/briefs/'
@@ -476,6 +496,7 @@ export interface FileRouteTypes {
     | '/api/public-snapshot'
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
+    | '/api/public-theses'
     | '/api/public-year-candles'
     | '/api/snapshot'
     | '/api/stream'
@@ -485,6 +506,7 @@ export interface FileRouteTypes {
     | '/briefs/feed.xml'
     | '/connect/agent'
     | '/connect/guide'
+    | '/dd/$slug'
     | '/options/$symbol'
     | '/authorize'
     | '/briefs'
@@ -521,6 +543,7 @@ export interface FileRouteTypes {
     | '/api/public-snapshot'
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
+    | '/api/public-theses'
     | '/api/public-year-candles'
     | '/api/snapshot'
     | '/api/stream'
@@ -530,6 +553,7 @@ export interface FileRouteTypes {
     | '/briefs/feed.xml'
     | '/connect/agent'
     | '/connect/guide'
+    | '/dd/$slug'
     | '/options/$symbol'
     | '/authorize/'
     | '/briefs/'
@@ -564,6 +588,7 @@ export interface RootRouteChildren {
   ApiPublicSnapshotRoute: typeof ApiPublicSnapshotRoute
   ApiPublicSymbolEvidenceRoute: typeof ApiPublicSymbolEvidenceRoute
   ApiPublicSymbolSearchRoute: typeof ApiPublicSymbolSearchRoute
+  ApiPublicThesesRoute: typeof ApiPublicThesesRoute
   ApiPublicYearCandlesRoute: typeof ApiPublicYearCandlesRoute
   ApiSnapshotRoute: typeof ApiSnapshotRoute
   ApiStreamRoute: typeof ApiStreamRoute
@@ -572,6 +597,7 @@ export interface RootRouteChildren {
   BriefsFeedDotxmlRoute: typeof BriefsFeedDotxmlRoute
   ConnectAgentRoute: typeof ConnectAgentRoute
   ConnectGuideRoute: typeof ConnectGuideRoute
+  DdSlugRoute: typeof DdSlugRoute
   OptionsSymbolRoute: typeof OptionsSymbolRoute
   BriefsIndexRoute: typeof BriefsIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -764,6 +790,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicSymbolSearchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public-theses': {
+      id: '/api/public-theses'
+      path: '/api/public-theses'
+      fullPath: '/api/public-theses'
+      preLoaderRoute: typeof ApiPublicThesesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public-year-candles': {
       id: '/api/public-year-candles'
       path: '/api/public-year-candles'
@@ -839,6 +872,13 @@ declare module '@tanstack/react-router' {
       path: '/connect/guide'
       fullPath: '/connect/guide'
       preLoaderRoute: typeof ConnectGuideRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dd/$slug': {
+      id: '/dd/$slug'
+      path: '/dd/$slug'
+      fullPath: '/dd/$slug'
+      preLoaderRoute: typeof DdSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/options/$symbol': {
@@ -950,6 +990,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSnapshotRoute: ApiPublicSnapshotRoute,
   ApiPublicSymbolEvidenceRoute: ApiPublicSymbolEvidenceRoute,
   ApiPublicSymbolSearchRoute: ApiPublicSymbolSearchRoute,
+  ApiPublicThesesRoute: ApiPublicThesesRoute,
   ApiPublicYearCandlesRoute: ApiPublicYearCandlesRoute,
   ApiSnapshotRoute: ApiSnapshotRoute,
   ApiStreamRoute: ApiStreamRoute,
@@ -958,6 +999,7 @@ const rootRouteChildren: RootRouteChildren = {
   BriefsFeedDotxmlRoute: BriefsFeedDotxmlRoute,
   ConnectAgentRoute: ConnectAgentRoute,
   ConnectGuideRoute: ConnectGuideRoute,
+  DdSlugRoute: DdSlugRoute,
   OptionsSymbolRoute: OptionsSymbolRoute,
   BriefsIndexRoute: BriefsIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

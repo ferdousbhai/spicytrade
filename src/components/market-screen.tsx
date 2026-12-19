@@ -15,9 +15,18 @@ import {
   TableRow,
 } from '#/components/ui/table'
 import { equitySymbolFromModelText } from '../domain/instrument'
+import { symbolPagePath, thesisPagePath } from '../domain/site'
+import {
+  latestThesisCheckIn,
+  THESIS_UPDATE_LABELS,
+  thesisScoreboard,
+  type PublicThesesResponse,
+  type ThesisWithUpdates,
+  type WatchingSetup,
+} from '../domain/thesis'
 import { RecommendationCard } from './brief-card'
 import { cn } from '#/lib/utils'
-import { type BriefRecommendation, type BriefWatch, type DailyBrief } from '../domain/brief'
+import { BRIEF_DIRECTION_LABELS, type BriefRecommendation, type BriefWatch, type DailyBrief } from '../domain/brief'
 import {
   catalystCountdown,
   catalystKindName,
@@ -598,6 +607,113 @@ function CatalystRunway({
   )
 }
 
+/** A durable active thesis for this symbol, shown in the Watch focus inspector across days. */
+function ActiveThesisFocusSection({
+  spyPrice,
+  thesis,
+  ticker,
+  today,
+}: {
+  spyPrice?: number
+  thesis: ThesisWithUpdates
+  ticker: Ticker
+  today: string
+}) {
+  const score = thesisScoreboard(thesis, ticker.price, spyPrice, today)
+  const checkIn = latestThesisCheckIn(thesis.updates)
+  return (
+    <section aria-labelledby="focus-recommendation-title" className="focus-recommendation">
+      <header className="focus-eyebrow">
+        <h3 id="focus-recommendation-title">
+          Active DD · <time dateTime={thesis.openedDate}>{formatCalendarDay(thesis.openedDate)}</time>
+        </h3>
+        <a className="focus-dd-link" href={thesisPagePath(thesis.id)}>Full dossier →</a>
+      </header>
+      <div className="brief-card">
+        <div className="brief-card-head">
+          <a className="trade-line trade-link" href={thesisPagePath(thesis.id)}>{thesis.trade}</a>
+          <div className="brief-card-tags">
+            <span className="brief-dir-pill" data-direction={thesis.direction}>
+              {BRIEF_DIRECTION_LABELS[thesis.direction]}
+            </span>
+            {thesis.horizon && <span className="brief-horizon-pill">{thesis.horizon}</span>}
+          </div>
+        </div>
+        {(score.entryPrice !== undefined || score.underlyingMovePercent !== undefined) && (
+          <div className="thesis-score-strip">
+            {score.entryPrice !== undefined && (
+              <span className="thesis-score-metric">
+                <em>Entry</em>
+                <strong>{formatMarketPrice(score.entryPrice)}</strong>
+              </span>
+            )}
+            {score.underlyingMovePercent !== undefined && (
+              <span className="thesis-score-metric">
+                <em>Move</em>
+                <strong data-tone={score.tone}>{formatSignedMetric(score.underlyingMovePercent, '%')}</strong>
+              </span>
+            )}
+            {score.excessVsSpyPercent !== undefined && (
+              <span className="thesis-score-metric">
+                <em>vs SPY</em>
+                <strong data-tone={changeTone(score.excessVsSpyPercent)}>
+                  {formatSignedMetric(score.excessVsSpyPercent, '%')}
+                </strong>
+              </span>
+            )}
+          </div>
+        )}
+        {(thesis.variant || thesis.killSwitch) && (
+          <dl className="brief-dossier">
+            {thesis.variant && (
+              <div data-kind="variant">
+                <dt>Variant view</dt>
+                <dd>{thesis.variant}</dd>
+              </div>
+            )}
+            {thesis.killSwitch && (
+              <div data-kind="kill-switch">
+                <dt>Kill switch</dt>
+                <dd>{thesis.killSwitch}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+        {checkIn && (
+          <div className="thesis-checkin" data-kind={checkIn.kind}>
+            <span className="thesis-checkin-tag">
+              {THESIS_UPDATE_LABELS[checkIn.kind]} ·{' '}
+              <time dateTime={checkIn.marketDate}>{formatCalendarDay(checkIn.marketDate)}</time>
+            </span>
+            <p>{checkIn.note}</p>
+          </div>
+        )}
+      </div>
+      <Disclaimer className="focus-disclaimer" />
+    </section>
+  )
+}
+
+/** Persistent Trigger Radar setup for this symbol when it sits on Watch. */
+function PersistentWatchFocusSection({ watch }: { watch: WatchingSetup }) {
+  return (
+    <section aria-labelledby="focus-watch-title" className="focus-watch">
+      <header className="focus-eyebrow">
+        <h3 id="focus-watch-title">
+          On watch since <time dateTime={watch.firstWatchedDate}>{formatCalendarDay(watch.firstWatchedDate)}</time>
+        </h3>
+        <a className="focus-dd-link" href={symbolPagePath(watch.symbol)}>DD Workbench →</a>
+      </header>
+      <p className="brief-watch-thesis">{watch.thesis}</p>
+      <p className="brief-watch-trigger">
+        <span>Trigger</span>
+        {watch.trigger}
+      </p>
+      <Disclaimer className="focus-disclaimer" />
+    </section>
+  )
+}
+
 /**
  * The trade the standing brief argues for this name, under that brief's date. Only the standing
  * brief is read: an older morning's call is in the brief archive, on the page of the day it was
@@ -1012,6 +1128,7 @@ export function MarketScreen({
   pinnedSymbols,
   brief,
   selected,
+  theses,
   tickers,
 }: {
   activeWatchlist: Watchlist
@@ -1021,6 +1138,7 @@ export function MarketScreen({
   pinnedSymbols: readonly string[]
   brief?: DailyBrief
   selected: Ticker
+  theses?: PublicThesesResponse
   tickers: readonly Ticker[]
 }) {
   const marketDay = marketDate()
@@ -1039,10 +1157,12 @@ export function MarketScreen({
   const wide = useMediaQuery(WIDE_VIEWPORT)
   const pinned = useMemo(() => new Set(pinnedSymbols), [pinnedSymbols])
   const briefSymbols = useMemo(() => new Set([
+    ...(theses?.active.map((entry) => entry.symbol) ?? []),
+    ...(theses?.watching.map((entry) => entry.symbol) ?? []),
     ...(brief?.recommendations.map((entry) => entry.symbol) ?? []),
     ...(brief?.watching?.map((entry) => entry.symbol) ?? []),
     ...(brief?.reviewed?.map((entry) => entry.symbol) ?? []),
-  ]), [brief])
+  ]), [brief, theses])
   const tickersBySymbol = useMemo(() => {
     const index = new Map<string, Ticker>()
     for (const ticker of tickers) {
@@ -1142,8 +1262,13 @@ export function MarketScreen({
   const pinnedTickers = useMemo(() => tickers.filter((ticker) => pinned.has(ticker.symbol)), [pinned, tickers])
   const selectedVerdict = volatilityVerdict(selected)
   const selectedAsset = assetLabel(selected)
-  const briefRecommendation = brief?.recommendations.find((recommendation) => recommendation.symbol === selected.symbol)
-  const briefWatch = briefRecommendation ? undefined : brief?.watching?.find((entry) => entry.symbol === selected.symbol)
+  const spyPrice = tickersBySymbol.get('SPY')?.price
+  const activeThesis = theses?.active.find((entry) => entry.symbol === selected.symbol)
+  const persistentWatch = activeThesis ? undefined : theses?.watching.find((entry) => entry.symbol === selected.symbol)
+  const briefRecommendation = activeThesis ? undefined : brief?.recommendations.find((recommendation) => recommendation.symbol === selected.symbol)
+  const briefWatch = (activeThesis || persistentWatch || briefRecommendation)
+    ? undefined
+    : brief?.watching?.find((entry) => entry.symbol === selected.symbol)
   const selectedTape = focusTape(selected, marketDay)
   // Two ages, because they are two facts: the quote moves with the market, while the provider
   // recomputes volatility and liquidity on its own schedule and can leave them hours behind.
@@ -1186,6 +1311,7 @@ export function MarketScreen({
               <div className="selected-title-row">
                 <h2 className="selected-symbol" id="selected-instrument-title">{selected.symbol}</h2>
                 {selectedAsset && <span className="asset-chip">{selectedAsset}</span>}
+                <a className="focus-workbench-link" href={symbolPagePath(selected.symbol)}>DD Workbench →</a>
               </div>
               <p>{issuerName(selected.name)}</p>
             </div>
@@ -1225,6 +1351,10 @@ export function MarketScreen({
               in styles.css). One column stacks it above the numbers; the wide layout puts the
               numbers in a band beside the instrument instead. */}
           <div className="focus-flow">
+            {activeThesis && (
+              <ActiveThesisFocusSection spyPrice={spyPrice} thesis={activeThesis} ticker={selected} today={marketDay} />
+            )}
+            {persistentWatch && <PersistentWatchFocusSection watch={persistentWatch} />}
             {brief && briefRecommendation && <RecommendationSection marketDate={brief.marketDate} recommendation={briefRecommendation} />}
             {brief && briefWatch && <WatchSetupSection marketDate={brief.marketDate} watch={briefWatch} />}
             <CatalystRunway

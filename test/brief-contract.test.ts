@@ -79,3 +79,42 @@ it('accepts exact envelope boundaries and refuses the next unit without truncati
     { ...submission, links: [{ ...link, snippet: link.snippet + 'x' }] },
   ]) expect(DailyBriefSubmissionSchema.safeParse(changed).success).toBe(false)
 })
+
+it('accepts additive thesis lifecycle fields (action, underlyingPrice, spyPrice, expired)', () => {
+  const lifecycleSubmission = {
+    expired: [{
+      reason: 'January calls expired out of the money.',
+      symbol: 'GRND',
+      trade: 'Buy GRND 15c 1/15/27',
+      underlyingPrice: 12.4,
+    }],
+    links: [],
+    marketDate: '2026-12-18',
+    model: 'gemini-3.1-pro',
+    recommendations: [
+      {
+        action: 'open' as const,
+        direction: 'bullish' as const,
+        symbol: 'CHWY',
+        thesis: 'Margin inflection.',
+        trade: 'Buy CHWY 30c 1/15/27',
+        underlyingPrice: 31.4,
+      },
+      {
+        action: 'close' as const,
+        symbol: 'ORCL',
+        thesis: 'Target reached.',
+        trade: 'Exit ORCL 180c/220c 1/15/27',
+        underlyingPrice: 210.25,
+      },
+    ],
+    reviewed: [],
+    spyPrice: 604.5,
+  }
+  expect(DailyBriefSubmissionSchema.parse(lifecycleSubmission)).toEqual(lifecycleSubmission)
+  expect(DailyBriefSubmissionSchema.safeParse({ ...lifecycleSubmission, spyPrice: 0 }).success).toBe(false)
+  expect(DailyBriefSubmissionSchema.safeParse({
+    ...lifecycleSubmission,
+    recommendations: [{ ...lifecycleSubmission.recommendations[0], underlyingPrice: -1 }],
+  }).success).toBe(false)
+})

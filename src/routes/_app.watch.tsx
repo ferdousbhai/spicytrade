@@ -45,6 +45,7 @@ function WatchView() {
     selected,
     selectionError,
     snapshotReady,
+    theses,
     tickers,
   } = useWorkspace()
   return (
@@ -71,6 +72,7 @@ function WatchView() {
           pinnedSymbols={favorites.pinnedSymbols}
           brief={brief}
           selected={selected}
+          theses={theses}
           tickers={tickers}
         />
       )}

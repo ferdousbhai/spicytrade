@@ -53,7 +53,7 @@ function AppShellPlaceholder() {
     <div className="app-viewport">
       <div className="app-shell">
         <header className="top-bar">
-          <a className="brand" href="/watch">
+          <a className="brand" href="/dd">
             <BrandMark />
           </a>
         </header>

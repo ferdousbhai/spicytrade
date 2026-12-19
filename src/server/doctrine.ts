@@ -168,6 +168,9 @@ What is not obvious from the tool list:
   reader's calendar, or one passage quoted from a page and kept under a symbol. The server
   re-reads each cited page and refuses anything absent from that text; a repeat refreshes what
   is stored rather than duplicating it.
+- \`read_theses\` reads durable DD theses with chronological monitoring check-ins (opened, hold,
+  closed, expired), entry/exit prices vs SPY, and persistent setups on watch with entry triggers.
+  Filter by status (active, closed, expired, or all), symbol, or slug.
 - \`read_daily_brief\` is the standing DD: high-conviction plays (with variant view and kill switch),
   setups on watch with entry triggers, names reviewed and passed on, and primary links, as the site shows them, or
   with a before date the earlier issue. It is prior work argued here, not a

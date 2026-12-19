@@ -1,7 +1,7 @@
 import { errorName, toError } from '../domain/failure'
-import { BRIEF_ARCHIVE_PATH, briefPagePath, SITE_ORIGIN, symbolPagePath } from '../domain/site'
+import { BRIEF_ARCHIVE_PATH, briefPagePath, SITE_ORIGIN, symbolPagePath, thesisPagePath } from '../domain/site'
 import { type AppEnv } from './env'
-import { readBriefArchive, readSymbolPageSymbols } from './public-pages'
+import { readBriefArchive, readSymbolPageSymbols, readThesisPageSlugs } from './public-pages'
 
 /**
  * The public, account-free pages a crawler may index that exist whatever the store holds.
@@ -37,9 +37,14 @@ function renderSitemap(paths: readonly string[]): string {
  */
 export async function sitemapResponse(env: AppEnv): Promise<Response> {
   try {
-    const [briefs, symbols] = await Promise.all([readBriefArchive(env), readSymbolPageSymbols(env)])
+    const [briefs, theses, symbols] = await Promise.all([
+      readBriefArchive(env),
+      readThesisPageSlugs(env),
+      readSymbolPageSymbols(env),
+    ])
     return new Response(renderSitemap([
       ...STATIC_PUBLIC_PAGES,
+      ...theses.map(thesisPagePath),
       ...briefs.map((brief) => briefPagePath(brief.marketDate)),
       ...symbols.map(symbolPagePath),
     ]), {

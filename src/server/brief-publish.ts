@@ -3,11 +3,13 @@ import { type DailyBrief, type DailyBriefSubmission } from '../domain/brief'
 import { publishDailyBrief } from './daily-brief-store'
 import { type AppEnv } from './env'
 import { internalWatchlistWriter } from './internal-watchlist'
+import { syncThesesFromBrief } from './thesis-store'
 
-/** Distinct symbols named anywhere in a published brief: recommendations, watching, then reviewed. */
-function briefSymbols(brief: Pick<DailyBrief, 'recommendations' | 'reviewed' | 'watching'>): string[] {
+/** Distinct symbols named anywhere in a published brief: recommendations, expired, watching, then reviewed. */
+function briefSymbols(brief: Pick<DailyBrief, 'expired' | 'recommendations' | 'reviewed' | 'watching'>): string[] {
   return [...new Set([
     ...brief.recommendations.map((recommendation) => recommendation.symbol),
+    ...(brief.expired ?? []).map((entry) => entry.symbol),
     ...(brief.watching ?? []).map((entry) => entry.symbol),
     ...(brief.reviewed ?? []).map((review) => review.symbol),
   ])]
@@ -28,6 +30,9 @@ export async function publishBrief(
 ): Promise<Pick<DailyBrief, 'id' | 'publishedAt'>> {
   if (!env.DB) throw new Error('BriefPublisher:store-unavailable')
   const brief = await publishDailyBrief(env.DB, submission, now)
+  // Materialize durable theses, monitoring logs, and trigger-radar setups from the published brief
+  // before returning so `/dd` and `/dd/$slug` immediately reflect the new run.
+  await syncThesesFromBrief(env.DB, brief, now)
   const symbols = briefSymbols(brief)
   let watchlistAdmitted = 0
   if (symbols.length > 0) {

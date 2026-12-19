@@ -9,7 +9,9 @@ import { selectLiveMarketSymbols, type SnapshotAudience } from '../data/collecti
 import { type DailyBrief } from '../domain/brief'
 import { type Catalyst } from '../domain/catalyst'
 import { mostActiveSymbol, type PublicSymbolLookup, type Ticker, type Watchlist } from '../domain/market'
+import { type PublicThesesResponse } from '../domain/thesis'
 import { useLiveMarket } from '../data/live-market'
+import { useTheses } from '../data/theses'
 import { useAudienceMarket } from '../data/use-audience-market'
 import { useWorkspaceFavorites } from '../data/use-workspace-favorites'
 import { hasWebMcpRegistry } from '../lib/webmcp'
@@ -40,6 +42,7 @@ type Workspace = {
   selected?: Ticker
   selectionError?: string
   snapshotReady: boolean
+  theses?: PublicThesesResponse
   tickers: readonly Ticker[]
   viewer: Viewer | null
 }
@@ -87,6 +90,7 @@ export function SpiceApp() {
   const router = useRouter()
   const matchRoute = useMatchRoute()
   const market = useAudienceMarket(audience)
+  const thesesRead = useTheses()
   const { chooseSymbol: saveSelectedSymbol, preference, snapshot, tickers } = market
   const favorites = useWorkspaceFavorites(viewer?.id, preference)
   const snapshotReady = Boolean(snapshot)
@@ -147,6 +151,7 @@ export function SpiceApp() {
     selected,
     selectionError: market.selectionError,
     snapshotReady,
+    theses: thesesRead.data,
     tickers,
     viewer,
   }), [
@@ -161,6 +166,7 @@ export function SpiceApp() {
     selected,
     snapshot?.brief,
     snapshotReady,
+    thesesRead.data,
     tickers,
     viewer,
   ])
@@ -208,8 +214,8 @@ export function SpiceApp() {
           </main>
         </div>
         <nav aria-label="Primary navigation" className="bottom-nav items-center text-muted-foreground">
-          <PrimaryLink icon={<Gauge />} label="Watch" to={WATCH_PATH} />
           <PrimaryLink icon={<Newspaper />} label="DD" to="/dd" />
+          <PrimaryLink icon={<Gauge />} label="Watch" to={WATCH_PATH} />
           <PrimaryLink icon={<Plug />} label="Connect" to="/connect" />
         </nav>
       </div>

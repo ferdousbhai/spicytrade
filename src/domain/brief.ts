@@ -65,8 +65,12 @@ const BriefTextSchema = (maxLength: number) => z.string()
   .regex(/\S/, 'blank')
   .regex(/^\P{Cc}*$/u, 'control character')
 
+const BRIEF_RECOMMENDATION_ACTIONS = ['open', 'close'] as const
+
 export const BriefRecommendationSchema = z.strictObject({
   symbol: EquitySymbolSchema,
+  /** Explicit lifecycle transition; absent on legacy briefs, where omitted direction implies `close`. */
+  action: z.enum(BRIEF_RECOMMENDATION_ACTIONS).optional(),
   /** Absent on an exit: closing a position is not a view on where the stock goes. */
   direction: z.enum(BRIEF_DIRECTIONS).optional(),
   /** The brief's one-line trade, as the producer rendered it from the legs it keeps. */
@@ -77,6 +81,8 @@ export const BriefRecommendationSchema = z.strictObject({
   variant: BriefTextSchema(MAX_VARIANT_LENGTH).optional(),
   /** Falsifiable event or metric that invalidates the thesis; absent on exits and legacy briefs. */
   killSwitch: BriefTextSchema(MAX_KILL_SWITCH_LENGTH).optional(),
+  /** Underlying price at publication, recorded on the durable thesis entry/exit; optional for legacy briefs. */
+  underlyingPrice: z.number().finite().positive().optional(),
   /** Markdown, rendered by the site's own subset renderer; never HTML. */
   thesis: z.string().min(1).max(MAX_THESIS_LENGTH),
 })
@@ -123,13 +129,25 @@ const BriefReviewSchema = z.strictObject({
   reason: BriefTextSchema(MAX_BRIEF_REVIEW_REASON_LENGTH),
 })
 
+/** Option thesis closed by contract expiration rather than an active exit trade. */
+export const BriefExpiredSchema = z.strictObject({
+  symbol: EquitySymbolSchema,
+  trade: z.string().min(1).max(MAX_TRADE_LABEL_LENGTH),
+  reason: BriefTextSchema(MAX_BRIEF_REVIEW_REASON_LENGTH),
+  underlyingPrice: z.number().finite().positive().optional(),
+})
+
 /** What the producer submits. The id and the instant are assigned at the publish boundary. */
 export const DailyBriefSubmissionSchema = z.strictObject({
   marketDate: IsoDateSchema,
   /** The model that produced it, as the producer's runtime names it. */
   model: z.string().min(1).max(MAX_BRIEF_MODEL_LENGTH),
+  /** SPY benchmark price at publication for thesis excess-return tracking; optional for legacy briefs. */
+  spyPrice: z.number().finite().positive().optional(),
   links: z.array(BriefLinkSchema).max(MAX_BRIEF_LINKS),
   recommendations: z.array(BriefRecommendationSchema).max(MAX_BRIEF_RECOMMENDATIONS),
+  /** Option theses retired by expiration on this market date; absent on legacy briefs. */
+  expired: z.array(BriefExpiredSchema).max(MAX_BRIEF_RECOMMENDATIONS).optional(),
   /** Asymmetric setups waiting on a concrete entry trigger; absent on legacy briefs. */
   watching: z.array(BriefWatchSchema).max(MAX_BRIEF_WATCHING).optional(),
   /** Absent on every brief stored before reviews were sent. */
@@ -146,6 +164,7 @@ export function dailyBriefId(marketDate: string): string {
   return `brief-${marketDate}`
 }
 
+export type BriefExpired = z.infer<typeof BriefExpiredSchema>
 export type BriefRecommendation = z.infer<typeof BriefRecommendationSchema>
 export type BriefWatch = z.infer<typeof BriefWatchSchema>
 export type DailyBriefSubmission = z.infer<typeof DailyBriefSubmissionSchema>

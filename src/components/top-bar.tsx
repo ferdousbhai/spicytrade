@@ -165,7 +165,7 @@ function ViewerMenu({ viewerImage, viewerName }: { viewerImage?: string; viewerN
       const { authClient } = await import('../data/auth-client')
       const result = await authClient.signOut()
       if (result.error) throw new Error('sign-out refused')
-      window.location.assign('/watch')
+      window.location.assign('/dd')
     } catch {
       setPhase('failed')
     }
@@ -224,7 +224,7 @@ export function TopBar({
   const statusPinned = useRef(false)
   return (
     <header className="top-bar">
-      <Link aria-label={HOME_LINK_LABEL} className="brand" to="/watch">
+      <Link aria-label={HOME_LINK_LABEL} className="brand" to="/dd">
         <BrandMark />
       </Link>
       <div className="top-actions">

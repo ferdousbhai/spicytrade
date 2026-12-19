@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { persistResearchCatalysts } from '../src/server/catalysts'
 import { publishDailyBrief } from '../src/server/daily-brief-store'
-import { readBriefArchive, readBriefPage, readSymbolPage, readSymbolPageSymbols } from '../src/server/public-pages'
+import { readBriefArchive, readBriefPage, readSymbolPage, readSymbolPageSymbols, readThesisPage } from '../src/server/public-pages'
 import { sitemapResponse } from '../src/server/sitemap'
+import { syncThesesFromBrief } from '../src/server/thesis-store'
 import { type AppEnv } from '../src/server/env'
 import { persistTastytradeMarketSnapshot } from '../src/server/tastytrade-market-store'
 import { unsupportedDatabase } from './fake-d1'
@@ -167,12 +168,17 @@ describe('brief page reads', () => {
 })
 
 describe('sitemap', () => {
-  it('lists the static pages, every brief page and every symbol the snapshot shows', async () => {
+  it('lists the static pages, every thesis dossier, every brief page and every symbol the snapshot shows', async () => {
     await seedMarket()
     await publishDailyBrief(store.database, { ...submission, marketDate: '2026-08-12' }, new Date('2026-08-12T13:35:00.000Z'))
-    await publishDailyBrief(store.database, submission, new Date('2026-08-13T13:35:00.000Z'))
+    const latestBrief = await publishDailyBrief(store.database, submission, new Date('2026-08-13T13:35:00.000Z'))
+    await syncThesesFromBrief(store.database, latestBrief, NOW)
 
     await expect(readSymbolPageSymbols(env)).resolves.toEqual(['BRK/B', 'NVDA'])
+    const thesisPage = await readThesisPage(env, 'nvda-2026-08-13', NOW)
+    expect(thesisPage?.thesis.symbol).toBe('NVDA')
+    expect(thesisPage?.ticker?.price).toBe(204.5)
+
     const response = await sitemapResponse(env)
     expect(response.status).toBe(200)
     expect(response.headers.get('Content-Type')).toBe('application/xml; charset=utf-8')
@@ -184,6 +190,7 @@ describe('sitemap', () => {
       'https://spicy.trade/disclosures',
       'https://spicy.trade/terms',
       'https://spicy.trade/privacy',
+      'https://spicy.trade/dd/nvda-2026-08-13',
       'https://spicy.trade/briefs/2026-08-13',
       'https://spicy.trade/briefs/2026-08-12',
       'https://spicy.trade/options/BRK%2FB',

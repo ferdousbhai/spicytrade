@@ -10,6 +10,7 @@ import {
   MCP_PATH,
   SITE_NAME,
   symbolPagePath,
+  thesisPagePath,
 } from '../domain/site'
 import { SPICE_GUIDE } from './doctrine'
 import { MCP_SERVER_CARD_PATH } from './mcp-server-card'
@@ -57,11 +58,13 @@ server's own guards decide what is admissible.
 - [Symbol search](${at('/api/public-symbol-search')}): \`?q=\` one ticker or company name; a resolved name may be added to the tracked watchlist.
 - [Catalysts](${at('/api/public-catalysts')}): \`?symbol=\` dated events for one symbol, with sources.
 - [Brief archive](${at('/api/public-daily-briefs')}): \`?before=YYYY-MM-DD\` the latest daily brief published before that market date.
+- [Living DD theses](${at('/api/public-theses')}): Active theses with monitoring timelines, trigger-radar setups on watch, and closed track record.
 
 ## Pages
 
 - [Watch](${at('/watch')}): The market table and one symbol's detail.
-- [DD](${at('/dd')}): The latest daily options DD: high-conviction plays, setups on watch with entry triggers, names passed on, and primary links.
+- [DD](${at('/dd')}): The living DD hub: active high-conviction theses tracked over time, setups on watch with entry triggers, closed track record, and latest daily digest.
+- [Thesis dossiers](${at('/sitemap.xml')}): One permanent server-rendered page per DD thesis at \`${thesisPagePath('symbol-YYYY-MM-DD')}\` -- variant view, kill switch, live scoreboard, monitoring timeline, payoff calculator, and evidence.
 - [DD & brief archive](${at(BRIEF_ARCHIVE_PATH)}): Every published daily issue by market date, server-rendered, linking to one page per issue at \`${briefPagePath('YYYY-MM-DD')}\`.
 - [Brief Atom feed](${at(BRIEF_FEED_PATH)}): Atom 1.0 feed of published daily options briefs.
 - [Symbol pages](${at('/sitemap.xml')}): One server-rendered page per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- price, IV rank and percentile, volatility, liquidity, and stored catalysts; the sitemap lists them all.
