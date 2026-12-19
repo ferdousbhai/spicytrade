@@ -1870,6 +1870,7 @@ body::after {
 .dd-financials-table th:first-child { text-align: left; padding-left: 0; }
 .dd-financials-table tbody th { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; font-weight: 600; color: var(--text); }
 .dd-financials-table tbody th small { color: var(--ink-faint); font-size: 10px; font-weight: 400; }
+.dd-financials-table tbody td small { display: block; color: var(--ink-faint); font-size: 10px; font-weight: 400; }
 .dd-financials-table td[data-tone="up"] { color: var(--up); }
 .dd-financials-table td[data-tone="down"] { color: var(--down); }
 

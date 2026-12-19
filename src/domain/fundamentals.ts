@@ -40,6 +40,7 @@ export const FinancialPeriodSchema = z.strictObject({
   operatingIncome: z.number().finite().optional(),
   operatingMarginPercent: z.number().finite().optional(),
   revenue: z.number().finite().optional(),
+  revenueLabel: z.literal('operating revenue').optional(),
   revenueYoyPercent: z.number().finite().optional(),
   shareCountYoyPercent: z.number().finite().optional(),
   totalDebt: z.number().finite().optional(),

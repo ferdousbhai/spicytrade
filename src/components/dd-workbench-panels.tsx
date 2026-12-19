@@ -115,13 +115,16 @@ function PriceRegimeStrip({ regime }: { regime: PriceRegimeSummary | null }) {
 }
 
 function FinancialsTable({ periods }: { periods: readonly FinancialPeriod[] }) {
+  const revenueRows = periods.filter((row) => row.revenue !== undefined)
+  const allOperatingRevenue = revenueRows.length > 0 && revenueRows.every((row) => row.revenueLabel === 'operating revenue')
+
   return (
     <div className="dd-table-wrap">
       <table className="dd-financials-table">
         <thead>
           <tr>
             <th scope="col">Period</th>
-            <th scope="col">Revenue</th>
+            <th scope="col">{allOperatingRevenue ? 'Operating revenue' : 'Revenue'}</th>
             <th scope="col">YoY</th>
             <th scope="col">Gross %</th>
             <th scope="col">Op %</th>
@@ -137,7 +140,10 @@ function FinancialsTable({ periods }: { periods: readonly FinancialPeriod[] }) {
                 <strong>{row.fiscalLabel}</strong>
                 <small>{row.endDate}</small>
               </th>
-              <td>{formatSignedUsd(row.revenue)}</td>
+              <td>
+                {formatSignedUsd(row.revenue)}
+                {!allOperatingRevenue && row.revenueLabel && <small>{row.revenueLabel}</small>}
+              </td>
               <td data-tone={toneOf(row.revenueYoyPercent)}>{formatSignedPct(row.revenueYoyPercent)}</td>
               <td>{formatPct(row.grossMarginPercent)}</td>
               <td data-tone={toneOf(row.operatingMarginPercent)}>{formatPct(row.operatingMarginPercent)}</td>

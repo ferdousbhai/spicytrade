@@ -117,6 +117,7 @@ const FUNDAMENTAL_FIELDS = [
   'netIncome',
   'operatingCashFlow',
   'operatingIncome',
+  'operatingRevenue',
   'totalDebt',
   'totalRevenue',
 ] as const

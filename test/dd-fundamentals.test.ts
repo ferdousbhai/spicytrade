@@ -1,6 +1,9 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { computePriceRegime } from '../src/domain/fundamentals'
+import { DdWorkbenchPanels } from '../src/components/dd-workbench-panels'
+import { computePriceRegime, type FinancialPeriod, type SymbolDdResearchResponse } from '../src/domain/fundamentals'
 import {
   parseSecCompanyFacts,
   parseSecSubmissions,
@@ -388,5 +391,87 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
     const ssr = await readStoredSymbolDdResearch(store.database, 'TSM', { livePrice: 200, now })
     expect(ssr.positioning.status).toBe('ready')
     expect(ssr.fundamentals.status).toBe('unfetched')
+  })
+
+  it('falls back to operatingRevenue labeled as operating revenue when totalRevenue is missing', () => {
+    const parsed = parseYahooPositioning({}, [
+      {
+        capitalExpenditure: -200_000_000,
+        date: '2026-09-30',
+        grossProfit: 1_500_000_000,
+        operatingCashFlow: 1_000_000_000,
+        operatingIncome: 1_200_000_000,
+        operatingRevenue: 3_000_000_000,
+      },
+      {
+        date: '2026-06-30',
+        grossProfit: 1_800_000_000,
+        operatingRevenue: 3_900_000_000,
+        totalRevenue: 4_000_000_000,
+      },
+    ])
+
+    expect(parsed?.adrQuarterly).toEqual([
+      {
+        capex: 200_000_000,
+        endDate: '2026-09-30',
+        fcfMarginPercent: 26.7,
+        fiscalLabel: "Q3 '26",
+        freeCashFlow: 800_000_000,
+        grossMarginPercent: 50,
+        grossProfit: 1_500_000_000,
+        operatingCashFlow: 1_000_000_000,
+        operatingIncome: 1_200_000_000,
+        operatingMarginPercent: 40,
+        revenue: 3_000_000_000,
+        revenueLabel: 'operating revenue',
+      },
+      {
+        endDate: '2026-06-30',
+        fiscalLabel: "Q2 '26",
+        grossMarginPercent: 45,
+        grossProfit: 1_800_000_000,
+        revenue: 4_000_000_000,
+      },
+    ])
+  })
+
+  it('labels the DD workbench financials column Operating revenue when ADR rows use the fallback', () => {
+    const renderWithAdr = (adrQuarterly: FinancialPeriod[]) => {
+      const initialResearch: SymbolDdResearchResponse = {
+        filings: { data: null, fetchedAt: null, status: 'unavailable' },
+        fundamentals: { data: null, fetchedAt: null, status: 'unavailable' },
+        positioning: {
+          data: {
+            adrQuarterly,
+            delayNote: 'Yahoo Finance',
+            estimates: [],
+            insiderTransactions: [],
+            ownership: {},
+            provider: 'yahoo-finance',
+            shortInterest: {},
+            valuation: {},
+          },
+          fetchedAt: '2026-12-19T12:00:00.000Z',
+          status: 'ready',
+        },
+        regime: null,
+        symbol: 'TSM',
+      }
+      return renderToStaticMarkup(createElement(DdWorkbenchPanels, { initialResearch, symbol: 'TSM' }))
+    }
+
+    const allFallback = renderWithAdr([
+      { endDate: '2026-09-30', fiscalLabel: "Q3 '26", revenue: 3_000_000_000, revenueLabel: 'operating revenue' },
+    ])
+    expect(allFallback).toContain('<th scope="col">Operating revenue</th>')
+    expect(allFallback).not.toContain('<small>operating revenue</small>')
+
+    const mixed = renderWithAdr([
+      { endDate: '2026-09-30', fiscalLabel: "Q3 '26", revenue: 3_000_000_000, revenueLabel: 'operating revenue' },
+      { endDate: '2026-06-30', fiscalLabel: "Q2 '26", revenue: 4_000_000_000 },
+    ])
+    expect(mixed).toContain('<th scope="col">Revenue</th>')
+    expect(mixed).toContain('<small>operating revenue</small>')
   })
 })

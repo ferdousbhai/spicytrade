@@ -218,6 +218,11 @@ describe('Yahoo quarterly fundamentals', () => {
             timestamp: [1782777600, 1790726400],
           },
           {
+            meta: { symbol: ['TSM'], type: ['quarterlyOperatingRevenue'] },
+            quarterlyOperatingRevenue: [point('2026-09-30', 989_920)],
+            timestamp: [1790726400],
+          },
+          {
             meta: { symbol: ['TSM'], type: ['quarterlyCapitalExpenditure'] },
             quarterlyCapitalExpenditure: [point('2026-06-30', -508), point('2026-09-30', -410)],
             timestamp: [1782777600, 1790726400],
@@ -229,13 +234,14 @@ describe('Yahoo quarterly fundamentals', () => {
     await expect(client.fundamentalsTimeSeries('TSM', PERIOD)).resolves.toEqual([
       // A reported zero is a value: this issuer has no debt, rather than none reported.
       { capitalExpenditure: -508, date: '2026-06-30', totalDebt: 0 },
-      { capitalExpenditure: -410, date: '2026-09-30' },
+      { capitalExpenditure: -410, date: '2026-09-30', operatingRevenue: 989_920 },
     ])
     expect(sent).toHaveLength(1)
     const query = sent[0]!.url.searchParams
     expect(query.get('period1')).toBe(String(Date.parse(PERIOD.period1) / 1_000))
     expect(query.get('type')?.split(',')).toEqual(expect.arrayContaining([
       'quarterlyCashCashEquivalentsAndShortTermInvestments',
+      'quarterlyOperatingRevenue',
       'quarterlyTotalRevenue',
     ]))
   })

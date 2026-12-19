@@ -183,7 +183,9 @@ function parseAdrFundamentals(raw: readonly YahooFundamentalsRow[] | undefined):
   for (const row of raw) {
     const endDate = toIsoDate(row.date)
     if (!endDate) continue
-    const revenue = finite(row.totalRevenue)
+    const totalRevenue = finite(row.totalRevenue)
+    const operatingRevenue = totalRevenue === undefined ? finite(row.operatingRevenue) : undefined
+    const revenue = totalRevenue ?? operatingRevenue
     const grossProfit = finite(row.grossProfit)
     const operatingIncome = finite(row.operatingIncome)
     const netIncome = finite(row.netIncome)
@@ -202,7 +204,10 @@ function parseAdrFundamentals(raw: readonly YahooFundamentalsRow[] | undefined):
       endDate,
       fiscalLabel: `Q${q} '${endDate.slice(2, 4)}`,
     }
-    if (revenue !== undefined) period.revenue = revenue
+    if (revenue !== undefined) {
+      period.revenue = revenue
+      if (operatingRevenue !== undefined) period.revenueLabel = 'operating revenue'
+    }
     if (grossProfit !== undefined) period.grossProfit = grossProfit
     if (revenue && revenue > 0 && grossProfit !== undefined) {
       period.grossMarginPercent = roundOne((grossProfit / revenue) * 100)
