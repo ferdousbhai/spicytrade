@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { toError } from '../src/domain/failure'
 import { readBoundedJson, readBoundedText } from '../src/server/bounded-response'
-import { boundedYahooFetch } from '../src/server/yahoo-finance-transport'
+import { createYahooFinanceClient } from '../src/server/yahoo-finance-client'
 
 describe('bounded upstream response reader', () => {
   it('reads within the byte boundary and parses JSON', async () => {
@@ -45,11 +45,11 @@ describe('bounded upstream response reader', () => {
     expect(message.length).toBeLessThan(80)
   })
 
-  it('bounds Yahoo bodies before its client can buffer them', async () => {
+  it('bounds Yahoo bodies before its client parses them', async () => {
     const oversized = new Response('x'.repeat(2_000_001))
-    const fetchYahoo = boundedYahooFetch(async () => oversized)
+    const yahoo = createYahooFinanceClient(async () => oversized)
 
-    await expect(fetchYahoo('https://query1.finance.yahoo.com/test'))
+    await expect(yahoo.chart('AAPL', { interval: '1d', period1: '2026-08-13', period2: '2026-08-14' }))
       .rejects.toThrow('YahooFinance:response-too-large')
   })
 })

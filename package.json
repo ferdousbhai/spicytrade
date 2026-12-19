@@ -31,7 +31,6 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tasty-agent": "^7.1.0",
-    "yahoo-finance2": "4.0.6",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -44,7 +43,6 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.0.1",
     "cf": "1.0.0",
-    "esbuild": "^0.28.1",
     "jsdom": "^31.0.1",
     "oxlint": "1.97.0",
     "tailwindcss": "^4.3.3",

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type ChartResultArray } from 'yahoo-finance2/modules/chart'
 import { z } from 'zod'
 
 import { addDays } from '../src/domain/iso-date'
@@ -26,6 +25,7 @@ import {
 } from '../src/server/market-research-tools'
 import { normalizeStudies } from '../src/server/technical-studies'
 import { toolInputSchema } from '../src/server/tool-input-schema'
+import { type YahooChart } from '../src/server/yahoo-finance-client'
 
 const now = new Date('2026-08-14T12:00:00.000Z')
 
@@ -73,7 +73,7 @@ function chartDate(date: string): Date {
   return new Date(`${date}T13:30:00.000Z`)
 }
 
-function chartClient(quotes: ChartResultArray['quotes'], meta: JsonObject = {}) {
+function chartClient(quotes: YahooChart['quotes'], meta: JsonObject = {}) {
   return {
     chart: vi.fn().mockResolvedValue({
       meta: { currency: 'USD', exchangeName: 'NMS', symbol: 'AAPL', ...meta },

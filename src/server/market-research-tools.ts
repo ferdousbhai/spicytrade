@@ -1,5 +1,4 @@
 import { type AgentTool } from '../domain/agent-tool'
-import type { ChartResultArray } from 'yahoo-finance2/modules/chart'
 
 import { marketDate } from '../domain/catalyst'
 import { EquitySymbolSchema } from '../domain/instrument'
@@ -23,52 +22,14 @@ import {
 import { ResearchProviderError } from './research-provider'
 import { textResult } from './agent-tool-result'
 import { calculateStudies, normalizeStudies } from './technical-studies'
-import { boundedYahooFetch } from './yahoo-finance-transport'
 import { boundedInteger, CallerVisibleError } from './caller-visible-error'
-
-
-type ResearchYahooClient = {
-  chart(symbol: string, options: {
-    interval: '1d'
-    period1: string
-    period2: string
-  }): Promise<ChartResultArray>
-}
-
-let cachedYahooClient: Promise<ResearchYahooClient> | undefined
-
-/**
- * Yahoo is intentionally a credential-free, delayed secondary context source.
- * It never supplies executable quotes or contracts; tastytrade remains the order
- * boundary, and every result below carries provider, delay, and adjustment labels.
- *
- * Loaded lazily on the first `read_price_history` call so other MCP requests do not
- * parse yahoo-finance2, tough-cookie, and tldts on cold start.
- */
-async function buildYahooClient(): Promise<ResearchYahooClient> {
-  try {
-    const [{ default: createYahooFinance }, { default: chart }] = await Promise.all([
-      import('yahoo-finance2/createYahooFinance'),
-      import('yahoo-finance2/modules/chart'),
-    ])
-    const ResearchYahooFinance = createYahooFinance({ modules: { chart } })
-    return new ResearchYahooFinance({
-      fetch: boundedYahooFetch(),
-      queue: { concurrency: 2 },
-      suppressNotices: ['yahooSurvey'],
-      validation: { logErrors: false, logOptionsErrors: false },
-      versionCheck: false,
-    })
-  } catch (error) {
-    cachedYahooClient = undefined
-    throw error
-  }
-}
-
-function loadYahooClient(): Promise<ResearchYahooClient> {
-  cachedYahooClient ??= buildYahooClient()
-  return cachedYahooClient
-}
+import {
+  yahooChartUrl,
+  yahooFinance,
+  yahooSymbol,
+  type YahooChart,
+  type YahooFinanceClient,
+} from './yahoo-finance-client'
 
 function finite(value: number | null | undefined): number | undefined {
   return value !== null && value !== undefined && Number.isFinite(value) ? value : undefined
@@ -78,21 +39,6 @@ function normalizeSymbol(value: string): string {
   const symbol = EquitySymbolSchema.safeParse(value).data
   if (symbol === undefined) throw new CallerVisibleError('Market research symbol is invalid.')
   return symbol
-}
-
-/**
- * Yahoo renders a share class with a dash (`BRK-B`) where tastytrade uses a slash
- * (`BRK/B`). The translation lives here, at the one provider boundary that needs it;
- * every symbol spicytrade stores or returns stays in tastytrade symbology.
- */
-function yahooSymbol(symbol: string): string {
-  return symbol.replaceAll('/', '-')
-}
-
-function createYahooClient(): ResearchYahooClient {
-  return {
-    chart: async (symbol, options) => (await loadYahooClient()).chart(symbol, options),
-  }
 }
 
 const NO_SESSIONS_IN_WINDOW = 'Price history window contains no trading sessions.'
@@ -117,7 +63,7 @@ function historyDate(value: Date): string | undefined {
  * Rows missing any field are skipped rather than fatal; duplicate dates are fatal because they
  * would silently corrupt local aggregation and studies.
  */
-function normalizeChartQuote(quote: ChartResultArray['quotes'][number]): PriceHistoryRow | undefined {
+function normalizeChartQuote(quote: YahooChart['quotes'][number]): PriceHistoryRow | undefined {
   const date = historyDate(quote.date)
   const open = finite(quote.open)
   const high = finite(quote.high)
@@ -133,16 +79,12 @@ function normalizeChartQuote(quote: ChartResultArray['quotes'][number]): PriceHi
 }
 
 /**
- * The chart endpoint takes epoch seconds; the client converts a date string to them as
- * `Math.floor(new Date(value).getTime() / 1000)`. The source link repeats that conversion so it
- * is the request the client made, not a restatement of it in another unit.
+ * Yahoo is intentionally a credential-free, delayed secondary context source.
+ * It never supplies executable quotes or contracts; tastytrade remains the order
+ * boundary, and every result below carries provider, delay, and adjustment labels.
  */
-function yahooEpochSeconds(isoDate: string): number {
-  return Math.floor(Date.parse(isoDate) / 1_000)
-}
-
 export function createYahooPriceHistoryProvider(
-  client: Pick<ResearchYahooClient, 'chart'>,
+  client: Pick<YahooFinanceClient, 'chart'>,
 ): PriceHistoryProvider {
   return {
     async readDaily(symbol, range) {
@@ -155,21 +97,21 @@ export function createYahooPriceHistoryProvider(
         period1: range.startDate,
         period2: addDays(range.endDate, 1),
       }
-      let raw: ChartResultArray
+      let raw: YahooChart
       try {
         raw = await client.chart(providerSymbol, request)
       } catch {
         throw new ResearchProviderError('unavailable', 'yahoo')
       }
       const quotes = raw.quotes
-      if (!Array.isArray(quotes) || quotes.length > MAX_PRICE_HISTORY_PROVIDER_ROWS) return invalidHistory()
+      if (quotes.length > MAX_PRICE_HISTORY_PROVIDER_ROWS) return invalidHistory()
       // Yahoo answers a window with no sessions in it -- a weekend, a holiday -- with no bars at
       // all. That is a fact about the requested window, not a malformed response; bars that
       // arrive and are all unusable still are.
       if (!quotes.length) throw new CallerVisibleError(NO_SESSIONS_IN_WINDOW)
-      if (raw.meta?.symbol && raw.meta.symbol.toUpperCase() !== providerSymbol) return invalidHistory()
-      const currency = raw.meta?.currency
-      const exchange = raw.meta?.exchangeName
+      if (raw.meta.symbol && raw.meta.symbol.toUpperCase() !== providerSymbol) return invalidHistory()
+      const currency = raw.meta.currency
+      const exchange = raw.meta.exchangeName
       if (!currency || !exchange) return invalidHistory()
 
       const prices = quotes.flatMap((quote): PriceHistoryRow[] => {
@@ -180,20 +122,16 @@ export function createYahooPriceHistoryProvider(
       if (!prices.length) return invalidHistory()
       if (new Set(prices.map((row) => row.date)).size !== prices.length) return invalidHistory()
 
-      const source = new URL(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(providerSymbol)}`)
-      source.searchParams.set('interval', request.interval)
-      source.searchParams.set('period1', String(yahooEpochSeconds(request.period1)))
-      source.searchParams.set('period2', String(yahooEpochSeconds(request.period2)))
       return {
         adjustmentMethodology: 'OHLCV is split-adjusted; adjustedClose additionally applies dividend adjustments. Both are provider-calculated.',
         currency,
         delay: 'end-of-day',
         exchange,
-        name: raw.meta?.longName ?? raw.meta?.shortName,
+        name: raw.meta.longName ?? raw.meta.shortName ?? undefined,
         prices,
         provider: 'yahoo-finance-chart',
         skippedRowCount: quotes.length - prices.length,
-        sourceUrl: source.toString(),
+        sourceUrl: yahooChartUrl(providerSymbol, request).toString(),
         symbol,
       }
     },
@@ -330,7 +268,7 @@ export async function readPriceHistory(
 }
 
 export function createMarketResearchTools(): AgentTool<typeof PriceHistoryReadParameters>[] {
-  const provider = createYahooPriceHistoryProvider(createYahooClient())
+  const provider = createYahooPriceHistoryProvider(yahooFinance)
   return [{
     // The alignment sentence is the one thing a model cannot infer from the payload and must not
     // guess at: a study read one row out is worse than no study at all.

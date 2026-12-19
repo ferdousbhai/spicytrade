@@ -293,14 +293,13 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
     const rawSummary = {
       defaultKeyStatistics: {
         beta: 1.32,
-        dateShortInterest: new Date('2026-11-30T00:00:00.000Z'),
+        dateShortInterest: '2026-11-30T00:00:00.000Z',
         enterpriseToEbitda: 19.4,
         enterpriseToRevenue: 0.91,
         enterpriseValue: 11_400_000_000,
         forwardPE: 21.5,
         sharesShort: 17_200_000,
-        // yahoo-finance2 wraps sharesShortPriorMonth in a Unix-seconds Date object.
-        sharesShortPriorMonth: new Date(15_000_000 * 1000),
+        sharesShortPriorMonth: 15_000_000,
         shortPercentOfFloat: 0.1207,
         shortRatio: 3.86,
       },
@@ -318,7 +317,7 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
             filerName: 'CEO Jane Doe',
             filerRelation: 'Chief Executive Officer',
             shares: 50_000,
-            startDate: new Date('2026-12-05T00:00:00.000Z'),
+            startDate: '2026-12-05T00:00:00.000Z',
             transactionText: 'Open market purchase at price 25.40 per share.',
             value: 1_270_000,
           },
@@ -326,7 +325,7 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
             filerName: 'Sponsor Fund LP',
             filerRelation: '10% Owner',
             shares: 10_000_000,
-            startDate: new Date('2026-12-01T00:00:00.000Z'),
+            startDate: '2026-12-01T00:00:00.000Z',
             transactionText: 'Sale at price 24.00 per share.',
             value: 240_000_000,
           },
@@ -340,7 +339,7 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
     const adrSeries = [{
       capitalExpenditure: -100_000_000,
       cashAndCashEquivalents: 2_000_000_000,
-      date: new Date('2026-09-30T00:00:00.000Z'),
+      date: '2026-09-30',
       grossProfit: 1_800_000_000,
       operatingCashFlow: 900_000_000,
       operatingIncome: 1_100_000_000,

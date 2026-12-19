@@ -14,7 +14,13 @@ import {
 import { EquitySymbolSchema } from '../domain/instrument'
 import { addDays, isValidIsoDate } from '../domain/iso-date'
 import { DD_FAILED_RETRY_MS, DD_REFRESH_RUN_BUDGET_MS } from './sec-edgar'
-import { boundedYahooFetch } from './yahoo-finance-transport'
+import {
+  yahooFinance,
+  yahooSymbol,
+  type YahooFinanceClient,
+  type YahooFundamentalsRow,
+  type YahooQuoteSummary,
+} from './yahoo-finance-client'
 
 /*
  * Yahoo Finance positioning & ADR fundamentals client + D1 cache (`yahoo_positioning`).
@@ -22,8 +28,6 @@ import { boundedYahooFetch } from './yahoo-finance-transport'
  * Supplies short interest, insider/institutional ownership, valuation multiples, forward
  * consensus estimates, recent Form 4 insider transactions, and (for non-US ADRs absent from
  * SEC US-GAAP XBRL) quarterly financial statements via `fundamentalsTimeSeries`.
- *
- * Loaded lazily on first use so ordinary Worker requests never parse yahoo-finance2 on cold start.
  */
 
 export const YAHOO_POSITIONING_TTL_MS = 12 * 60 * 60_000
@@ -36,169 +40,9 @@ const StoredPositioningRowSchema = z.object({
   status: z.enum(['running', 'complete', 'unavailable', 'failed']),
 })
 
-export type YahooQuoteSummaryInput = z.infer<typeof QuoteSummaryApiSchema>
-export type YahooFundamentalsRowInput = z.infer<typeof FundamentalsRowSchema>
-
-type YahooPositioningClient = {
-  fundamentalsTimeSeries(
-    symbol: string,
-    options: { module: 'all'; period1: string; period2: string; type: 'quarterly' },
-  ): Promise<YahooFundamentalsRowInput[]>
-  quoteSummary(
-    symbol: string,
-    options: {
-      modules: Array<
-        | 'defaultKeyStatistics'
-        | 'earningsTrend'
-        | 'financialData'
-        | 'insiderTransactions'
-        | 'majorHoldersBreakdown'
-        | 'summaryDetail'
-      >
-    },
-  ): Promise<YahooQuoteSummaryInput>
-}
-
-let cachedClient: Promise<YahooPositioningClient> | undefined
-
-async function buildClient(): Promise<YahooPositioningClient> {
-  try {
-    const [
-      { default: createYahooFinance },
-      { default: quoteSummary },
-      { default: fundamentalsTimeSeries },
-    ] = await Promise.all([
-      import('yahoo-finance2/createYahooFinance'),
-      import('yahoo-finance2/modules/quoteSummary'),
-      import('yahoo-finance2/modules/fundamentalsTimeSeries'),
-    ])
-    const PositioningYahooFinance = createYahooFinance({
-      modules: { fundamentalsTimeSeries, quoteSummary },
-    })
-    const instance = new PositioningYahooFinance({
-      fetch: boundedYahooFetch(),
-      queue: { concurrency: 2 },
-      suppressNotices: ['yahooSurvey'],
-      validation: { logErrors: false, logOptionsErrors: false },
-      versionCheck: false,
-    })
-    return {
-      fundamentalsTimeSeries: async (symbol, options) => {
-        const result = await instance.fundamentalsTimeSeries(symbol, options)
-        const parsed = z.array(FundamentalsRowSchema).safeParse(result)
-        return parsed.success ? parsed.data : []
-      },
-      quoteSummary: async (symbol, options) => {
-        const result = await instance.quoteSummary(symbol, options)
-        return QuoteSummaryApiSchema.parse(result)
-      },
-    }
-  } catch (error) {
-    cachedClient = undefined
-    throw error
-  }
-}
-
-function loadClient(): Promise<YahooPositioningClient> {
-  cachedClient ??= buildClient()
-  return cachedClient
-}
-
-function yahooSymbol(symbol: string): string {
-  return symbol.replaceAll('/', '-')
-}
-
-const FiniteNum = z.number().finite().nullable().optional()
-const DateLike = z.union([z.date(), z.string(), z.number()]).nullable().optional()
-/** yahoo-finance2 wraps `sharesShortPriorMonth` (a share count) in a Unix-seconds Date object. */
-const SharesOrYahooDate = z.union([z.number().finite(), z.date()]).nullable().optional()
-const OptionalText = z.string().nullable().optional()
-
-const QuoteSummaryApiSchema = z.object({
-  defaultKeyStatistics: z.object({
-    beta: FiniteNum,
-    dateShortInterest: DateLike,
-    enterpriseToEbitda: FiniteNum,
-    enterpriseToRevenue: FiniteNum,
-    enterpriseValue: FiniteNum,
-    forwardPE: FiniteNum,
-    heldPercentInsiders: FiniteNum,
-    heldPercentInstitutions: FiniteNum,
-    priceToBook: FiniteNum,
-    sharesShort: FiniteNum,
-    sharesShortPriorMonth: SharesOrYahooDate,
-    shortPercentOfFloat: FiniteNum,
-    shortRatio: FiniteNum,
-  }).nullable().optional(),
-  earningsTrend: z.object({
-    trend: z.array(z.object({
-      earningsEstimate: z.object({
-        avg: FiniteNum,
-        growth: FiniteNum,
-        numberOfAnalysts: FiniteNum,
-      }).nullable().optional(),
-      endDate: DateLike,
-      period: OptionalText,
-      revenueEstimate: z.object({
-        avg: FiniteNum,
-        growth: FiniteNum,
-        numberOfAnalysts: FiniteNum,
-      }).nullable().optional(),
-    })).nullable().optional(),
-  }).nullable().optional(),
-  financialData: z.object({
-    totalCash: FiniteNum,
-    totalDebt: FiniteNum,
-  }).nullable().optional(),
-  insiderTransactions: z.object({
-    transactions: z.array(z.object({
-      filerName: OptionalText,
-      filerRelation: OptionalText,
-      shares: FiniteNum,
-      startDate: DateLike,
-      transactionText: OptionalText,
-      value: FiniteNum,
-    })).nullable().optional(),
-  }).nullable().optional(),
-  majorHoldersBreakdown: z.object({
-    insidersPercentHeld: FiniteNum,
-    institutionsPercentHeld: FiniteNum,
-  }).nullable().optional(),
-  summaryDetail: z.object({
-    beta: FiniteNum,
-    forwardPE: FiniteNum,
-    trailingPE: FiniteNum,
-  }).nullable().optional(),
-})
-
-const FundamentalsRowSchema = z.object({
-  capitalExpenditure: FiniteNum,
-  cashAndCashEquivalents: FiniteNum,
-  cashCashEquivalentsAndShortTermInvestments: FiniteNum,
-  date: DateLike,
-  dilutedAverageShares: FiniteNum,
-  freeCashFlow: FiniteNum,
-  grossProfit: FiniteNum,
-  netIncome: FiniteNum,
-  operatingCashFlow: FiniteNum,
-  operatingIncome: FiniteNum,
-  totalDebt: FiniteNum,
-  totalRevenue: FiniteNum,
-})
-
-function toIsoDate(value: Date | string | number | null | undefined): string | undefined {
-  if (value === null || value === undefined) return undefined
-  if (value instanceof Date) {
-    const iso = value.toISOString().slice(0, 10)
-    return isValidIsoDate(iso) ? iso : undefined
-  }
-  if (Number.isFinite(value)) {
-    const ms = Number(value) < 1e12 ? Number(value) * 1000 : Number(value)
-    const iso = new Date(ms).toISOString().slice(0, 10)
-    return isValidIsoDate(iso) ? iso : undefined
-  }
-  const str = String(value).slice(0, 10)
-  return isValidIsoDate(str) ? str : undefined
+function toIsoDate(value: string | null | undefined): string | undefined {
+  const date = value?.slice(0, 10)
+  return date && isValidIsoDate(date) ? date : undefined
 }
 
 function finite(value: number | null | undefined): number | undefined {
@@ -225,28 +69,18 @@ function classifyInsiderText(text: string): InsiderTransaction['kind'] {
   return 'other'
 }
 
-function yahooSharesCount(value: number | Date | null | undefined): number | undefined {
-  if (value instanceof Date) {
-    const count = Math.round(value.getTime() / 1000)
-    return Number.isFinite(count) && count >= 0 ? count : undefined
-  }
-  return finite(value)
-}
-
 /** Pure normalizer from Yahoo `quoteSummary` (and optional `fundamentalsTimeSeries`) into D1 shape. */
 export function parseYahooPositioning(
-  rawSummary: YahooQuoteSummaryInput,
-  rawAdrSeries?: readonly YahooFundamentalsRowInput[],
+  summary: YahooQuoteSummary,
+  adrSeries?: readonly YahooFundamentalsRow[],
 ): YahooPositioningPayload | null {
-  const parsed = QuoteSummaryApiSchema.safeParse(rawSummary)
-  if (!parsed.success) return null
-  const { defaultKeyStatistics: stats, earningsTrend, insiderTransactions, majorHoldersBreakdown: holders, summaryDetail } = parsed.data
+  const { defaultKeyStatistics: stats, earningsTrend, insiderTransactions, majorHoldersBreakdown: holders, summaryDetail } = summary
 
   const shortInterest: YahooPositioningPayload['shortInterest'] = {}
   const spf = ratioToPercent(stats?.shortPercentOfFloat)
   const sr = finite(stats?.shortRatio)
   const ss = finite(stats?.sharesShort)
-  const ssp = yahooSharesCount(stats?.sharesShortPriorMonth)
+  const ssp = finite(stats?.sharesShortPriorMonth)
   const sDate = toIsoDate(stats?.dateShortInterest)
   if (spf !== undefined && spf >= 0) shortInterest.shortPercentOfFloat = spf
   if (sr !== undefined && sr >= 0) shortInterest.shortRatioDays = roundTwo(sr)
@@ -320,7 +154,7 @@ export function parseYahooPositioning(
     transactions.push(item)
   }
 
-  const adrQuarterly = parseAdrFundamentals(rawAdrSeries)
+  const adrQuarterly = parseAdrFundamentals(adrSeries)
 
   const hasAny = Object.keys(shortInterest).length > 0
     || Object.keys(ownership).length > 0
@@ -343,13 +177,10 @@ export function parseYahooPositioning(
   return YahooPositioningPayloadSchema.parse(payload)
 }
 
-function parseAdrFundamentals(raw: readonly YahooFundamentalsRowInput[] | undefined): FinancialPeriod[] | undefined {
+function parseAdrFundamentals(raw: readonly YahooFundamentalsRow[] | undefined): FinancialPeriod[] | undefined {
   if (!raw?.length) return undefined
   const periods: FinancialPeriod[] = []
-  for (const entry of raw) {
-    const parsed = FundamentalsRowSchema.safeParse(entry)
-    if (!parsed.success) continue
-    const row = parsed.data
+  for (const row of raw) {
     const endDate = toIsoDate(row.date)
     if (!endDate) continue
     const revenue = finite(row.totalRevenue)
@@ -458,7 +289,11 @@ async function claimYahooRefresh(db: D1Database, symbol: string, now: Date): Pro
 export async function readOrRefreshYahooPositioning(
   db: D1Database,
   symbol: string,
-  options: { client?: YahooPositioningClient; includeAdrFinancials?: boolean; now?: Date } = {},
+  options: {
+    client?: Pick<YahooFinanceClient, 'fundamentalsTimeSeries' | 'quoteSummary'>
+    includeAdrFinancials?: boolean
+    now?: Date
+  } = {},
 ): Promise<StoredPositioningRead> {
   const canonical = EquitySymbolSchema.parse(symbol)
   const now = options.now ?? new Date()
@@ -467,26 +302,15 @@ export async function readOrRefreshYahooPositioning(
 
   const finishedAt = now.toISOString()
   try {
-    const client = options.client ?? await loadClient()
+    const client = options.client ?? yahooFinance
     const yfSym = yahooSymbol(canonical)
     const todayIso = finishedAt.slice(0, 10)
     const [summary, adrSeries] = await Promise.all([
-      client.quoteSummary(yfSym, {
-        modules: [
-          'defaultKeyStatistics',
-          'financialData',
-          'majorHoldersBreakdown',
-          'insiderTransactions',
-          'earningsTrend',
-          'summaryDetail',
-        ],
-      }),
+      client.quoteSummary(yfSym),
       options.includeAdrFinancials
         ? client.fundamentalsTimeSeries(yfSym, {
-          module: 'all',
           period1: addDays(todayIso, -1_100),
           period2: todayIso,
-          type: 'quarterly',
         }).catch(() => undefined)
         : Promise.resolve(undefined),
     ])

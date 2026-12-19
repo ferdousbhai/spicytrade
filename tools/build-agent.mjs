@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { build } from 'esbuild'
+import { build } from 'vite'
 
 /**
  * Bundle the local agent CLI (`ops/spicytrade/`) and its dependencies into one file the site
@@ -11,16 +11,20 @@ import { build } from 'esbuild'
  * like any other static file; the output is ignored by git, since the source is its record.
  * Unminified, so a member who reads what they are about to run can.
  */
-const OUTFILE = 'public/spicytrade.mjs'
-
 await build({
-  bundle: true,
-  entryPoints: ['ops/spicytrade/spicytrade.mjs'],
-  format: 'esm',
-  legalComments: 'inline',
-  logLevel: 'warning',
-  outfile: OUTFILE,
-  platform: 'node',
-  // The installer refuses an older Node, so the bundle may use anything 22 has.
-  target: 'node22',
+  build: {
+    // `public/` is the site's own source directory, so everything else in it stays.
+    emptyOutDir: false,
+    minify: false,
+    outDir: 'public',
+    rolldownOptions: { output: { codeSplitting: false, entryFileNames: 'spicytrade.mjs' } },
+    ssr: 'ops/spicytrade/spicytrade.mjs',
+    // The installer refuses an older Node, so the bundle may use anything 22 has.
+    target: 'node22',
+  },
+  // The site's own Vite config builds a Worker; this is a separate Node program.
+  configFile: false,
+  logLevel: 'warn',
+  publicDir: false,
+  ssr: { noExternal: true },
 })
