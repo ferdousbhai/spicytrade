@@ -12,6 +12,7 @@ import {
   MCP_LOGIN_PAGE,
   mcpMemberResourceIdentifier,
   mcpResourceIdentifier,
+  mcpTastytradeResourceIdentifier,
   OWNER_EMAIL,
   parseTrustedProfileImage,
   requireProductionOrigin,
@@ -20,7 +21,8 @@ import {
 import { type AppEnv } from './env'
 import { finalizeOAuthDiscoveryResponse, oauthPreflightResponse } from './oauth-registration'
 import { ConfigurationError, readBoundSecret, readStoredSecret } from './secrets'
-import { MCP_MEMBER_PATH, MCP_PATH, SITE_NAME } from '../domain/site'
+import { tastytradeProtectedResourceMetadata } from './tastytrade-oauth-verify'
+import { MCP_MEMBER_PATH, MCP_PATH, MCP_TASTYTRADE_PATH, SITE_NAME } from '../domain/site'
 import { errorName, toError } from '../domain/failure'
 
 export {
@@ -31,6 +33,7 @@ export {
   MCP_LOGIN_PAGE,
   mcpMemberResourceIdentifier,
   mcpResourceIdentifier,
+  mcpTastytradeResourceIdentifier,
   OWNER_EMAIL,
   parseTrustedProfileImage,
   requireProductionOrigin,
@@ -176,6 +179,7 @@ const ROOT_DISCOVERY_PATHS = new Set([
   `/.well-known/oauth-protected-resource${MCP_PATH}`,
 ])
 const MEMBER_PROTECTED_RESOURCE_PATH = `/.well-known/oauth-protected-resource${MCP_MEMBER_PATH}`
+const TASTYTRADE_PROTECTED_RESOURCE_PATH = `/.well-known/oauth-protected-resource${MCP_TASTYTRADE_PATH}`
 
 const ISSUER_DISCOVERY_TARGETS = new Map<string, string>([
   ['/.well-known/oauth-authorization-server', `${AUTH_BASE_PATH}/.well-known/oauth-authorization-server`],
@@ -191,8 +195,9 @@ export async function handleWellKnownDiscovery(
   const url = new URL(request.url)
   const rootServed = ROOT_DISCOVERY_PATHS.has(url.pathname)
   const memberResourceServed = url.pathname === MEMBER_PROTECTED_RESOURCE_PATH
+  const tastytradeResourceServed = url.pathname === TASTYTRADE_PROTECTED_RESOURCE_PATH
   const issuerTarget = ISSUER_DISCOVERY_TARGETS.get(url.pathname)
-  if (!rootServed && !memberResourceServed && !issuerTarget) return undefined
+  if (!rootServed && !memberResourceServed && !tastytradeResourceServed && !issuerTarget) return undefined
   if (request.method === 'OPTIONS') return oauthPreflightResponse('GET, HEAD, OPTIONS')
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method Not Allowed', {
@@ -201,6 +206,18 @@ export async function handleWellKnownDiscovery(
     })
   }
   try {
+    if (tastytradeResourceServed) {
+      const baseURL = requireProductionOrigin(env.AUTH_BASE_URL)
+      const metadata = tastytradeProtectedResourceMetadata(mcpTastytradeResourceIdentifier(baseURL))
+      return new Response(request.method === 'HEAD' ? null : JSON.stringify(metadata), {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store',
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        status: 200,
+      })
+    }
     const { auth, mcpMemberResource } = await getAuthRuntime(env)
     const forwarded = rootServed
       ? url

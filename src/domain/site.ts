@@ -25,6 +25,15 @@ export const MCP_ENDPOINT = `${SITE_ORIGIN}${MCP_PATH}`
  */
 export const MCP_MEMBER_PATH = `${MCP_PATH}/member`
 export const MCP_MEMBER_ENDPOINT = `${SITE_ORIGIN}${MCP_MEMBER_PATH}`
+/**
+ * Direct-broker MCP endpoint: advertises tastytrade itself as the OAuth 2.1 authorization server
+ * via RFC 9728 Protected Resource Metadata so remote connectors (Claude, Gemini) run OAuth
+ * directly against tastytrade with the user's own personal OAuth client. spicytrade never touches
+ * the OAuth flow, authorization code, client secret, or refresh token, and receives only the
+ * 15-minute tastytrade JWT access token per request.
+ */
+export const MCP_TASTYTRADE_PATH = `${MCP_PATH}/tastytrade`
+export const MCP_TASTYTRADE_ENDPOINT = `${SITE_ORIGIN}${MCP_TASTYTRADE_PATH}`
 /** The guide an agent follows to connect itself, served by `src/routes/connect.guide.ts`. */
 export const CONNECT_GUIDE_URL = `${SITE_ORIGIN}/connect/guide`
 /** The local agent's installer, served from `public/install.sh`. */

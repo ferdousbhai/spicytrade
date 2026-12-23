@@ -7,7 +7,7 @@ import { mcpEndpointRedirect } from './server/mcp-endpoint-redirect'
 import { MCP_SERVER_CARD_PATH, mcpServerCardResponse } from './server/mcp-server-card'
 import { limitRequest } from './server/request-limits'
 import { injectWatchSummary, isWatchDocument, readPublicSnapshotForDocument } from './server/watch-summary'
-import { MCP_MEMBER_PATH, MCP_PATH } from './domain/site'
+import { MCP_MEMBER_PATH, MCP_PATH, MCP_TASTYTRADE_PATH } from './domain/site'
 import { errorName, toError } from './domain/failure'
 
 /*
@@ -37,9 +37,9 @@ export default {
       if (discovery) return discovery
     }
     // The tool surface for the agent each caller runs on their own machine or a remote MCP
-    // connector -- `/mcp` admits anonymous public reads, while `/mcp/member` always challenges
-    // with 401 so OAuth-first connectors launch sign-in immediately.
-    if (url.pathname === MCP_PATH || url.pathname === MCP_MEMBER_PATH) {
+    // connector -- `/mcp` admits anonymous public reads, `/mcp/member` challenges with 401 for
+    // spicytrade OAuth, and `/mcp/tastytrade` challenges with 401 pointing directly at tastytrade.
+    if (url.pathname === MCP_PATH || url.pathname === MCP_MEMBER_PATH || url.pathname === MCP_TASTYTRADE_PATH) {
       return (await mcpSurface()).handleMcpRequest(request, env, ctx)
     }
     // An agent aimed at the site rather than at `/mcp` would otherwise be handed the web app's

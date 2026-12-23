@@ -32,6 +32,7 @@ import {
   PREVIEW_BROKERAGE_ORDER_DESCRIPTION,
   SPICE_GUIDE,
   spiceMcpInstructions,
+  type SpiceInstructionTier,
   tradeIdeaPrompt,
 } from './doctrine'
 import { toolAnnotations } from './mcp-annotations'
@@ -40,13 +41,17 @@ import { authenticateMcpToken, isMintedMcpToken, presentedBearer } from './mcp-t
 import { getAuthRuntime, isOwnerEmail } from './auth'
 import { verifyMcpAccessToken } from './mcp-token-verify'
 import {
+  TastytradeJwksUnavailableError,
+  verifyTastytradeAccessToken,
+} from './tastytrade-oauth-verify'
+import {
   createRememberSymbolsTool,
   createWatchlistIndexTool,
   createWatchlistManageTool,
   createWatchlistReadTool,
 } from './watchlist-tool'
 import { brokerCredentialFromHeaders, type BrokerCredential } from './broker-credential'
-import { MCP_MEMBER_PATH, MCP_PATH } from '../domain/site'
+import { MCP_MEMBER_PATH, MCP_PATH, MCP_TASTYTRADE_PATH } from '../domain/site'
 import { errorName, toError } from '../domain/failure'
 
 /**
@@ -64,19 +69,29 @@ import { errorName, toError } from '../domain/failure'
  * their turn. It is required because there is no honest fallback -- dropping the promise would
  * leave that work running detached and unawaited, not done inline.
  */
+function instructionTier(caller: McpCaller): SpiceInstructionTier {
+  if (caller.kind === 'anonymous') return 'anonymous'
+  if (caller.kind === 'member') return 'member'
+  return caller.canTrade ? 'tastytrade-trade' : 'tastytrade-read'
+}
+
 function createSpiceMcpServer(
   env: AppEnv,
   caller: McpCaller,
   credential: BrokerCredential | undefined,
   waitUntil: (task: Promise<unknown>) => void,
 ): McpServer {
+  const isOwner = caller.kind === 'member' && caller.owner
+  const hasLiveBrokerMarket = caller.kind !== 'anonymous'
+  const canPlaceOrders = caller.kind === 'member' || (caller.kind === 'tastytrade' && caller.canTrade)
+
   // `instructions` reaches the caller's agent as system context, so it is assembled only from
   // this repository's own constants and never from anything a provider or model supplied. It is
   // built for this caller's tier: it is paid for on every turn, and a rule about a tool they
   // were not given is a per-turn tax on a refusal they cannot reach.
   const server = new McpServer(
     { name: 'spicytrade', version: '1.0.0' },
-    { instructions: spiceMcpInstructions(caller.signedIn) },
+    { instructions: spiceMcpInstructions(instructionTier(caller)) },
   )
 
   const tools: AgentTool[] = [
@@ -92,37 +107,40 @@ function createSpiceMcpServer(
     ...createDdResearchTools(env),
     // One name at every tier. Only the owner may ask for a symbol's provenance: it names the
     // provider watchlists that seeded it, which are the owner's brokerage data and never public.
-    caller.owner ? createWatchlistReadTool(env) : createWatchlistIndexTool(env),
-    // Quotes and metrics exist at both tiers and mean different things: a signed-in caller asks
-    // the broker on every call, an anonymous one reads the website's cached snapshot. They share
-    // a name, so the tier chooses which is registered rather than both colliding.
-    ...(caller.signedIn
+    isOwner ? createWatchlistReadTool(env) : createWatchlistIndexTool(env),
+    // Quotes and metrics exist at both tiers and mean different things: an authenticated caller
+    // (member or direct tastytrade OAuth) asks the broker on every call, an anonymous one reads
+    // the website's cached snapshot. They share a name, so the tier chooses which is registered.
+    ...(hasLiveBrokerMarket
       ? [
         ...createBrokerageReadTools(env, credential),
         createExactOptionGreeksReadTool(env),
-        // Remembering symbols wants an account behind it because it admits a whole list of names
-        // to the shared watchlist per call with no catalog check -- unlike the anonymous search,
-        // which admits at most the one name its query resolved to. Clearing a quarantined
-        // submission wants one because it settles an account's own row.
-        createRememberSymbolsTool(env),
-        createBrokerageReconciliationTool(env, credential),
-        // Writing research back to the site: dated events for every reader's calendar, and the
-        // passages a member's agent read them in. Both are bound against pages this Worker
-        // re-reads. Evidence also records which member kept it; a catalyst is stored under the
-        // shared member-research producer, so the tier adds no name behind that row.
-        createCatalystRecordTool(env),
-        createSymbolEvidenceTool(env, caller.userId),
-        // Placement and cancellation need a broker credential, which needs a member. Advertising
-        // them to a caller who presented nothing would offer a destructive tool that can only
-        // ever refuse -- the same reason the owner tools are absent from a member's list.
-        ...createOrderTools(env, credential, waitUntil),
       ]
       // `sign_in` is the public tier's way to ask for more, so it leaves the list once a caller
-      // has signed in: there is nothing left for it to start.
+      // has authenticated: there is nothing left for it to start.
       : [...createPublicMarketReadTools(env, waitUntil), createSignInTool()]),
+    // Member-only shared writes: require a spicytrade member row (`userId` for evidence, and a
+    // member account behind watchlist/catalyst writes), so direct tastytrade-only callers do not
+    // receive them.
+    ...(caller.kind === 'member'
+      ? [
+        createRememberSymbolsTool(env),
+        createCatalystRecordTool(env),
+        createSymbolEvidenceTool(env, caller.userId),
+      ]
+      : []),
+    // Placement, cancellation, and reconciliation require a trade-capable path: members (who
+    // attach a broker credential from their CLI) or direct tastytrade tokens carrying the `trade`
+    // scope. A read-only tastytrade grant omits them rather than advertising tools that would fail.
+    ...(canPlaceOrders
+      ? [
+        createBrokerageReconciliationTool(env, credential),
+        ...createOrderTools(env, credential, waitUntil),
+      ]
+      : []),
     // Removing a name from the shared watchlist is an owner act. A member is not shown a surface
     // they cannot use, so it is absent from their tool list rather than present and refused.
-    ...(caller.owner ? [createWatchlistManageTool(env)] : []),
+    ...(isOwner ? [createWatchlistManageTool(env)] : []),
   ]
   for (const tool of tools) {
     server.registerTool(
@@ -160,9 +178,9 @@ function createSpiceMcpServer(
     )
   }
 
-  // Reviewing positions reads the account, which only a signed-in caller's tools can do; offering
-  // the workflow to anyone else would walk their agent to a tool it was never given.
-  if (caller.signedIn) {
+  // Reviewing positions reads the account, which authenticated callers' tools can do; offering
+  // the workflow to an anonymous caller would walk their agent to a tool it was never given.
+  if (hasLiveBrokerMarket) {
     server.registerPrompt(
       'portfolio_review',
       {
@@ -180,14 +198,14 @@ function createSpiceMcpServer(
         symbol: EquitySymbolSchema.describe('Underlying ticker'),
         thesis: z.string().min(1).describe('The case to test, in the user\'s own words'),
       }),
-      description: caller.signedIn
+      description: canPlaceOrders
         ? 'Test a trade idea against evidence, timing, and what the order guards will admit.'
         : 'Test a trade idea against evidence and timing.',
       title: 'Evaluate a trade idea',
     },
     ({ symbol, thesis }) => ({
       messages: [{
-        content: { text: tradeIdeaPrompt(symbol, thesis, caller.signedIn), type: 'text' as const },
+        content: { text: tradeIdeaPrompt(symbol, thesis, canPlaceOrders), type: 'text' as const },
         role: 'user' as const,
       }],
     }),
@@ -270,12 +288,16 @@ function createOrderTools(
  * pivot is gone, because it could not be revoked, did not die with the account, sat outside the
  * per-member cap, and left no trace of use.
  */
-type McpCaller = {
+type MemberMcpCaller = {
+  kind: 'member'
   owner: boolean
-  /** False for a caller who presented no credential at all. */
-  signedIn: boolean
   userId: string
 }
+
+type McpCaller =
+  | { kind: 'anonymous' }
+  | MemberMcpCaller
+  | { canTrade: boolean; kind: 'tastytrade' }
 
 /**
  * The caller who presented nothing.
@@ -288,7 +310,7 @@ type McpCaller = {
  * shared watchlist as prunable `visitor-search`, and a query the edge cache has not answered may
  * spend one broker lookup -- claimed one at a time per query, exactly as the website's does.
  */
-const ANONYMOUS_CALLER: McpCaller = { owner: false, signedIn: false, userId: '' }
+const ANONYMOUS_CALLER: McpCaller = { kind: 'anonymous' }
 
 /**
  * The token store could not answer: a missing binding or a failed read. Distinct from a token
@@ -306,7 +328,7 @@ export class McpCallerLookupError extends Error {
  * A minted `user_mcp_tokens` credential, resolved to its caller; undefined for anything the
  * store says is not a live token. Throws when the store itself cannot answer.
  */
-export async function resolveMcpCaller(request: Request, env: AppEnv): Promise<McpCaller | undefined> {
+export async function resolveMcpCaller(request: Request, env: AppEnv): Promise<MemberMcpCaller | undefined> {
   const presented = presentedBearer(request)
   if (!presented || !isMintedMcpToken(presented)) return undefined
 
@@ -336,7 +358,7 @@ async function callerForUser(
   database: D1Database,
   userId: string,
   oauthClientId?: string,
-): Promise<McpCaller | undefined> {
+): Promise<MemberMcpCaller | undefined> {
   const row = oauthClientId
     ? await database.prepare(
       `SELECT u.email AS email
@@ -348,7 +370,7 @@ async function callerForUser(
     : await database.prepare('SELECT email FROM "user" WHERE id = ?')
       .bind(userId).first<{ email: string }>()
   if (!row) return undefined
-  return { owner: isOwnerEmail(row.email), signedIn: true, userId }
+  return { kind: 'member', owner: isOwnerEmail(row.email), userId }
 }
 
 async function serveMcp(
@@ -356,6 +378,7 @@ async function serveMcp(
   env: AppEnv,
   ctx: McpExecutionContext,
   caller: McpCaller,
+  credential: BrokerCredential | undefined,
 ): Promise<Response> {
   // The SDK's handler checks no Origin itself. A request from a browser page is refused with a 403
   // unless the page is on localhost: the transport's defence against a page that rebinds its own
@@ -363,7 +386,6 @@ async function serveMcp(
   // its own Origin, so the Host header needs no check of its own.
   const rejected = originValidationResponse(request, localhostAllowedOrigins())
   if (rejected) return rejected
-  const credential = brokerCredentialFromHeaders(request.headers)
   return createMcpHandler(() => createSpiceMcpServer(env, caller, credential, (task) => ctx.waitUntil(task)), {
     // Out-of-band failures (a rejected request, an error raised after the response is under
     // way) are otherwise dropped without a trace. Named, never bodied: the argument may carry
@@ -373,12 +395,14 @@ async function serveMcp(
 }
 
 /**
- * RFC 9728 §3.1: the metadata for resource `<origin>/mcp` and its OAuth-required alias
- * `<origin>/mcp/member` are published at the well-known name with each resource path appended.
- * `handleWellKnownDiscovery` serves both at these exact paths.
+ * RFC 9728 §3.1: the metadata for resource `<origin>/mcp`, its OAuth-required alias
+ * `<origin>/mcp/member`, and the direct-tastytrade endpoint `<origin>/mcp/tastytrade` are
+ * published at the well-known name with each resource path appended. `handleWellKnownDiscovery`
+ * serves all three at these exact paths.
  */
 const PROTECTED_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`
 const PROTECTED_MEMBER_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_MEMBER_PATH}`
+const PROTECTED_TASTYTRADE_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_TASTYTRADE_PATH}`
 
 /**
  * The challenge description for a fault on this side (the token store or the auth runtime), as
@@ -387,11 +411,15 @@ const PROTECTED_MEMBER_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-re
  */
 const SERVER_FAULT_DESCRIPTION = 'spicytrade could not verify this request.'
 
+function protectedResourceMetadataPath(pathname: string): string {
+  if (pathname === MCP_MEMBER_PATH) return PROTECTED_MEMBER_RESOURCE_METADATA_PATH
+  if (pathname === MCP_TASTYTRADE_PATH) return PROTECTED_TASTYTRADE_RESOURCE_METADATA_PATH
+  return PROTECTED_RESOURCE_METADATA_PATH
+}
+
 /** A 401 `invalid_token` challenge that names the discovery document for whichever MCP path was called. */
 function authChallenge(request: Request, description: string): Response {
-  const metadataPath = new URL(request.url).pathname === MCP_MEMBER_PATH
-    ? PROTECTED_MEMBER_RESOURCE_METADATA_PATH
-    : PROTECTED_RESOURCE_METADATA_PATH
+  const metadataPath = protectedResourceMetadataPath(new URL(request.url).pathname)
   return bearerAuthChallengeResponse(new OAuthError('invalid_token', description), {
     resourceMetadataUrl: new URL(metadataPath, request.url).toString(),
   })
@@ -412,29 +440,67 @@ function callerLookupFailed(request: Request, errorName: string): Response {
 }
 
 /**
- * Two ways in, for two kinds of caller.
+ * Direct tastytrade OAuth endpoint (`/mcp/tastytrade`): accepts only a verified tastytrade
+ * `at+jwt` bearer access token signed by tastytrade's JWKS. Never accepts spicytrade tokens,
+ * never reads `X-Spicy-Trade-Broker-Token`, and never stores or refreshes the token.
+ */
+async function handleTastytradeMcpRequest(
+  request: Request,
+  env: AppEnv,
+  ctx: McpExecutionContext,
+): Promise<Response> {
+  if (!request.headers.get('Authorization')) {
+    return authChallenge(request, 'Connect tastytrade via OAuth to access your account.')
+  }
+  const presented = presentedBearer(request)
+  if (!presented) {
+    return authChallenge(request, 'Send the token as a bearer credential.')
+  }
+  let verified
+  try {
+    verified = await verifyTastytradeAccessToken(presented)
+  } catch (error) {
+    const cause = toError(error)
+    if (error instanceof TastytradeJwksUnavailableError) {
+      console.error('McpTastytradeJwksUnavailable', errorName(cause))
+      return authChallenge(request, SERVER_FAULT_DESCRIPTION)
+    }
+    console.error('McpTastytradeTokenRejected', errorName(cause))
+    return authChallenge(request, 'spicytrade could not verify this tastytrade token.')
+  }
+  return serveMcp(
+    request,
+    env,
+    ctx,
+    { canTrade: verified.canTrade, kind: 'tastytrade' },
+    { accessToken: presented, broker: 'tastytrade' },
+  )
+}
+
+/**
+ * Three ways in, for three kinds of caller.
  *
- * A person at a terminal authenticates with OAuth: their client discovers this server, registers
- * itself, and sends them through Google in a browser. A machine that runs alone cannot do any of
- * that -- an unattended agent has no browser and no interactive session -- so a minted
- * `user_mcp_tokens` row stays the non-interactive path. Both resolve to the same user id, so
- * nothing downstream can tell them apart, which is the point.
- *
- * A minted token is recognised by its shape alone, so it is decided by one indexed read and never
- * reaches the JWT verifier, whether it authenticates or not. Anything else is verified here, in
- * process (`verifyMcpAccessToken`): signature against this server's own signing keys, then issuer,
- * audience and expiry. Every refusal is written here too, and each carries the RFC 9728
- * `resource_metadata` parameter naming the discovery document. That parameter is what makes the
- * OAuth flow self-starting: a client holding a stale or foreign token learns where to begin.
+ * - `/mcp/tastytrade`: remote MCP connectors authenticating directly against tastytrade with the
+ *   user's own OAuth client, presenting only a 15-minute tastytrade `at+jwt` bearer token.
+ * - `/mcp` & `/mcp/member` via OAuth: interactive sign-in through Google and spicytrade's auth
+ *   server for live market data and research writes.
+ * - `/mcp` via a minted `user_mcp_tokens` row: local CLI (which attaches a short-lived broker
+ *   token header per request) and unattended research jobs (no broker header).
  */
 export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpExecutionContext): Promise<Response> {
+  const pathname = new URL(request.url).pathname
+  if (pathname === MCP_TASTYTRADE_PATH) {
+    return handleTastytradeMcpRequest(request, env, ctx)
+  }
+
   // `/mcp/member` always challenges an unauthenticated caller so remote connectors that only
   // trigger OAuth on HTTP 401 (Claude, Gemini) launch sign-in immediately. `/mcp` stays open on
   // the public tier for anonymous reads and relies on `sign_in` for on-demand OAuth.
-  const requiresAuth = new URL(request.url).pathname === MCP_MEMBER_PATH
+  const requiresAuth = pathname === MCP_MEMBER_PATH
+  const headerCredential = brokerCredentialFromHeaders(request.headers)
   if (!request.headers.get('Authorization')) {
     if (requiresAuth || await callsSignIn(request)) return authChallenge(request, SIGN_IN_CHALLENGE_DESCRIPTION)
-    return serveMcp(request, env, ctx, ANONYMOUS_CALLER)
+    return serveMcp(request, env, ctx, ANONYMOUS_CALLER, undefined)
   }
 
   const presented = presentedBearer(request)
@@ -452,7 +518,7 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
     } catch (error) {
       return callerLookupFailed(request, errorName(toError(error)))
     }
-    if (minted) return serveMcp(request, env, ctx, minted)
+    if (minted) return serveMcp(request, env, ctx, minted, headerCredential)
     console.error('McpTokenRejected')
     return authChallenge(request, 'This token was revoked or is mistyped. Create a new one under Signed-in computers on the Connect tab.')
   }
@@ -495,5 +561,5 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
     console.error('McpAuthRejected')
     return authChallenge(request, 'This token is revoked or does not identify a spicytrade member.')
   }
-  return serveMcp(request, env, ctx, caller)
+  return serveMcp(request, env, ctx, caller, headerCredential)
 }

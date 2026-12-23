@@ -59,15 +59,18 @@ describe('Connect screen', () => {
     expect(again.container.textContent).toContain('agy mcp add spicytrade https://spicy.trade/mcp')
   })
 
-  it('shows Gemini and Claude remote connector instructions using the OAuth-required endpoint', () => {
+  it('shows Gemini and Claude remote connector instructions for both member and direct tastytrade endpoints', () => {
     stubStorage()
     const { container } = renderInteractive()
     fireEvent.click(screen.getByRole('radio', { name: 'Gemini' }))
     expect(container.textContent).toContain('https://spicy.trade/mcp/member')
+    expect(container.textContent).toContain('https://spicy.trade/mcp/tastytrade')
     expect(container.textContent).toContain('Create custom app')
 
     fireEvent.click(screen.getByRole('radio', { name: 'Claude' }))
     expect(container.textContent).toContain('https://spicy.trade/mcp/member')
+    expect(container.textContent).toContain('https://spicy.trade/mcp/tastytrade')
+    expect(container.textContent).toContain('https://claude.ai/api/mcp/auth_callback')
     expect(container.textContent).toContain('Add custom connector')
   })
 

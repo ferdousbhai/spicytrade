@@ -1,4 +1,10 @@
-import { CONNECT_GUIDE_URL, INSTALL_SCRIPT_URL, MCP_ENDPOINT, MCP_MEMBER_ENDPOINT } from '../domain/site'
+import {
+  CONNECT_GUIDE_URL,
+  INSTALL_SCRIPT_URL,
+  MCP_ENDPOINT,
+  MCP_MEMBER_ENDPOINT,
+  MCP_TASTYTRADE_ENDPOINT,
+} from '../domain/site'
 
 /** Installation instructions are repository-owned constants, never provider or model content. */
 export const CONNECT_PROMPT = `Connect Spicytrade to this conversation so I can use my tastytrade account. Read ${CONNECT_GUIDE_URL} and follow its setup instructions.`
@@ -49,13 +55,19 @@ to run. There is nothing to register with the agent and nothing to restart.
    Do not place a trade as part of setup. Place, replace or cancel an order only when the user
    asks for exactly that, as its own command, never inside a script or a loop.
 
-## Research without the local command
+## Remote connectors without the local command
 
-For remote OAuth connectors such as Gemini (Connectors -> Create custom app -> OAuth) or Claude
-(Settings -> Connectors -> Add custom connector), use ${MCP_MEMBER_ENDPOINT} as the Streamable HTTP
-MCP server URL: it triggers OAuth 2.1 sign-in immediately for live market data and research writes.
-For anonymous public reads without sign-in, use ${MCP_ENDPOINT}. Neither endpoint reads accounts or
-places orders. Unattended jobs use research-only credentials and never receive a broker token.
+For market data and research writes in Gemini (Connectors -> Create custom app -> OAuth) or Claude
+(Settings -> Connectors -> Add custom connector), use ${MCP_MEMBER_ENDPOINT}: it triggers
+spicytrade OAuth 2.1 immediately. For anonymous public reads, use ${MCP_ENDPOINT}. Neither
+endpoint reads accounts or places orders. Unattended jobs use research-only credentials and never
+receive a broker token.
+
+For direct tastytrade account reads and guarded orders in Claude or Gemini web/mobile without the
+local CLI, use ${MCP_TASTYTRADE_ENDPOINT}. It advertises tastytrade directly as the OAuth 2.1
+authorization server: the user creates a personal OAuth app on my.tastytrade.com with the
+connector's callback URL and enters their own Client ID and Client Secret in the connector.
+spicytrade never touches the tastytrade OAuth flow or refresh token.
 
 ## Repair
 

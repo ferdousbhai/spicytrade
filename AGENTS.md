@@ -69,14 +69,17 @@ scripts and custom lint rules.
   keeping provider labels and per-source observation times. Derived recommendations and
   projections are never authoritative source storage.
 - Agent loops do not run on Cloudflare; the Worker serves a stateless MCP surface. A caller
-  presenting nothing gets only the public tier; every signed-in caller is a member row, reached by
-  a minted token whose digest alone is stored or an OAuth access token whose verified subject
-  names the member. There is no shared secret and no other way in, so a missing store means no
-  access rather than a bypass. The doctrine published as MCP `instructions` and prompts is
-  injected into someone else's agent, so it is assembled only from this repository's constants
-  (never from D1 rows, provider payloads, model output, or a fetched page) and advises rather than
-  commands. Member research writes (`record_catalysts`, `record_evidence`) bind model output to
-  pages this Worker re-reads itself.
+  presenting nothing gets only the public tier; every signed-in member caller is a member row,
+  reached by a minted token whose digest alone is stored or an OAuth access token whose verified
+  subject names the member. A remote connector on `/mcp/tastytrade` instead authenticates directly
+  with tastytrade via RFC 9728 metadata pointing at `https://api.tastytrade.com` and presents only
+  a 15-minute tastytrade `at+jwt` verified against tastytrade's JWKS (no member row, no shared
+  research writes, and order tools gated by the token's `trade` scope). There is no shared secret
+  and no other way in, so a missing store means no access rather than a bypass. The doctrine
+  published as MCP `instructions` and prompts is injected into someone else's agent, so it is
+  assembled only from this repository's constants (never from D1 rows, provider payloads, model
+  output, or a fetched page) and advises rather than commands. Member research writes
+  (`record_catalysts`, `record_evidence`) bind model output to pages this Worker re-reads itself.
 - The daily brief has one writer: the private spicy-workflow Workflow, over a service binding into
   `BriefPublisher`, never over HTTP and never through a tool. What arrives is untrusted model
   output; this Worker parses it against its own schema and bounds, assigns the id and instant, and

@@ -8,6 +8,8 @@ import {
   MCP_MEMBER_ENDPOINT,
   MCP_MEMBER_PATH,
   MCP_PATH,
+  MCP_TASTYTRADE_ENDPOINT,
+  MCP_TASTYTRADE_PATH,
   SITE_NAME,
   symbolPagePath,
   thesisPagePath,
@@ -45,10 +47,12 @@ server's own guards decide what is admissible.
 
 - [MCP endpoint (Streamable HTTP)](${MCP_ENDPOINT}): Connect directly with no credential for the public tier: the site's cached snapshot quotes, catalysts, research reads and the daily brief. Its \`sign_in\` tool asks the client to start OAuth sign-in for the member tier.
 - [Member MCP endpoint (OAuth 2.1 required)](${MCP_MEMBER_ENDPOINT}): Always challenges unauthenticated callers with HTTP 401 so remote MCP connectors (Gemini web/mobile, Claude web/desktop/mobile) launch OAuth 2.1 sign-in immediately for live quotes, chains, Greeks, and research writes.
+- [Direct tastytrade MCP endpoint (direct broker OAuth 2.1)](${MCP_TASTYTRADE_ENDPOINT}): Advertises \`https://api.tastytrade.com\` directly as the OAuth 2.1 authorization server via RFC 9728 so remote connectors (Claude, Gemini web/mobile) authenticate directly with tastytrade using the user's own personal OAuth app. spicytrade never touches tastytrade OAuth, client secrets, or refresh tokens, and verifies only the 15-minute tastytrade JWT access token per request for account reads and guarded order placement.
 - [Connect in the current agent](${CONNECT_GUIDE_URL}): Follow this guide to install the local \`spicytrade\` command and approve browser authorization without launching a new agent. The agent then calls tools from its own shell. The command keeps credentials in the OS keyring; no agent configuration holds a credential.
 - [Local command installer](${INSTALL_SCRIPT_URL}): Use \`--connector-only\` for agent-driven onboarding. Manual terminal setup remains available.
 - [OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_PATH}`)}): How an HTTP MCP client discovers sign-in for \`${MCP_PATH}\`.
 - [Member OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_MEMBER_PATH}`)}): How an OAuth-first connector discovers sign-in for \`${MCP_MEMBER_PATH}\`.
+- [Direct tastytrade OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_TASTYTRADE_PATH}`)}): How a remote connector discovers direct tastytrade OAuth for \`${MCP_TASTYTRADE_PATH}\`.
 - [MCP server card](${at(MCP_SERVER_CARD_PATH)}): Machine-readable remote MCP discovery document.
 - [Full agent guide](${at('/llms-full.txt')}): This file plus the guide the MCP server publishes as its \`spicytrade://guide\` resource.
 

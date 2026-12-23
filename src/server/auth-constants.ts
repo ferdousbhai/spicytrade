@@ -1,4 +1,4 @@
-import { MCP_MEMBER_PATH, MCP_PATH } from '../domain/site'
+import { MCP_MEMBER_PATH, MCP_PATH, MCP_TASTYTRADE_PATH } from '../domain/site'
 import { ConfigurationError } from './secrets'
 
 /*
@@ -82,6 +82,15 @@ export function mcpResourceIdentifier(baseURL: string): string {
  */
 export function mcpMemberResourceIdentifier(baseURL: string): string {
   return `${baseURL}${MCP_MEMBER_PATH}`
+}
+
+/**
+ * The direct-tastytrade MCP endpoint's protected-resource identifier (RFC 9728), published at
+ * `/.well-known/oauth-protected-resource/mcp/tastytrade` with tastytrade as its authorization
+ * server.
+ */
+export function mcpTastytradeResourceIdentifier(baseURL: string): string {
+  return `${baseURL}${MCP_TASTYTRADE_PATH}`
 }
 
 /**

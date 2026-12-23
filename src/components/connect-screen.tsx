@@ -17,7 +17,12 @@ import { OAuthAppListResponseSchema, type OAuthApp } from '../domain/oauth-apps'
 import { toError } from '../domain/failure'
 import { GoogleSignInButton } from './auth-gate'
 import { CopyBlock } from './copy-block'
-import { INSTALL_SCRIPT_URL, MCP_ENDPOINT, MCP_MEMBER_ENDPOINT } from '../domain/site'
+import {
+  INSTALL_SCRIPT_URL,
+  MCP_ENDPOINT,
+  MCP_MEMBER_ENDPOINT,
+  MCP_TASTYTRADE_ENDPOINT,
+} from '../domain/site'
 import { CONNECT_PROMPT } from '../server/connect-guide'
 
 /** The name every client's config knows the server by; `spicytrade setup` adds it under this too. */
@@ -300,30 +305,53 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
 
       <section className="connect-card">
         <h2>Without installing</h2>
-        {/* `/mcp` serves the public tier without a credential, while `/mcp/member` challenges
-            immediately with HTTP 401 so OAuth-first remote connectors (Gemini, Claude) launch
-            sign-in on connect. */}
-        <p>Market data and research only; positions and orders require the local CLI.</p>
+        {/* `/mcp` serves the public tier without a credential, `/mcp/member` challenges with 401
+            for spicytrade OAuth (research/live data), and `/mcp/tastytrade` challenges with 401
+            pointing directly at tastytrade as the OAuth authorization server. */}
+        <p>Remote OAuth for market data and research, or direct tastytrade OAuth using your own personal app.</p>
         <ClientPicker client={client} onChange={chooseClient} />
         {publicCommand
           ? <CopyBlock label={AGENT_CLIENT_NAMES[client]} value={publicCommand} />
           : isRemoteConnector
-            ? <CopyBlock label="MCP Server URL" value={MCP_MEMBER_ENDPOINT} />
+            ? (
+                <>
+                  <CopyBlock label="Research & live data" value={MCP_MEMBER_ENDPOINT} />
+                  <CopyBlock label="Direct tastytrade (account & orders)" value={MCP_TASTYTRADE_ENDPOINT} />
+                </>
+              )
             : <CopyBlock label="Streamable HTTP server" value={MCP_ENDPOINT} />}
         {client === 'gemini' && (
-          <p>
-            Open{' '}
-            <a href="https://gemini.google.com/customize/connectors" rel="noreferrer" target="_blank">
-              Gemini Connectors
-            </a>{' '}
-            → Create custom app, paste the URL above, and select OAuth. Works on Gemini web and mobile.
-          </p>
+          <>
+            <p>
+              Open{' '}
+              <a href="https://gemini.google.com/customize/connectors" rel="noreferrer" target="_blank">
+                Gemini Connectors
+              </a>{' '}
+              → Create custom app, paste a URL above, and select OAuth. Works on Gemini web and mobile.
+            </p>
+            <p className="connect-note">
+              For direct tastytrade, create a personal OAuth app on{' '}
+              <a href="https://my.tastytrade.com" rel="noreferrer" target="_blank">my.tastytrade.com</a>{' '}
+              (<code>read</code> and <code>trade</code> scopes, redirect URI shown by Gemini) and enter its Client ID
+              and Client Secret in Gemini. Google holds the refresh token; spicytrade never touches your tastytrade
+              login.
+            </p>
+          </>
         )}
         {client === 'claude-app' && (
-          <p>
-            Open Claude Settings → Connectors → Add custom connector and paste the URL above. Works on Claude web,
-            desktop, and mobile.
-          </p>
+          <>
+            <p>
+              Open Claude Settings → Connectors → Add custom connector and paste a URL above. Works on Claude web,
+              desktop, and mobile.
+            </p>
+            <p className="connect-note">
+              For direct tastytrade, create a personal OAuth app on{' '}
+              <a href="https://my.tastytrade.com" rel="noreferrer" target="_blank">my.tastytrade.com</a>{' '}
+              (<code>read</code> and <code>trade</code> scopes, redirect URI{' '}
+              <code>https://claude.ai/api/mcp/auth_callback</code>) and enter its Client ID and Client Secret under
+              Your own OAuth client. Anthropic holds the refresh token; spicytrade never touches your tastytrade login.
+            </p>
+          </>
         )}
         {!isRemoteConnector && (
           <p>
@@ -334,7 +362,8 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
             {client === 'grok' && <> authenticate this server in Grok.</>}
             {client === 'other' && (
               <>
-                {' '}use <code>{MCP_MEMBER_ENDPOINT}</code> for OAuth-first connectors, or authenticate{' '}
+                {' '}use <code>{MCP_MEMBER_ENDPOINT}</code> for OAuth-first connectors,{' '}
+                <code>{MCP_TASTYTRADE_ENDPOINT}</code> for direct tastytrade OAuth, or authenticate{' '}
                 <code>{MCP_ENDPOINT}</code> in your client (in Muse: <code>muse mcp login {MCP_SERVER_NAME}</code>).
               </>
             )}
