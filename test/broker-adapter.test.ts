@@ -8,21 +8,28 @@ import {
   resetBrokerAdapters,
   setBrokerAdapters,
   UnknownBrokerError,
+  type BrokerAdapter,
 } from '../src/server/brokers'
 import { tastytradeAdapter } from '../src/server/brokers/tastytrade'
 import { loadBrokerageContext } from '../src/server/brokerage-context'
 import { CallerVisibleError } from '../src/server/caller-visible-error'
-import { readAccountHistory, readAccountSnapshot } from '../src/server/brokerage-read-tools'
+import { listBrokerageAccounts, readAccountHistory, readAccountSnapshot } from '../src/server/brokerage-read-tools'
+import { cancelBrokerageOrder, placeBrokerageOrder, previewBrokerageOrder } from '../src/server/order-placement'
+import { resetInternalWatchlistWriter, setInternalWatchlistWriter } from '../src/server/internal-watchlist'
+import { resetTradeGuards, setTradeGuards } from '../src/server/trade-guards'
 import { assertPortfolioActionAllowed } from '../src/server/portfolio-risk'
 import { resetBrokerApi, setBrokerApi, type BrokerApi } from '../src/server/tastytrade'
 import {
+  accountKey,
   brokerCredential,
+  KEYED,
   STUB_BROKER_ID,
   stubBrokerCredential,
   stubAdapter,
   stubBroker,
 } from './broker-stub'
 import { unsupportedDatabase } from './fake-d1'
+import { migrationStore } from './sqlite-d1'
 
 /**
  * Every tastytrade entry point, wired to fail. Installed for the stub-adapter run so the seam
@@ -43,6 +50,7 @@ const forbiddenBrokerApi = {
   releaseMarketRefresh: forbidden,
   lookupPublicMarketSymbol: forbidden,
   lookupStoredMarketSymbol: forbidden,
+  listCustomerAccounts: forbidden,
   resolveAccountNumber: forbidden,
   tastyRequest: forbidden,
   withBrokerMutationLease: forbidden,
@@ -60,6 +68,8 @@ describe('broker adapter seam', () => {
   afterEach(() => {
     resetBrokerAdapters()
     resetBrokerApi()
+    resetInternalWatchlistWriter()
+    resetTradeGuards()
   })
 
   it('refuses inherited registry entries as unregistered adapters', () => {
@@ -132,6 +142,115 @@ describe('broker adapter seam', () => {
   it('fails closed rather than choosing a broker when no credential is presented', async () => {
     await expect(loadBrokerageContext({}, undefined)).rejects.toThrow('No brokerage is connected.')
     expect(adapter.calls).toEqual([])
+  })
+
+  it('lists accounts with opaque handles and drives preview, placement, and cancel through a non-tastytrade placement adapter', async () => {
+    const store = await migrationStore()
+    const scheduled: Array<Promise<unknown>> = []
+    const uuidOrderId = 'a1b2c3d4-e5f6-4789-abcd-ef0123456789'
+    const resolvedTargets: string[] = []
+    const secondaryRef = { accountNumber: 'STUB-IRA', broker: STUB_BROKER_ID }
+    const secondaryHandle = await accountKey('STUB-IRA', STUB_BROKER_ID)
+    const placementAdapter: BrokerAdapter = {
+      ...adapter,
+      listAccounts: async () => [
+        { accountNumber: 'STUB-1', accountType: 'Individual Margin', broker: STUB_BROKER_ID, marginOrCash: 'Margin' },
+        { accountNumber: 'STUB-IRA', accountType: 'Roth IRA', broker: STUB_BROKER_ID, marginOrCash: 'Cash' },
+      ],
+      placement: {
+        dryRunOrder: async (_env, ref) => {
+          adapter.calls.push(`dryRunOrder:${ref.accountNumber}`)
+          return { buyingPowerChange: '-700.00', buyingPowerEffect: 'Debit', warnings: [] }
+        },
+        submitOrder: async (_env, ref) => {
+          adapter.calls.push(`submitOrder:${ref.accountNumber}`)
+          return { id: uuidOrderId, warnings: [] }
+        },
+      },
+      resolveAccountRef: async (_env, _cred, handle) => {
+        if (!handle) throw new CallerVisibleError('StubAccount:explicit-account-required')
+        if (handle !== secondaryHandle) throw new CallerVisibleError('BrokerAccount:not-found')
+        resolvedTargets.push(secondaryRef.accountNumber)
+        return secondaryRef
+      },
+    }
+    setBrokerAdapters({ [STUB_BROKER_ID]: placementAdapter })
+    setInternalWatchlistWriter({ ensureSymbols: async () => [] })
+    setTradeGuards({
+      assertOrderMarketSafe: async () => ({ ask: 700, bid: 699, observedAt: new Date().toISOString(), tickSize: 0.01 }),
+      assertPortfolioActionAllowed: async () => undefined,
+    })
+
+    try {
+      const listed = await listBrokerageAccounts(KEYED, stubBrokerCredential)
+      expect(listed.source).toBe(STUB_BROKER_ID)
+      expect(listed.accounts).toHaveLength(2)
+      expect(JSON.stringify(listed)).not.toContain('STUB-1')
+      expect(JSON.stringify(listed)).not.toContain('STUB-IRA')
+      expect(listed.accounts[1]).toEqual({
+        account: secondaryHandle,
+        accountType: 'Roth IRA',
+        broker: STUB_BROKER_ID,
+        marginOrCash: 'Cash',
+      })
+
+      const equityOrder = {
+        account: secondaryHandle,
+        action: 'Buy to Open' as const,
+        kind: 'place_equity_order' as const,
+        limitPrice: 700,
+        priceEffect: 'Debit' as const,
+        quantity: 1,
+        symbol: 'SPY',
+      }
+
+      const preview = await previewBrokerageOrder(KEYED, equityOrder, stubBrokerCredential)
+      expect(preview).toMatchObject({ admissible: true, buyingPowerChange: '-700.00', dryRun: true })
+
+      const placed = await placeBrokerageOrder(
+        { ...KEYED, DB: store.database },
+        equityOrder,
+        stubBrokerCredential,
+        (task) => { scheduled.push(task) },
+      )
+      await Promise.all(scheduled)
+      expect(placed).toEqual({ detail: `Order #${uuidOrderId} accepted by ${STUB_BROKER_ID}.`, orderId: uuidOrderId })
+
+      const cancelled = await cancelBrokerageOrder(KEYED, uuidOrderId, stubBrokerCredential, secondaryHandle)
+      expect(cancelled).toMatchObject({ cancelled: uuidOrderId })
+      expect(resolvedTargets).toEqual(['STUB-IRA', 'STUB-IRA', 'STUB-IRA'])
+      expect(adapter.calls).toContain('dryRunOrder:STUB-IRA')
+      expect(adapter.calls).toContain('submitOrder:STUB-IRA')
+      expect(adapter.calls).toContain('cancelOrder')
+    } finally {
+      store.close()
+    }
+  })
+})
+
+describe('tastytrade multi-account resolution', () => {
+  afterEach(() => resetBrokerApi())
+
+  it('resolves a targeted account handle among multiple open accounts and fails closed on unknown handles', async () => {
+    const broker = stubBroker()
+    broker.listCustomerAccounts.mockResolvedValue([
+      { accountNumber: '5WT11111', accountType: 'Individual Margin', marginOrCash: 'Margin' },
+      { accountNumber: '5WT22222', accountType: 'Roth IRA', marginOrCash: 'Cash' },
+    ])
+    setBrokerApi(broker)
+
+    const listed = await listBrokerageAccounts(KEYED, brokerCredential)
+    expect(listed.accounts).toHaveLength(2)
+    expect(JSON.stringify(listed)).not.toContain('5WT11111')
+    expect(JSON.stringify(listed)).not.toContain('5WT22222')
+
+    const iraHandle = listed.accounts[1]!.account
+    await expect(tastytradeAdapter.resolveAccountRef(KEYED, brokerCredential, iraHandle))
+      .resolves.toEqual({ accountNumber: '5WT22222', broker: 'tastytrade' })
+    await expect(tastytradeAdapter.resolveAccountRef(KEYED, brokerCredential, '0'.repeat(64)))
+      .rejects.toThrow('BrokerAccount:not-found')
+    await expect(tastytradeAdapter.resolveAccountRef(KEYED, brokerCredential, 'not-a-handle'))
+      .rejects.toThrow('BrokerAccount:invalid-handle')
   })
 })
 

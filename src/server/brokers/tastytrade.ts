@@ -1,6 +1,9 @@
 import {
+  BROKER_ACCOUNT_HANDLE_REGEX,
   BROKER_SYMBOL_MAX_LENGTH,
+  TASTYTRADE_ORDER_ID,
   type BrokerAccountHistoryPage,
+  type BrokerAccountListing,
   type BrokerAccountRef,
   type BrokerAccountSnapshot,
   type BrokerHistoryOrder,
@@ -8,14 +11,12 @@ import {
   type BrokerHistoryTransaction,
   type BrokerOrderHistoryPage,
   type BrokerOrderRecord,
-  type BrokerOrderRecordLeg,
   type BrokerPosition,
   type BrokerWorkingOrder,
 } from '../../domain/broker'
 import { MAX_PROVIDER_LABEL_LENGTH } from '../../domain/instrument'
 import {
   JsonArraySchema,
-  jsonLooseText,
   jsonNumber,
   jsonObject,
   jsonText,
@@ -35,25 +36,43 @@ import {
   requiredText,
   requiredTimestamp,
 } from '../brokerage-read-normalization'
+import { brokerAccountKey } from '../broker-account-key'
 import { type BrokerCredential } from '../broker-credential'
 import { errorName, failureCode, toError } from '../../domain/failure'
 import { type AppEnv } from '../env'
+import { replacementOrderPayload } from '../order-payload'
 import { brokerApi } from '../tastytrade'
 import {
+  BrokerageSubmissionUnknownError,
   BrokerCancellationAmbiguousError,
+  BrokerOrderProviderRefusalError,
   BrokerSnapshotError,
   type BrokerAdapter,
   type BrokerHistoryQuery,
+  type BrokerMutationLease,
+  type BrokerOrderDispatch,
+  type BrokerOrderDryRunResult,
+  type BrokerOrderPlacementAdapter,
+  type BrokerOrderSubmitResult,
   type BrokerSnapshotPart,
 } from './contract'
 import {
   accountBalancesFromPayload,
   BROKER_ACCOUNT_PAGE_SIZE,
-  isWorkingOrderRecord,
   parseAccountPage,
+  tastytradeOrderRecord,
   workingOrderRecords,
 } from './tastytrade-payload'
+import {
+  readBuyingPowerSummary,
+  rejectDryRunWarnings,
+  validateOrderResponse,
+  validatePlacedOrderResponse,
+  validateReplacementReceipt,
+} from './tastytrade-order-response'
 import { CallerVisibleError } from '../caller-visible-error'
+
+export { tastytradeOrderRecord }
 
 // Per-page size for paginated reconciliation order-history reads. `readOrderHistory` loops over
 // `page-offset` until every page in the bounded date window is read while still failing closed on
@@ -192,10 +211,39 @@ function normalizedOrders(
   return [...new Map(expanded.map((order) => [order.id, order])).values()]
 }
 
+async function listAccounts(
+  env: AppEnv,
+  credential: BrokerCredential | undefined,
+): Promise<BrokerAccountListing[]> {
+  const accounts = await brokerApi().listCustomerAccounts(env, credential)
+  return accounts.map((account) => {
+    const listing: BrokerAccountListing = {
+      accountNumber: account.accountNumber,
+      broker: 'tastytrade',
+    }
+    if (account.accountType) listing.accountType = account.accountType
+    if (account.marginOrCash) listing.marginOrCash = account.marginOrCash
+    return listing
+  })
+}
+
 async function resolveAccountRef(
   env: AppEnv,
   credential: BrokerCredential | undefined,
+  accountHandle?: string,
 ): Promise<BrokerAccountRef> {
+  if (accountHandle !== undefined) {
+    if (!BROKER_ACCOUNT_HANDLE_REGEX.test(accountHandle)) {
+      throw new CallerVisibleError('BrokerAccount:invalid-handle')
+    }
+    const accounts = await listAccounts(env, credential)
+    for (const account of accounts) {
+      if (await brokerAccountKey(env, 'tastytrade', account.accountNumber) === accountHandle) {
+        return { accountNumber: account.accountNumber, broker: 'tastytrade' }
+      }
+    }
+    throw new CallerVisibleError('BrokerAccount:not-found')
+  }
   // Account discovery is transport -- the customer-accounts read beside `tastyRequest` on the
   // `brokerApi()` seam. The adapter owns the ref shape every account reader above it uses,
   // placement and cancellation included.
@@ -343,43 +391,6 @@ async function readAccountHistory(
   return page
 }
 
-function orderRecordLeg(value: JsonValue): BrokerOrderRecordLeg | undefined {
-  const row = jsonObject(value)
-  if (!row) return undefined
-  const fills = JsonArraySchema.safeParse(row.fills).data
-  return {
-    action: jsonLooseText(row.action),
-    fillCount: fills?.length,
-    instrumentType: jsonLooseText(row['instrument-type']),
-    quantity: jsonNumber(row.quantity),
-    remainingQuantity: jsonNumber(row['remaining-quantity']),
-    symbol: jsonLooseText(row.symbol),
-  }
-}
-
-/**
- * Report an order row exactly as read, repairing nothing. The replacement echo check and
- * the reconciliation fingerprint decide for themselves what an unreadable field means, and
- * both must keep treating it as "not a match" rather than as a parse failure.
- */
-export function tastytradeOrderRecord(row: JsonObject): BrokerOrderRecord {
-  return {
-    editable: row.editable === true,
-    id: jsonLooseText(row.id),
-    legs: JsonArraySchema.safeParse(row.legs).data?.map(orderRecordLeg),
-    orderType: jsonLooseText(row['order-type']),
-    price: jsonNumber(row.price),
-    priceEffect: jsonLooseText(row['price-effect']),
-    receivedAt: jsonLooseText(row['received-at']),
-    rejected: jsonLooseText(row.status)?.toLowerCase() === 'rejected',
-    replacesOrderId: jsonLooseText(row['replaces-order-id']),
-    status: jsonLooseText(row.status),
-    terminal: !isWorkingOrderRecord(row),
-    timeInForce: jsonLooseText(row['time-in-force']),
-    updatedAt: jsonLooseText(row['updated-at']),
-  }
-}
-
 /** Unwrap the single-order envelope. Exported so the replacement echo check can be
  *  exercised against a real broker body rather than a hand-built record. */
 export function tastytradeOrderFromPayload(payload: JsonValue): BrokerOrderRecord {
@@ -482,12 +493,84 @@ async function readOrderHistory(
   }
 }
 
+function withMutationLease<T>(
+  env: AppEnv,
+  ref: BrokerAccountRef,
+  operation: (lease: BrokerMutationLease) => Promise<T>,
+): Promise<T> {
+  return brokerApi().withBrokerMutationLease(env, ref.accountNumber, operation)
+}
+
+function orderPathFor(ref: BrokerAccountRef, replaceOrderId?: string): string {
+  return replaceOrderId
+    ? accountPath(ref, `orders/${encodeURIComponent(replaceOrderId)}`)
+    : accountPath(ref, 'orders')
+}
+
+const tastytradePlacement: BrokerOrderPlacementAdapter = {
+  async dryRunOrder(
+    env: AppEnv,
+    ref: BrokerAccountRef,
+    dispatch: BrokerOrderDispatch,
+    credential: BrokerCredential | undefined,
+  ): Promise<BrokerOrderDryRunResult> {
+    const orderPath = orderPathFor(ref, dispatch.replaceOrderId)
+    const body = dispatch.replaceOrderId ? replacementOrderPayload(dispatch.payload) : dispatch.payload
+    const dryRun = await brokerApi().tastyRequest(
+      env,
+      `${orderPath}/dry-run`,
+      { method: 'POST', body },
+      credential,
+    )
+    const validated = validateOrderResponse(dryRun, dispatch.payload)
+    rejectDryRunWarnings(validated.warnings, 'Tastytrade')
+    const buyingPower = readBuyingPowerSummary(dryRun)
+    return { ...buyingPower, warnings: validated.warnings }
+  },
+
+  async submitOrder(
+    env: AppEnv,
+    ref: BrokerAccountRef,
+    dispatch: BrokerOrderDispatch,
+    options: { signal: AbortSignal },
+    credential: BrokerCredential | undefined,
+  ): Promise<BrokerOrderSubmitResult> {
+    const orderPath = orderPathFor(ref, dispatch.replaceOrderId)
+    const body = dispatch.replaceOrderId ? replacementOrderPayload(dispatch.payload) : dispatch.payload
+    let placed: JsonValue
+    try {
+      placed = await brokerApi().tastyRequest(env, orderPath, {
+        method: dispatch.replaceOrderId ? 'PUT' : 'POST',
+        body,
+        signal: options.signal,
+      }, credential)
+    } catch (error) {
+      // A provider 4xx: the broker positively refused the request, so nothing was placed.
+      if (error instanceof Error && error.name === 'TastytradeApiError') {
+        throw new BrokerOrderProviderRefusalError('Tastytrade', 'TastytradeApiError', error)
+      }
+      // Ambiguous: the claimed row stays `unresolved`, which is the quarantine.
+      throw new BrokerageSubmissionUnknownError('Tastytrade')
+    }
+    if (dispatch.replaceOrderId) {
+      const replaced = validateReplacementReceipt(placed, dispatch.replaceOrderId, dispatch.payload)
+      return { id: replaced.id, warnings: [] }
+    }
+    const accepted = validatePlacedOrderResponse(placed, dispatch.payload)
+    return { id: accepted.id, warnings: accepted.warnings }
+  },
+}
+
 export const tastytradeAdapter: BrokerAdapter = {
   cancelOrder,
   id: 'tastytrade',
+  isValidOrderId: (orderId: string) => TASTYTRADE_ORDER_ID.test(orderId),
+  listAccounts,
   loadAccountSnapshot,
+  placement: tastytradePlacement,
   readAccountHistory,
   readOrder,
   readOrderHistory,
   resolveAccountRef,
+  withMutationLease,
 }

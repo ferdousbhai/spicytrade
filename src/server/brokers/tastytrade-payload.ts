@@ -9,7 +9,13 @@ import {
   type JsonObject,
   type JsonValue,
 } from '../../domain/json-payload'
-import { BROKER_ORDER_ID_MAX_LENGTH, type BrokerBalances, type BrokerWorkingOrder } from '../../domain/broker'
+import {
+  BROKER_ORDER_ID_MAX_LENGTH,
+  type BrokerBalances,
+  type BrokerOrderRecord,
+  type BrokerOrderRecordLeg,
+  type BrokerWorkingOrder,
+} from '../../domain/broker'
 
 // Per-page size for paginated account snapshot reads (`positions`, `orders/live`,
 // `complex-orders/live`). Callers loop over `page-offset` until every page is collected while
@@ -169,4 +175,41 @@ export function workingOrderRecords(row: JsonObject): BrokerWorkingOrder[] {
   }
   if (!nested.length) throw new Error('TastytradePayload:invalid-complex-order')
   return nested.filter(isWorkingOrderRecord).map((order) => workingOrder(order, complexOrderId))
+}
+
+function orderRecordLeg(value: JsonValue): BrokerOrderRecordLeg | undefined {
+  const row = jsonObject(value)
+  if (!row) return undefined
+  const fills = JsonArraySchema.safeParse(row.fills).data
+  return {
+    action: jsonLooseText(row.action),
+    fillCount: fills?.length,
+    instrumentType: jsonLooseText(row['instrument-type']),
+    quantity: jsonNumber(row.quantity),
+    remainingQuantity: jsonNumber(row['remaining-quantity']),
+    symbol: jsonLooseText(row.symbol),
+  }
+}
+
+/**
+ * Report an order row exactly as read, repairing nothing. The replacement echo check and
+ * the reconciliation fingerprint decide for themselves what an unreadable field means, and
+ * both must keep treating it as "not a match" rather than as a parse failure.
+ */
+export function tastytradeOrderRecord(row: JsonObject): BrokerOrderRecord {
+  return {
+    editable: row.editable === true,
+    id: jsonLooseText(row.id),
+    legs: JsonArraySchema.safeParse(row.legs).data?.map(orderRecordLeg),
+    orderType: jsonLooseText(row['order-type']),
+    price: jsonNumber(row.price),
+    priceEffect: jsonLooseText(row['price-effect']),
+    receivedAt: jsonLooseText(row['received-at']),
+    rejected: jsonLooseText(row.status)?.toLowerCase() === 'rejected',
+    replacesOrderId: jsonLooseText(row['replaces-order-id']),
+    status: jsonLooseText(row.status),
+    terminal: !isWorkingOrderRecord(row),
+    timeInForce: jsonLooseText(row['time-in-force']),
+    updatedAt: jsonLooseText(row['updated-at']),
+  }
 }

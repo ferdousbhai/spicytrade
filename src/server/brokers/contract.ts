@@ -1,5 +1,6 @@
 import {
   type BrokerAccountHistoryPage,
+  type BrokerAccountListing,
   type BrokerAccountRef,
   type BrokerAccountSnapshot,
   type BrokerId,
@@ -7,8 +8,9 @@ import {
   type BrokerOrderRecord,
 } from '../../domain/broker'
 import { type BrokerCredential } from '../broker-credential'
-import { CallerVisibleError } from '../caller-visible-error'
+import { BrokerRefusalError, CallerVisibleError } from '../caller-visible-error'
 import { type AppEnv } from '../env'
+import { type OrderPayload } from '../order-payload'
 
 /**
  * Which of the four account reads a snapshot failed on, and whether it failed reading the
@@ -86,9 +88,95 @@ export interface BrokerHistoryQuery {
   underlyingSymbol?: string
 }
 
+/** Handle for renewing the durable per-account mutation lease before each broker write. */
+export interface BrokerMutationLease {
+  renew(): Promise<void>
+}
+
+/** Provider-neutral order dispatch passed to a broker's dry-run and submit methods. */
+export interface BrokerOrderDispatch {
+  payload: OrderPayload
+  replaceOrderId?: string
+}
+
+export interface BrokerOrderDryRunResult {
+  buyingPowerChange?: string
+  buyingPowerEffect?: string
+  warnings: string[]
+}
+
+export interface BrokerOrderSubmitResult {
+  id: string
+  warnings: string[]
+}
+
+export class BrokerageSubmissionUnknownError extends CallerVisibleError {
+  constructor(brokerLabel = 'The broker') {
+    super(`${brokerLabel} may have received this order, but spicytrade could not verify the result. Reconciliation is required before another trade.`)
+    this.name = 'BrokerageSubmissionUnknownError'
+  }
+}
+
+/** Definite broker-side rejection of a dry-run, placement, or replacement. */
+export class BrokerOrderRejectedError extends BrokerRefusalError {
+  constructor(
+    readonly messages: readonly string[],
+    readonly brokerLabel = 'The broker',
+    addendum?: string,
+    readonly errorCode = 'BrokerOrderRejected',
+  ) {
+    const refused = `${brokerLabel} rejected this order, so it was not placed.`
+    super('broker-rejected', addendum ? `${refused} ${addendum}` : refused, { messages })
+    this.name = 'BrokerOrderRejectedError'
+  }
+}
+
+/** Preflight warning returned by a broker dry-run; blocks live submission. */
+export class BrokerOrderWarningError extends BrokerRefusalError {
+  constructor(warnings: readonly string[], brokerLabel = 'The broker') {
+    super('broker-warning', `${brokerLabel} returned a preflight warning, so the order was not submitted.`, { messages: warnings })
+    this.name = 'BrokerOrderWarningError'
+  }
+}
+
+/** Definite HTTP 4xx refusal before the broker accepted an order; safe to settle failed. */
+export class BrokerOrderProviderRefusalError extends Error {
+  constructor(
+    readonly brokerLabel: string,
+    readonly errorCode: string,
+    readonly causeError: Error,
+  ) {
+    super(causeError.message)
+    this.name = 'BrokerOrderProviderRefusalError'
+  }
+}
+
 /**
- * Every account read and cancellation spicytrade performs against a brokerage. Order placement is
- * deliberately absent: it still lives in `brokerage.ts` behind its own guards.
+ * Optional order-execution capability for brokers supporting guarded dry-run and live placement.
+ * Read-only adapters omit this property and fail closed with a clear broker-named refusal.
+ */
+export interface BrokerOrderPlacementAdapter {
+  /** Run the broker's preflight/dry-run check without placing a live order. */
+  dryRunOrder(
+    env: AppEnv,
+    ref: BrokerAccountRef,
+    dispatch: BrokerOrderDispatch,
+    credential: BrokerCredential | undefined,
+  ): Promise<BrokerOrderDryRunResult>
+
+  /** Submit a fresh or replacement order under `signal`. Throws `BrokerOrderProviderRefusalError` or `BrokerOrderRejectedError` on definite refusal, or `BrokerageSubmissionUnknownError` on ambiguity. */
+  submitOrder(
+    env: AppEnv,
+    ref: BrokerAccountRef,
+    dispatch: BrokerOrderDispatch,
+    options: { signal: AbortSignal },
+    credential: BrokerCredential | undefined,
+  ): Promise<BrokerOrderSubmitResult>
+}
+
+/**
+ * Every account read, lease, cancellation, and optional order placement spicytrade performs
+ * against a brokerage.
  *
  * Each method takes the request-scoped credential explicitly. No adapter may hold, cache,
  * or persist one, and an adapter that cannot work without a stored long-lived credential
@@ -96,6 +184,9 @@ export interface BrokerHistoryQuery {
  */
 export interface BrokerAdapter {
   readonly id: BrokerId
+
+  /** True when `orderId` matches this broker's strict order-id grammar. */
+  isValidOrderId(orderId: string): boolean
 
   /** Cancel one order. Ambiguity must surface as ambiguity; never retry internally. */
   cancelOrder(
@@ -105,12 +196,21 @@ export interface BrokerAdapter {
     credential: BrokerCredential | undefined,
   ): Promise<void>
 
+  /** Every active/open account the presented credential grants. */
+  listAccounts(
+    env: AppEnv,
+    credential: BrokerCredential | undefined,
+  ): Promise<BrokerAccountListing[]>
+
   /** Positions, balances, and live orders as one consistent, completeness-checked read. */
   loadAccountSnapshot(
     env: AppEnv,
     ref: BrokerAccountRef,
     credential: BrokerCredential | undefined,
   ): Promise<BrokerAccountSnapshot>
+
+  /** Optional guarded order preview & submission capability. */
+  readonly placement?: BrokerOrderPlacementAdapter
 
   /** One bounded page of order or transaction history for the agent read tool. */
   readAccountHistory(
@@ -136,9 +236,21 @@ export interface BrokerAdapter {
     credential: BrokerCredential | undefined,
   ): Promise<BrokerOrderHistoryPage>
 
-  /** The single account the credential grants; more than one is refused, never guessed. */
+  /**
+   * Resolve the target account. When `accountHandle` is omitted, returns the sole active account
+   * and refuses when more than one exists. When `accountHandle` is provided, resolves it by
+   * matching `brokerAccountKey` across the credential's open accounts and fails closed if absent.
+   */
   resolveAccountRef(
     env: AppEnv,
     credential: BrokerCredential | undefined,
+    accountHandle?: string,
   ): Promise<BrokerAccountRef>
+
+  /** Serialize one read-modify-write sequence for `ref` across Worker isolates. */
+  withMutationLease<T>(
+    env: AppEnv,
+    ref: BrokerAccountRef,
+    operation: (lease: BrokerMutationLease) => Promise<T>,
+  ): Promise<T>
 }

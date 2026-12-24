@@ -1,5 +1,5 @@
 import { type BrokerAccountSnapshot, type BrokerId } from '../domain/broker'
-import { brokerAdapterFor } from './brokers'
+import { brokerAdapterFor, resolveBrokerAccount } from './brokers'
 import { type BrokerCredential } from './broker-credential'
 import { type AppEnv } from './env'
 
@@ -15,9 +15,10 @@ type BrokerageContext = BrokerAccountSnapshot & {
 export async function loadBrokerageContext(
   env: AppEnv,
   credential: BrokerCredential | undefined,
+  accountHandle?: string,
 ): Promise<BrokerageContext> {
   const adapter = brokerAdapterFor(credential)
-  const ref = await adapter.resolveAccountRef(env, credential)
+  const ref = await resolveBrokerAccount(adapter, env, credential, accountHandle)
   const snapshot = await adapter.loadAccountSnapshot(env, ref, credential)
   return { ...snapshot, source: ref.broker }
 }

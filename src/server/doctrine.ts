@@ -177,6 +177,9 @@ What is not obvious from the tool list:
   account it resolves to. Use \`preview_brokerage_order\` to run the full guard chain and broker
   dry-run before submitting anything; \`place_brokerage_order\` runs the same guards server-side
   and its refusal is authoritative.
+- \`list_brokerage_accounts\` lists open accounts with opaque handles (no raw account numbers).
+  Pass a handle to any account or order tool when more than one account exists; omit it when
+  only one account is open.
 - \`read_account_snapshot\` is the current account: balances, positions, and working orders. Omit
   include for all three; pass a subset when only one of those is needed. History is
   \`read_account_history\`.

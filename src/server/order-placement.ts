@@ -11,8 +11,9 @@ import {
 } from './brokerage'
 import { type JsonValue } from '../domain/json-payload'
 import { type AppEnv } from './env'
+import { CallerVisibleError } from './caller-visible-error'
 import { PortfolioRiskError } from './portfolio-risk'
-import { brokerAdapterFor } from './brokers'
+import { brokerAdapterFor, resolveBrokerAccount } from './brokers'
 import { internalWatchlistWriter } from './internal-watchlist'
 import { BrokerCredentialMissingError, type BrokerCredential } from './broker-credential'
 
@@ -47,16 +48,15 @@ export async function placeBrokerageOrder(
   if (!credential) throw new BrokerCredentialMissingError()
   if (!env.DB) throw new PortfolioRiskError('The brokerage submission store is unavailable.')
   const action: OrderPlacement = parseOrderPlacement(untrustedAction)
-  // Placement has not moved behind the adapter -- it still writes tastytrade's own paths -- so
-  // refuse another broker by name here. Today such a credential fails closed in the transport
-  // anyway, but with a "connect a brokerage" message that would be actively misleading once a
-  // second adapter is registered for reads.
   const adapter = brokerAdapterFor(credential)
-  if (adapter.id !== 'tastytrade') {
+  if (!adapter.placement) {
     throw new PortfolioRiskError(`Order placement is not implemented for ${adapter.id}. Account reads work; placing an order does not.`)
   }
+  if (action.kind === 'replace_order' && !adapter.isValidOrderId(action.orderId)) {
+    throw new CallerVisibleError('OrderPlacement:invalid-orderId: invalid_string')
+  }
   // Account discovery is an account read, so it goes through the adapter like cancellation's.
-  const { accountNumber } = await adapter.resolveAccountRef(env, credential)
+  const { accountNumber } = await resolveBrokerAccount(adapter, env, credential, action.account)
   // The quarantine check is the write-ahead claim inside `executeOrderPlacement`, under the
   // mutation lease and atomic in D1; a check out here would race a concurrent placement.
   return executeOrderPlacement(
@@ -84,10 +84,13 @@ export async function previewBrokerageOrder(
   if (!credential) throw new BrokerCredentialMissingError()
   const action: OrderPlacement = parseOrderPlacement(untrustedAction)
   const adapter = brokerAdapterFor(credential)
-  if (adapter.id !== 'tastytrade') {
+  if (!adapter.placement) {
     throw new PortfolioRiskError(`Order preview is not implemented for ${adapter.id}. Account reads work; previewing an order does not.`)
   }
-  const { accountNumber } = await adapter.resolveAccountRef(env, credential)
+  if (action.kind === 'replace_order' && !adapter.isValidOrderId(action.orderId)) {
+    throw new CallerVisibleError('OrderPlacement:invalid-orderId: invalid_string')
+  }
+  const { accountNumber } = await resolveBrokerAccount(adapter, env, credential, action.account)
   return executeOrderPreview(env, action, credential, accountNumber)
 }
 
@@ -102,9 +105,13 @@ export async function cancelBrokerageOrder(
   env: AppEnv,
   orderId: string,
   credential: BrokerCredential | undefined,
+  accountHandle?: string,
 ): Promise<{ cancelled: string; detail: string }> {
   const adapter = brokerAdapterFor(credential)
-  const ref = await adapter.resolveAccountRef(env, credential)
+  if (!adapter.isValidOrderId(orderId)) {
+    throw new CallerVisibleError('OrderCancellation:invalid-orderId')
+  }
+  const ref = await resolveBrokerAccount(adapter, env, credential, accountHandle)
   await adapter.cancelOrder(env, ref, orderId, credential)
   return { cancelled: orderId, detail: `Order #${orderId} cancelled.` }
 }

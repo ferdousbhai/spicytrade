@@ -5,7 +5,9 @@ import { type BrokerApi, type StoredPublicMarketSnapshot } from '../src/server/t
 import { type BrokerCredential } from '../src/server/broker-credential'
 import { brokerAccountKey } from '../src/server/broker-account-key'
 import {
+  BROKER_ORDER_ID,
   type BrokerAccountHistoryPage,
+  type BrokerAccountListing,
   type BrokerAccountRef,
   type BrokerAccountSnapshot,
   type BrokerOrderHistoryPage,
@@ -76,13 +78,15 @@ export function stubBrokerGate() {
 
 export function stubBroker() {
   const renewBrokerMutationLease = vi.fn(async () => undefined)
+  const resolveAccountNumber = vi.fn()
   return {
     loadMarketSnapshot: vi.fn(),
     loadPublicMarketSnapshot: vi.fn(),
     renewMarketRefresh: vi.fn<BrokerApi['renewMarketRefresh']>(async () => true),
     lookupPublicMarketSymbol: vi.fn<BrokerApi['lookupPublicMarketSymbol']>(async () => undefined),
     loadQuoteToken: vi.fn(),
-    resolveAccountNumber: vi.fn(),
+    listCustomerAccounts: vi.fn<BrokerApi['listCustomerAccounts']>(async () => []),
+    resolveAccountNumber,
     renewBrokerMutationLease,
     tastyRequest: vi.fn(),
     claimMarketRefresh: vi.fn<BrokerApi['claimMarketRefresh']>(async () => true),
@@ -129,7 +133,12 @@ export function stubAdapter(): BrokerAdapter & { calls: string[] } {
   return {
     calls,
     id: STUB_BROKER_ID,
+    isValidOrderId: (orderId: string) => BROKER_ORDER_ID.test(orderId),
     cancelOrder: async () => { calls.push('cancelOrder') },
+    listAccounts: async (): Promise<BrokerAccountListing[]> => {
+      calls.push('listAccounts')
+      return [{ ...ref, accountType: 'Individual Margin', marginOrCash: 'Margin' }]
+    },
     loadAccountSnapshot: async (): Promise<BrokerAccountSnapshot> => {
       calls.push('loadAccountSnapshot')
       return stubSnapshot
@@ -149,6 +158,10 @@ export function stubAdapter(): BrokerAdapter & { calls: string[] } {
     resolveAccountRef: async (): Promise<BrokerAccountRef> => {
       calls.push('resolveAccountRef')
       return ref
+    },
+    withMutationLease: async (_env, _ref, operation) => {
+      calls.push('withMutationLease')
+      return operation({ renew: async () => { calls.push('renewLease') } })
     },
   }
 }

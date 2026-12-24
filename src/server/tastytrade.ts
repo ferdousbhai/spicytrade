@@ -111,7 +111,7 @@ function safeEndpoint(path: string): string {
 
 type BrokerRequestGate = ReturnType<NonNullable<AppEnv['BROKER_GATE']>['getByName']>
 
-type BrokerMutationLease = {
+export type BrokerMutationLease = {
   renew(): Promise<void>
 }
 
@@ -293,21 +293,46 @@ export async function tastyRequest(
   }
 }
 
+export type CustomerAccountRecord = {
+  accountNumber: string
+  accountType?: string
+  marginOrCash?: string
+}
+
+async function listCustomerAccounts(
+  env: AppEnv,
+  credential: BrokerCredential | undefined,
+): Promise<CustomerAccountRecord[]> {
+  const payload = await tastyRequest(env, '/customers/me/accounts', {}, credential)
+  const rows = envelopeRows(payload)
+  if (!rows) throw new CallerVisibleError('TastytradeAccount:invalid-accounts')
+  const accounts: CustomerAccountRecord[] = []
+  for (const item of rows) {
+    const row = jsonObject(item)
+    if (!row) throw new CallerVisibleError('TastytradeAccount:invalid-account')
+    const account = jsonObject(row.account ?? row)
+    if (!account) throw new CallerVisibleError('TastytradeAccount:invalid-account')
+    if (account['is-closed'] === true) continue
+    const accountNumber = jsonText(account['account-number'])
+    if (!accountNumber) throw new CallerVisibleError('TastytradeAccount:not-found')
+    const accountType = jsonText(account['account-type-name'])
+    const marginOrCash = jsonText(account['margin-or-cash'])
+    const record: CustomerAccountRecord = { accountNumber }
+    if (accountType) record.accountType = accountType
+    if (marginOrCash) record.marginOrCash = marginOrCash
+    accounts.push(record)
+  }
+  return accounts
+}
+
 async function resolveAccountNumber(
   env: AppEnv,
   credential: BrokerCredential | undefined,
 ): Promise<string> {
-  const payload = await tastyRequest(env, '/customers/me/accounts', {}, credential)
-  const accounts = envelopeRows(payload)
-  if (!accounts) throw new CallerVisibleError('TastytradeAccount:invalid-accounts')
+  const accounts = await listCustomerAccounts(env, credential)
+  if (accounts.length === 0) throw new CallerVisibleError('TastytradeAccount:not-found')
   if (accounts.length !== 1) throw new CallerVisibleError('TastytradeAccount:explicit-account-required')
-  const row = jsonObject(accounts[0])
-  if (!row) throw new CallerVisibleError('TastytradeAccount:invalid-account')
-  const account = jsonObject(row.account ?? row)
-  if (!account) throw new CallerVisibleError('TastytradeAccount:invalid-account')
-  const accountNumber = jsonText(account['account-number'])
-  if (!accountNumber) throw new CallerVisibleError('TastytradeAccount:not-found')
-  return accountNumber
+  return accounts[0]!.accountNumber
 }
 
 async function loadQuoteToken(env: AppEnv): Promise<{ token: string; url: string }> {
@@ -843,6 +868,7 @@ const brokerApiSeam = defineSeam(() => ({
   loadQuoteToken,
   refreshPublicMarketSession,
   releaseMarketRefresh,
+  listCustomerAccounts,
   resolveAccountNumber,
   tastyRequest,
   withBrokerMutationLease,

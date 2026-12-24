@@ -4,11 +4,11 @@ import { z } from 'zod'
 import { echoesOrderPayload, type OrderPayload } from './order-payload'
 import { BROKER_CLOCK_SKEW_MS } from './order-market'
 import { type AppEnv } from './env'
-import { BROKER_ORDER_ID, type BrokerAccountRef, type BrokerOrderRecord } from '../domain/broker'
+import { BrokerAccountHandleSchema, type BrokerAccountRef, type BrokerOrderRecord } from '../domain/broker'
 import { type JsonValue } from '../domain/json-payload'
 import { resolveStoredOrderFingerprint } from './order-intent'
-import { brokerAdapterFor, type BrokerAdapter } from './brokers'
-import { brokerApi, TASTYTRADE_REQUEST_TIMEOUT_MS } from './tastytrade'
+import { brokerAdapterFor, resolveBrokerAccount, type BrokerAdapter } from './brokers'
+import { TASTYTRADE_REQUEST_TIMEOUT_MS } from './tastytrade'
 import { d1InListChunks, d1RowPlaceholders } from './d1-limits'
 import { textResult } from './agent-tool-result'
 import { BrokerCredentialMissingError, type BrokerCredential } from './broker-credential'
@@ -99,7 +99,7 @@ export async function claimSubmission(
 
 type SubmissionOutcome =
   | { providerOrderId: string; status: 'executed' }
-  | { errorCode: 'BrokerageSubmissionNotFound' | 'TastytradeApiError' | 'TastytradeOrderRejected'; status: 'failed' }
+  | { errorCode: string; status: 'failed' }
 
 /**
  * The one way an `unresolved` row is settled, by a placement or by reconciliation. Conditional on
@@ -155,7 +155,9 @@ type ReconciliationResult = {
   status: 'none' | 'executed' | 'failed' | 'unresolved'
 }
 
-const ReconcileParameters = z.strictObject({})
+const ReconcileParameters = z.strictObject({
+  account: BrokerAccountHandleSchema.optional(),
+})
 // A recent absence is not proof that an ambiguous broker mutation failed; wait before allowing a
 // deterministic absence result. tastytrade documents no order-history propagation window, so this
 // is the owner's risk policy rather than a provider figure: a duplicate order is the costly error,
@@ -283,6 +285,7 @@ async function settledElsewhere(db: D1Database, id: string): Promise<Reconciliat
 export async function reconcileUnknownBrokerageAction(
   env: AppEnv,
   credential: BrokerCredential | undefined,
+  accountHandle?: string,
 ): Promise<ReconciliationResult> {
   const now = new Date()
   if (!credential) throw new BrokerCredentialMissingError()
@@ -291,13 +294,13 @@ export async function reconcileUnknownBrokerageAction(
   // Scoped to the account the presented credential resolves to: a member may only reconcile
   // their own quarantine, and possession of a row id is never authority to touch it.
   const adapter = brokerAdapterFor(credential)
-  const ref = await adapter.resolveAccountRef(env, credential)
+  const ref = await resolveBrokerAccount(adapter, env, credential, accountHandle)
   // Under the account's mutation lease, the one a placement holds from its dry-run through its
   // settle. Without it a reconcile run beside an in-flight placement could match the order after
   // the broker accepted it and settle the row first, and the placement would then tell its agent
   // the account stays quarantined. The lease waits rather than refuses, so a reconcile queued
   // behind a placement runs once that placement has settled or quarantined its own row.
-  return brokerApi().withBrokerMutationLease(env, ref.accountNumber, () => (
+  return adapter.withMutationLease(env, ref, () => (
     reconcileUnderLease(env, db, credential, adapter, ref, now)
   ))
 }
@@ -362,7 +365,7 @@ async function reconcileUnderLease(
   // History reads bound an id's length only, since they report what the broker wrote. This one
   // is stored as the order's identity and later sent back in a replacement's path, so it must
   // meet the same all-digits shape a direct placement requires of the id it stores.
-  if (!providerOrderId || !BROKER_ORDER_ID.test(providerOrderId) || !match.status) {
+  if (!providerOrderId || !adapter.isValidOrderId(providerOrderId) || !match.status) {
     throw new CallerVisibleError('TastytradeReconciliation:invalid-match')
   }
   const rejected = match.rejected
@@ -370,7 +373,7 @@ async function reconcileUnderLease(
   // price-only replacement can resolve the order's shape from, exactly as if the placement had
   // settled it directly.
   const update = await settleStatement(db, stored.id, rejected
-    ? { errorCode: 'TastytradeOrderRejected', status: 'failed' }
+    ? { errorCode: adapter.id === 'tastytrade' ? 'TastytradeOrderRejected' : 'BrokerOrderRejected', status: 'failed' }
     : { providerOrderId, status: 'executed' }).run()
   if (update.meta.changes !== 1) return settledElsewhere(db, stored.id)
   return {
@@ -409,7 +412,7 @@ export function createBrokerageReconciliationTool(
   return {
     description: 'Resolve one quarantined submission against broker order history. Use this after '
       + 'an ambiguous submission; never automatically retry an ambiguous broker mutation.',
-    execute: async () => textResult(await reconcileUnknownBrokerageAction(env, credential)),
+    execute: async (params) => textResult(await reconcileUnknownBrokerageAction(env, credential, params.account)),
     name: 'reconcile_brokerage_action',
     parameters: ReconcileParameters,
   }

@@ -1,5 +1,6 @@
-import { type BrokerId } from '../../domain/broker'
+import { type BrokerAccountRef, type BrokerId } from '../../domain/broker'
 import { type BrokerCredential, BrokerCredentialMissingError } from '../broker-credential'
+import { type AppEnv } from '../env'
 import { defineSeam } from '../seam'
 import { UnknownBrokerError, type BrokerAdapter } from './contract'
 import { tastytradeAdapter } from './tastytrade'
@@ -38,11 +39,32 @@ export function brokerAdapterFor(credential: BrokerCredential | undefined): Brok
   return adapter
 }
 
+/** Resolve the target account via `adapter`, omitting the optional handle when absent. */
+export function resolveBrokerAccount(
+  adapter: BrokerAdapter,
+  env: AppEnv,
+  credential: BrokerCredential | undefined,
+  accountHandle?: string,
+): Promise<BrokerAccountRef> {
+  return accountHandle === undefined
+    ? adapter.resolveAccountRef(env, credential)
+    : adapter.resolveAccountRef(env, credential, accountHandle)
+}
+
 export {
+  BrokerageSubmissionUnknownError,
   BrokerCancellationAmbiguousError,
+  BrokerOrderProviderRefusalError,
+  BrokerOrderRejectedError,
+  BrokerOrderWarningError,
   BrokerSnapshotError,
   describeSnapshotError,
   UnknownBrokerError,
   type BrokerAdapter,
   type BrokerHistoryQuery,
+  type BrokerMutationLease,
+  type BrokerOrderDispatch,
+  type BrokerOrderDryRunResult,
+  type BrokerOrderPlacementAdapter,
+  type BrokerOrderSubmitResult,
 } from './contract'

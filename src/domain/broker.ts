@@ -19,14 +19,21 @@ export const BrokerIdSchema = z.enum(['tastytrade'])
 export type BrokerId = z.infer<typeof BrokerIdSchema>
 
 /**
- * The longest broker order or record id spicytrade accepts. tastytrade issues these as integers, and
- * 40 characters holds the decimal form of any 128-bit value (39 digits) with room to spare; the
- * bound exists so an id read from a broker or a model cannot carry a payload into a URL path,
- * a stored row, or model context. Reads that report what the broker wrote apply the length;
- * ids spicytrade sends or trusts as an order's identity must also be all digits.
+ * The longest broker order or record id spicytrade accepts across adapters. 64 characters covers
+ * tastytrade's integer ids, Schwab/Tradier/TradeStation numeric or alphanumeric ids, and Alpaca's
+ * 36-character UUIDs while bounding any broker-reported id before it reaches a URL path, D1 row,
+ * or model context. Each adapter further narrows accepted ids through `isValidOrderId`.
  */
-export const BROKER_ORDER_ID_MAX_LENGTH = 40
-export const BROKER_ORDER_ID = new RegExp(`^\\d{1,${BROKER_ORDER_ID_MAX_LENGTH}}$`)
+export const BROKER_ORDER_ID_MAX_LENGTH = 64
+export const BROKER_ORDER_ID = new RegExp(`^[A-Za-z0-9_-]{1,${BROKER_ORDER_ID_MAX_LENGTH}}$`)
+
+/** tastytrade issues decimal integer order ids; 40 digits holds any 128-bit integer. */
+export const TASTYTRADE_ORDER_ID_MAX_LENGTH = 40
+export const TASTYTRADE_ORDER_ID = new RegExp(`^\\d{1,${TASTYTRADE_ORDER_ID_MAX_LENGTH}}$`)
+
+/** Opaque HMAC-SHA256 handle naming one broker account without exposing its account number. */
+export const BROKER_ACCOUNT_HANDLE_REGEX = /^[a-f0-9]{64}$/
+export const BrokerAccountHandleSchema = z.string().regex(BROKER_ACCOUNT_HANDLE_REGEX)
 
 /**
  * The longest symbol spicytrade reads from a broker row: a position, order leg, transaction or
@@ -36,10 +43,24 @@ export const BROKER_ORDER_ID = new RegExp(`^\\d{1,${BROKER_ORDER_ID_MAX_LENGTH}}
  */
 export const BROKER_SYMBOL_MAX_LENGTH = 128
 
-/** The one account a presented credential resolves to. */
+/** One broker account after resolution; `accountNumber` never leaves the server. */
 export interface BrokerAccountRef {
   accountNumber: string
   broker: BrokerId
+}
+
+/** One open account returned by an adapter before hashing its account number into a handle. */
+export interface BrokerAccountListing extends BrokerAccountRef {
+  accountType?: string
+  marginOrCash?: string
+}
+
+/** Caller-visible descriptor for one connected brokerage account (zero raw account numbers). */
+export interface BrokerAccountSummary {
+  account: string
+  accountType?: string
+  broker: BrokerId
+  marginOrCash?: string
 }
 
 export interface BrokerBalances {

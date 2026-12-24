@@ -14,6 +14,7 @@ import { type AppEnv } from './env'
 import {
   ACCOUNT_SNAPSHOT_PARTS,
   AccountHistoryReadParameters,
+  AccountListReadParameters,
   AccountSnapshotReadParameters,
   DEFAULT_HISTORY_ITEMS,
   DEFAULT_ORDER_HISTORY_DAYS,
@@ -31,6 +32,7 @@ import {
   UNDERLYING_SYMBOL,
   type AccountHistoryReadResult,
   type AccountHistoryReadInput,
+  type AccountListReadResult,
   type AccountSnapshotPart,
   type AccountSnapshotReadInput,
   type AccountSnapshotReadResult,
@@ -67,9 +69,11 @@ import {
   brokerAdapterFor,
   BrokerSnapshotError,
   describeSnapshotError,
+  resolveBrokerAccount,
   type BrokerHistoryQuery,
 } from './brokers'
 import { loadBrokerageContext } from './brokerage-context'
+import { brokerAccountKey } from './broker-account-key'
 import { type BrokerCredential } from './broker-credential'
 import { boundedInteger, CallerVisibleError } from './caller-visible-error'
 import { FIND_OPTION_CONTRACTS_MODES } from './doctrine'
@@ -95,6 +99,29 @@ function requestedSnapshotParts(include: AccountSnapshotReadInput['include']): r
 }
 
 /**
+ * List every open brokerage account the presented credential can reach, returning only opaque
+ * server-keyed handles and non-identifying broker labels — never raw account numbers.
+ */
+export async function listBrokerageAccounts(
+  env: AppEnv,
+  credential: BrokerCredential | undefined,
+  now = new Date(),
+): Promise<AccountListReadResult> {
+  const adapter = brokerAdapterFor(credential)
+  const openAccounts = await adapter.listAccounts(env, credential)
+  const accounts = await Promise.all(openAccounts.map(async (item) => {
+    const summary: AccountListReadResult['accounts'][number] = {
+      account: await brokerAccountKey(env, item.broker, item.accountNumber),
+      broker: item.broker,
+    }
+    if (item.accountType) summary.accountType = item.accountType
+    if (item.marginOrCash) summary.marginOrCash = item.marginOrCash
+    return summary
+  }))
+  return { accounts, asOf: now.toISOString(), source: adapter.id }
+}
+
+/**
  * The current account as the agent used to receive it automatically: balances, positions, and
  * working orders, with no account identity. The broker read is always the complete snapshot —
  * a subset in `include` only changes what is returned, because a partial broker page is not
@@ -108,7 +135,7 @@ export async function readAccountSnapshot(
   const parts = requestedSnapshotParts(input.include)
   let context
   try {
-    context = await loadBrokerageContext(env, credential)
+    context = await loadBrokerageContext(env, credential, input.account)
   } catch (error) {
     // Account resolution and the adapter already speak to the caller in this repository's words
     // (a missing credential, an unknown broker, more than one account); those pass as they are,
@@ -146,7 +173,7 @@ export async function readAccountHistory(
   }
 
   const adapter = brokerAdapterFor(credential)
-  const ref = await adapter.resolveAccountRef(env, credential)
+  const ref = await resolveBrokerAccount(adapter, env, credential, input.account)
   const query: BrokerHistoryQuery = {
     limit,
     pageOffset,
@@ -559,6 +586,18 @@ export async function findOptionContracts(
   return { ...base, contracts, mode, truncated: contracts.length < matching.length }
 }
 
+function createAccountListReadTool(
+  env: AppEnv,
+  credential: BrokerCredential | undefined,
+): AgentTool<typeof AccountListReadParameters> {
+  return {
+    description: 'Open brokerage accounts as opaque handles; pass as account when multiple exist.',
+    execute: async () => textResult(await listBrokerageAccounts(env, credential)),
+    name: 'list_brokerage_accounts',
+    parameters: AccountListReadParameters,
+  }
+}
+
 function createAccountSnapshotReadTool(
   env: AppEnv,
   credential: BrokerCredential | undefined,
@@ -638,6 +677,7 @@ export function createInstrumentQuoteReadTool(
 
 export function createBrokerageReadTools(env: AppEnv, credential: BrokerCredential | undefined) {
   return [
+    createAccountListReadTool(env, credential),
     createAccountSnapshotReadTool(env, credential),
     createAccountHistoryReadTool(env, credential),
     createSymbolSearchTool(env),

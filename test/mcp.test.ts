@@ -110,7 +110,7 @@ describe('MCP bearer authentication', () => {
       // absent, so placement is withheld rather than advertised and rejected.
       for (const withheld of [
         'find_option_contracts', 'read_option_greeks', 'remember_symbols',
-        'read_account_history', 'read_account_snapshot',
+        'list_brokerage_accounts', 'read_account_history', 'read_account_snapshot',
         'place_brokerage_order', 'cancel_brokerage_order',
         'record_catalysts', 'record_evidence',
       ]) {
@@ -214,6 +214,7 @@ describe('MCP tool surface', () => {
         'read_market_metrics', 'read_instrument_quotes', 'search_symbols',
         'find_option_contracts', 'read_catalysts', 'read_daily_brief', 'read_watchlist',
         'read_price_history', 'read_option_greeks', 'remember_symbols',
+        'list_brokerage_accounts',
         'place_brokerage_order',
         'cancel_brokerage_order',
         'reconcile_brokerage_action',

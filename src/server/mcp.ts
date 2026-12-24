@@ -267,8 +267,8 @@ function createOrderTools(
       // further, which is the useful thing for a client to know after an ambiguous result.
       execute: async (params) => {
         // Re-parsed here at the trust boundary regardless of what the transport checked.
-        const { orderId } = CancelOrderSchema.parse(params)
-        return textResult(await cancelBrokerageOrder(env, orderId, credential))
+        const { account, orderId } = CancelOrderSchema.parse(params)
+        return textResult(await cancelBrokerageOrder(env, orderId, credential, account))
       },
       name: 'cancel_brokerage_order',
       parameters: CancelOrderSchema,
