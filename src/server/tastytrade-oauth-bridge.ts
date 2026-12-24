@@ -382,17 +382,11 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function consentFormActionTarget(redirectUri: string): string {
-  const url = new URL(redirectUri)
-  return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : url.protocol
-}
-
 function htmlPage(
   title: string,
   bodyHtml: string,
   status = 200,
   extraHeaders?: HeadersInit,
-  formActionTarget?: string,
 ): Response {
   const nonce = createNonce()
   const html = `<!doctype html>
@@ -424,17 +418,17 @@ function htmlPage(
   const headers = new Headers(extraHeaders)
   headers.set('Cache-Control', 'no-store')
   headers.set('Content-Type', 'text/html; charset=utf-8')
-  // Zero-script policy whose `form-action` admits tastytrade (Approve) and the verified redirect
-  // destination (Deny) so Chromium never blocks a form-POST redirect back to the MCP client.
-  const formAction = formActionTarget
-    ? `'self' https://my.tastytrade.com ${formActionTarget}`
-    : "'self' https://my.tastytrade.com"
+  // Zero-script policy (`default-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`)
+  // intentionally omitting `form-action`: Chromium enforces `form-action` across every redirect
+  // hop after a form POST, which otherwise aborts multi-hop OAuth callbacks such as Google's
+  // `oauth-redirect.googleusercontent.com` -> `gemini.google.com` return on Deny. Because no
+  // script runs here and the server strictly validates `tx` and `redirect_uri`, the static form
+  // can only post to `/oauth/tastytrade/authorize`.
   headers.set('Content-Security-Policy', [
     "default-src 'none'",
     "style-src 'unsafe-inline'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
-    `form-action ${formAction}`,
   ].join('; '))
   return secureDocument(new Response(html, { headers, status }), nonce)
 }
@@ -643,7 +637,6 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
        </form>`,
       200,
       { 'Set-Cookie': setCsrfCookieHeader(sealedCookie) },
-      consentFormActionTarget(redirectUri),
     )
   }
 

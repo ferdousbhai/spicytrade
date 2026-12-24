@@ -553,7 +553,10 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
 
     const consentPage = await handleTastytradeOAuthRequest(new Request(authzUrl), env, now)
     expect(consentPage?.status).toBe(200)
-    expect(consentPage?.headers.get('content-security-policy')).toContain("form-action 'self' https://my.tastytrade.com https://claude.ai")
+    const csp = consentPage?.headers.get('content-security-policy') ?? ''
+    expect(csp).toContain("default-src 'none'")
+    expect(csp).toContain("frame-ancestors 'none'")
+    expect(csp).not.toContain('form-action')
     const csrfCookie = cookiePairFrom(consentPage!)
     expect(csrfCookie).toMatch(/^__Host-st_tt_oauth=/)
     const html = await consentPage!.text()
