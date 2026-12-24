@@ -22,6 +22,10 @@ import {
   refreshTastytradeMemberAccess,
   TastytradeMemberGrantError,
 } from './tastytrade-member-grant'
+import {
+  handleTastytradeMcpCallback,
+  TASTYTRADE_MCP_STATE_PREFIX,
+} from './tastytrade-oauth-bridge'
 
 /*
  * Connecting tastytrade, started by the member's approval on `/connect/agent` and collected by
@@ -226,9 +230,12 @@ export async function tastytradeCallback(
   now = new Date(),
   readIdentity: typeof getAuthenticatedIdentity = getAuthenticatedIdentity,
 ): Promise<Response> {
+  const params = new URL(request.url).searchParams
+  if (params.get('state')?.startsWith(TASTYTRADE_MCP_STATE_PREFIX)) {
+    return handleTastytradeMcpCallback(request, env, now)
+  }
   const config = connectConfig(env)
   if (!config) return plainNoStore(CALLBACK_UNAVAILABLE, 503)
-  const params = new URL(request.url).searchParams
   const state = BrokerConsentStateSchema.safeParse(params.get('state'))
   const error = params.get('error')
   const code = error ? null : params.get('code')

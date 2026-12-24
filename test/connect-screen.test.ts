@@ -66,13 +66,13 @@ describe('Connect screen', () => {
     expect(container.textContent).toContain('https://spicy.trade/mcp/member')
     expect(container.textContent).toContain('https://spicy.trade/mcp/tastytrade')
     expect(container.textContent).toContain('Create custom app')
-    expect(container.textContent).toContain('Copy redirect URI')
+    expect(container.textContent).not.toContain('Copy redirect URI')
 
     fireEvent.click(screen.getByRole('radio', { name: 'Claude' }))
     expect(container.textContent).toContain('https://spicy.trade/mcp/member')
     expect(container.textContent).toContain('https://spicy.trade/mcp/tastytrade')
-    expect(container.textContent).toContain('https://claude.ai/api/mcp/auth_callback')
     expect(container.textContent).toContain('Add custom connector')
+    expect(container.textContent).not.toContain('https://claude.ai/api/mcp/auth_callback')
   })
 
   it('gives any other client the bare endpoint rather than a command it may not have', () => {

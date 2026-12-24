@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet, type JWTPayload } from 'jose'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -9,18 +10,24 @@ import {
   mcpTastytradeResourceIdentifier,
   tastytradeOAuthDiscoveryIssuer,
 } from '../src/server/auth'
+import {
+  TASTYTRADE_OAUTH_AUTHORIZE_PATH,
+  TASTYTRADE_OAUTH_REGISTER_PATH,
+  TASTYTRADE_OAUTH_REVOKE_PATH,
+  TASTYTRADE_OAUTH_TOKEN_PATH,
+} from '../src/server/auth-constants'
+import { tastytradeCallback } from '../src/server/broker-consents'
 import { type BrokerCredential } from '../src/server/broker-credential'
 import { type AppEnv } from '../src/server/env'
 import { handleMcpRequest } from '../src/server/mcp'
 import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
+import { handleTastytradeOAuthRequest, TASTYTRADE_MCP_STATE_PREFIX } from '../src/server/tastytrade-oauth-bridge'
 import {
   resetTastytradeJwksFetcher,
   setTastytradeJwksFetcher,
   TASTYTRADE_AUTHORIZATION_ENDPOINT,
   TASTYTRADE_JWKS_URL,
   TASTYTRADE_OAUTH_ISSUER,
-  TASTYTRADE_REVOCATION_ENDPOINT,
-  TASTYTRADE_TOKEN_ENDPOINT,
   TastytradeJwksUnavailableError,
   verifyTastytradeAccessToken,
 } from '../src/server/tastytrade-oauth-verify'
@@ -113,6 +120,8 @@ beforeAll(async () => {
     DB: store.database,
     GOOGLE_CLIENT_ID: 'google-client-id',
     GOOGLE_CLIENT_SECRET: { get: async () => 'google-client-secret' },
+    TASTYTRADE_OAUTH_CLIENT_ID: '4053389c-831d-47b1-9001-b21c6ad9e2f0',
+    TASTYTRADE_OAUTH_CLIENT_SECRET: { get: async () => 'spice-oauth-app-secret' },
   }
   ;[edKey1, edKey2, rsaKey] = await Promise.all([
     createSigningMaterial('EdDSA', 'tt-ed-1'),
@@ -130,7 +139,7 @@ afterEach(() => {
 })
 
 describe('Direct tastytrade OAuth discovery (RFC 9728 + RFC 8414)', () => {
-  it('publishes PRM and static RFC 8414 metadata pointing authorize and token endpoints straight at tastytrade', async () => {
+  it('publishes PRM and RFC 8414 metadata advertising spicytrade\'s 1-click OAuth 2.1 bridge endpoints', async () => {
     const discoveryIssuer = tastytradeOAuthDiscoveryIssuer(BASE_URL)
     const response = await handleWellKnownDiscovery(new Request(TASTYTRADE_PRM_URL), { AUTH_BASE_URL: BASE_URL })
     expect(response?.status).toBe(200)
@@ -164,6 +173,7 @@ describe('Direct tastytrade OAuth discovery (RFC 9728 + RFC 8414)', () => {
         grant_types_supported: z.array(z.string()),
         issuer: z.string(),
         jwks_uri: z.string(),
+        registration_endpoint: z.string(),
         response_types_supported: z.array(z.string()),
         revocation_endpoint: z.string(),
         scopes_supported: z.array(z.string()),
@@ -171,19 +181,19 @@ describe('Direct tastytrade OAuth discovery (RFC 9728 + RFC 8414)', () => {
         token_endpoint_auth_methods_supported: z.array(z.string()),
       }).parse(await asmResponse!.json())
       expect(asm).toEqual({
-        authorization_endpoint: TASTYTRADE_AUTHORIZATION_ENDPOINT,
+        authorization_endpoint: `${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`,
         code_challenge_methods_supported: ['S256'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
         issuer: discoveryIssuer,
         jwks_uri: TASTYTRADE_JWKS_URL,
+        registration_endpoint: `${BASE_URL}${TASTYTRADE_OAUTH_REGISTER_PATH}`,
         response_modes_supported: ['query'],
         response_types_supported: ['code'],
-        revocation_endpoint: TASTYTRADE_REVOCATION_ENDPOINT,
+        revocation_endpoint: `${BASE_URL}${TASTYTRADE_OAUTH_REVOKE_PATH}`,
         scopes_supported: ['read', 'trade'],
-        token_endpoint: TASTYTRADE_TOKEN_ENDPOINT,
-        token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
+        token_endpoint: `${BASE_URL}${TASTYTRADE_OAUTH_TOKEN_PATH}`,
+        token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
       })
-      expect(asm).not.toHaveProperty('registration_endpoint')
       expect(asm).not.toHaveProperty('dpop_signing_alg_values_supported')
     }
 
@@ -402,5 +412,411 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
       executionContext,
     )
     expect(crossOrigin.status).toBe(403)
+  })
+})
+
+function pkceChallenge(verifier: string): string {
+  return createHash('sha256').update(verifier).digest('base64url')
+}
+
+function cookiePairFrom(response: Response): string {
+  const header = response.headers.get('set-cookie')
+  expect(header).toBeTruthy()
+  return header!.split(';')[0]!
+}
+
+function hiddenInputValue(html: string, name: string): string {
+  const match = html.match(new RegExp(`name="${name}" value="([^"]+)"`))
+  expect(match?.[1]).toBeTruthy()
+  return match![1]!
+}
+
+describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', () => {
+  it('completes DCR (Claude confidential + Gemini 6-URI + public PKCE), consent, callback, PKCE token, refresh, revoke, and MCP call with zero D1 rows', async () => {
+    const now = new Date('2026-12-24T12:00:00Z')
+    const nowSec = Math.floor(now.getTime() / 1_000)
+    const issuedAccessToken = await signTastytradeToken(
+      edKey1,
+      { aud: env.TASTYTRADE_OAUTH_CLIENT_ID!, scope: 'read trade accounts:5WW99999:owner' },
+      nowSec,
+    )
+    const refreshedAccessToken = await signTastytradeToken(
+      edKey1,
+      { aud: env.TASTYTRADE_OAUTH_CLIENT_ID!, scope: 'read trade accounts:5WW99999:owner' },
+      nowSec + 60,
+    )
+
+    const upstreamCalls: Array<{ body: Record<string, string>; url: string }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const body = z.record(z.string(), z.string()).parse(JSON.parse(String(init?.body ?? '{}')))
+      upstreamCalls.push({ body, url })
+      if (url.endsWith('/oauth/token') && body.grant_type === 'authorization_code') {
+        return Response.json({
+          access_token: issuedAccessToken,
+          expires_in: 900,
+          refresh_token: 'tt-refresh-secret-abc',
+          scope: 'read trade accounts:5WW99999:owner',
+        })
+      }
+      if (url.endsWith('/oauth/token') && body.grant_type === 'refresh_token') {
+        return Response.json({
+          access_token: refreshedAccessToken,
+          expires_in: 900,
+        })
+      }
+      if (url.endsWith('/oauth/revoke')) {
+        return new Response(null, { status: 200 })
+      }
+      return new Response('Not Found', { status: 404 })
+    }))
+
+    // 1a. Claude-style confidential DCR (`client_secret_post`).
+    const claudeRedirect = 'https://claude.ai/api/mcp/auth_callback'
+    const claudeReg = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_REGISTER_PATH}`, {
+      body: JSON.stringify({
+        client_name: 'Claude',
+        grant_types: ['authorization_code', 'refresh_token'],
+        redirect_uris: [claudeRedirect],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'client_secret_post',
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }), env, now)
+    expect(claudeReg?.status).toBe(201)
+    const claudeClient = z.object({
+      client_id: z.string().startsWith('st_cid.'),
+      client_secret: z.string().startsWith('st_cs.'),
+      client_secret_expires_at: z.literal(0),
+      token_endpoint_auth_method: z.literal('client_secret_post'),
+    }).parse(await claudeReg!.json())
+
+    // 1b. Gemini-style 6-URI DCR omitting `token_endpoint_auth_method` (defaults to `client_secret_basic`).
+    const geminiRedirects = Array.from({ length: 6 }, (_, i) => `https://oauth-redirect.googleusercontent.com/r/user-${i}`)
+    const geminiReg = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_REGISTER_PATH}`, {
+      body: JSON.stringify({ client_name: 'Gemini', redirect_uris: geminiRedirects }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }), env, now)
+    expect(geminiReg?.status).toBe(201)
+    const geminiClient = z.object({
+      client_id: z.string().startsWith('st_cid.'),
+      client_secret: z.string().startsWith('st_cs.'),
+      token_endpoint_auth_method: z.literal('client_secret_basic'),
+    }).parse(await geminiReg!.json())
+
+    // 2. GET /oauth/tastytrade/authorize shows destination-verified HTML + tight CSP + HttpOnly CSRF cookie.
+    const verifier = 'claude-pkce-verifier-that-is-at-least-43-characters-long'
+    const authzUrl = new URL(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`)
+    authzUrl.searchParams.set('client_id', claudeClient.client_id)
+    authzUrl.searchParams.set('redirect_uri', claudeRedirect)
+    authzUrl.searchParams.set('response_type', 'code')
+    authzUrl.searchParams.set('code_challenge', pkceChallenge(verifier))
+    authzUrl.searchParams.set('code_challenge_method', 'S256')
+    authzUrl.searchParams.set('state', 'claude-state-123')
+    authzUrl.searchParams.set('resource', TASTYTRADE_URL)
+
+    const consentPage = await handleTastytradeOAuthRequest(new Request(authzUrl), env, now)
+    expect(consentPage?.status).toBe(200)
+    expect(consentPage?.headers.get('content-security-policy')).toContain("form-action 'self' https://my.tastytrade.com https://claude.ai")
+    const csrfCookie = cookiePairFrom(consentPage!)
+    expect(csrfCookie).toMatch(/^__Host-st_tt_oauth=/)
+    const html = await consentPage!.text()
+    expect(html).toContain('claude.ai')
+    const tx = hiddenInputValue(html, 'tx')
+
+    // 3. POST /oauth/tastytrade/authorize with approve forwards to my.tastytrade.com with `mcp.` state.
+    const approved = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
+      body: new URLSearchParams({ decision: 'approve', tx }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: csrfCookie },
+      method: 'POST',
+    }), env, now)
+    expect(approved?.status).toBe(302)
+    const tastyUrl = new URL(approved!.headers.get('location')!)
+    expect(`${tastyUrl.origin}${tastyUrl.pathname}`).toBe(TASTYTRADE_AUTHORIZATION_ENDPOINT)
+    expect(tastyUrl.searchParams.get('client_id')).toBe(env.TASTYTRADE_OAUTH_CLIENT_ID)
+    expect(tastyUrl.searchParams.get('redirect_uri')).toBe(`${BASE_URL}/api/brokers/tastytrade/callback`)
+    expect(tastyUrl.searchParams.get('scope')).toBe('read trade')
+    const mcpState = tastyUrl.searchParams.get('state') ?? ''
+    expect(mcpState.startsWith(TASTYTRADE_MCP_STATE_PREFIX)).toBe(true)
+
+    // 4. GET /api/brokers/tastytrade/callback (no member session!) validates CSRF cookie and redirects with `st_code.*`.
+    const callbackResponse = await tastytradeCallback(
+      new Request(`${BASE_URL}/api/brokers/tastytrade/callback?code=tt-one-time-code&state=${encodeURIComponent(mcpState)}`, {
+        headers: { cookie: csrfCookie },
+      }),
+      env,
+      now,
+    )
+    expect(callbackResponse.status).toBe(302)
+    expect(callbackResponse.headers.get('set-cookie')).toContain('Max-Age=0')
+    const clientCallback = new URL(callbackResponse.headers.get('location')!)
+    expect(`${clientCallback.origin}${clientCallback.pathname}`).toBe(claudeRedirect)
+    expect(clientCallback.searchParams.get('state')).toBe('claude-state-123')
+    const mcpCode = clientCallback.searchParams.get('code') ?? ''
+    expect(mcpCode.startsWith('st_code.')).toBe(true)
+
+    // 5. POST /oauth/tastytrade/token verifies client_secret + PKCE S256, exchanges at tastytrade, strips account number from scope.
+    const tokenResponse = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_TOKEN_PATH}`, {
+      body: new URLSearchParams({
+        client_id: claudeClient.client_id,
+        client_secret: claudeClient.client_secret,
+        code: mcpCode,
+        code_verifier: verifier,
+        grant_type: 'authorization_code',
+        redirect_uri: claudeRedirect,
+      }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      method: 'POST',
+    }), env, now)
+    expect(tokenResponse?.status).toBe(200)
+    const tokenBody = z.object({
+      access_token: z.string(),
+      expires_in: z.number(),
+      refresh_token: z.string().startsWith('st_rt.'),
+      scope: z.literal('read trade'),
+      token_type: z.literal('Bearer'),
+    }).parse(await tokenResponse!.json())
+    expect(tokenBody.access_token).toBe(issuedAccessToken)
+    expect(JSON.stringify(tokenBody)).not.toContain('5WW99999')
+    expect(JSON.stringify(tokenBody)).not.toContain('tt-refresh-secret-abc')
+
+    // 6. Access token works directly on /mcp/tastytrade with zero broker rows in D1.
+    setTastytradeJwksFetcher(async () => ({ keys: [edKey1.jwk] }))
+    const broker = stubBroker()
+    broker.resolveAccountNumber.mockResolvedValue('5WW99999')
+    broker.tastyRequest.mockImplementation(async (_env, path) => (
+      path.endsWith('/balances')
+        ? { data: { 'account-number': '5WW99999', ...tastytradeBalances } }
+        : { data: { items: [] } }
+    ))
+    setBrokerApi(broker)
+    const snapshot = await handleMcpRequest(tastytradeMcpRequest(
+      { id: 20, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['balances'] }, name: 'read_account_snapshot' } },
+      tokenBody.access_token,
+    ), env, executionContext)
+    expect(snapshot.status).toBe(200)
+    expect((await mcpPayload(snapshot)).result.isError).not.toBe(true)
+
+    // 7. Refresh token exchanges cleanly for the same client and fails for another client (Gemini).
+    const crossClientRefresh = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_TOKEN_PATH}`, {
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: tokenBody.refresh_token,
+      }).toString(),
+      headers: {
+        Authorization: `Basic ${btoa(`${encodeURIComponent(geminiClient.client_id)}:${encodeURIComponent(geminiClient.client_secret)}`)}`,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      method: 'POST',
+    }), env, now)
+    expect(crossClientRefresh?.status).toBe(400)
+
+    const refreshed = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_TOKEN_PATH}`, {
+      body: new URLSearchParams({
+        client_id: claudeClient.client_id,
+        client_secret: claudeClient.client_secret,
+        grant_type: 'refresh_token',
+        refresh_token: tokenBody.refresh_token,
+      }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      method: 'POST',
+    }), env, now)
+    expect(refreshed?.status).toBe(200)
+    const refreshedBody = z.object({
+      access_token: z.string(),
+      expires_in: z.number(),
+      refresh_token: z.string().startsWith('st_rt.'),
+      token_type: z.literal('Bearer'),
+    }).parse(await refreshed!.json())
+    expect(refreshedBody.access_token).toBe(refreshedAccessToken)
+    expect(refreshedBody.refresh_token).not.toBe(tokenBody.refresh_token)
+
+    // 8. Revoke forwards decrypted refresh token to tastytrade.
+    const revoked = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_REVOKE_PATH}`, {
+      body: new URLSearchParams({
+        client_id: claudeClient.client_id,
+        client_secret: claudeClient.client_secret,
+        token: refreshedBody.refresh_token,
+      }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      method: 'POST',
+    }), env, now)
+    expect(revoked?.status).toBe(200)
+    expect(upstreamCalls.at(-1)?.url).toContain('/oauth/revoke')
+    expect(upstreamCalls.at(-1)?.body.token).toBe('tt-refresh-secret-abc')
+  })
+
+  it('enforces DCR validation, CSRF binding, deny flow, client_secret/PKCE checks, and upstream error mapping', async () => {
+    const now = new Date('2026-12-24T12:00:00Z')
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    // Invalid DCR inputs fail visibly.
+    for (const badBody of [
+      { redirect_uris: [] },
+      { redirect_uris: ['javascript:alert(1)'] },
+      { redirect_uris: ['https://claude.ai/cb#frag'] },
+      { redirect_uris: ['http://evil.example/cb'] },
+      { redirect_uris: Array.from({ length: 11 }, (_, i) => `https://a.example/${i}`) },
+      { redirect_uris: ['https://claude.ai/cb'], token_endpoint_auth_method: 'private_key_jwt' },
+      { grant_types: ['client_credentials'], redirect_uris: ['https://claude.ai/cb'] },
+    ]) {
+      const res = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_REGISTER_PATH}`, {
+        body: JSON.stringify(badBody),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      }), env, now)
+      expect(res?.status).toBe(400)
+    }
+
+    const oversized = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_REGISTER_PATH}`, {
+      body: 'x'.repeat(20_000),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }), env, now)
+    expect(oversized?.status).toBe(413)
+
+    // Unconfigured bridge fails closed with 503.
+    const unconfigured = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_REGISTER_PATH}`, {
+      body: JSON.stringify({ redirect_uris: ['https://claude.ai/cb'], token_endpoint_auth_method: 'none' }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }), { ...env, TASTYTRADE_OAUTH_CLIENT_SECRET: undefined }, now)
+    expect(unconfigured?.status).toBe(503)
+
+    // Register a public PKCE client (`none`) and verify authorize/deny/CSRF/PKCE/error paths.
+    const pubRedirect = 'http://localhost:8765/callback'
+    const pubReg = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_REGISTER_PATH}`, {
+      body: JSON.stringify({ redirect_uris: [pubRedirect], token_endpoint_auth_method: 'none' }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }), env, now)
+    expect(pubReg?.status).toBe(201)
+    const pubBody = z.looseObject({ client_id: z.string() }).parse(await pubReg!.json())
+    expect(pubBody).not.toHaveProperty('client_secret')
+
+    // Unregistered redirect_uri refuses without redirecting.
+    const badRedirect = await handleTastytradeOAuthRequest(new Request(
+      `${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}?client_id=${encodeURIComponent(pubBody.client_id)}&redirect_uri=https://evil.example/cb&response_type=code&code_challenge=${pkceChallenge('a'.repeat(43))}&code_challenge_method=S256`,
+    ), env, now)
+    expect(badRedirect?.status).toBe(400)
+
+    // Bad resource and bad scope redirect with standard OAuth error codes.
+    const badResource = await handleTastytradeOAuthRequest(new Request(
+      `${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}?client_id=${encodeURIComponent(pubBody.client_id)}&redirect_uri=${encodeURIComponent(pubRedirect)}&response_type=code&code_challenge=${pkceChallenge('a'.repeat(43))}&code_challenge_method=S256&resource=https://evil.example/mcp&state=s1`,
+    ), env, now)
+    expect(badResource?.status).toBe(302)
+    expect(new URL(badResource!.headers.get('location')!).searchParams.get('error')).toBe('invalid_target')
+
+    const badScope = await handleTastytradeOAuthRequest(new Request(
+      `${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}?client_id=${encodeURIComponent(pubBody.client_id)}&redirect_uri=${encodeURIComponent(pubRedirect)}&response_type=code&code_challenge=${pkceChallenge('a'.repeat(43))}&code_challenge_method=S256&scope=admin&state=s2`,
+    ), env, now)
+    expect(badScope?.status).toBe(302)
+    expect(new URL(badScope!.headers.get('location')!).searchParams.get('error')).toBe('invalid_scope')
+
+    // Valid GET authorize -> POST missing CSRF fails 400 -> POST deny returns access_denied.
+    const verifier = 'public-pkce-verifier-that-is-at-least-43-characters-long'
+    const getConsent = await handleTastytradeOAuthRequest(new Request(
+      `${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}?client_id=${encodeURIComponent(pubBody.client_id)}&redirect_uri=${encodeURIComponent(pubRedirect)}&response_type=code&code_challenge=${pkceChallenge(verifier)}&code_challenge_method=S256&scope=read&state=s3`,
+    ), env, now)
+    expect(getConsent?.status).toBe(200)
+    const csrfCookie = cookiePairFrom(getConsent!)
+    const tx = hiddenInputValue(await getConsent!.text(), 'tx')
+
+    const missingCsrf = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
+      body: new URLSearchParams({ decision: 'approve', tx }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      method: 'POST',
+    }), env, now)
+    expect(missingCsrf?.status).toBe(400)
+
+    const denied = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
+      body: new URLSearchParams({ decision: 'deny', tx }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: csrfCookie },
+      method: 'POST',
+    }), env, now)
+    expect(denied?.status).toBe(302)
+    const deniedTarget = new URL(denied!.headers.get('location')!)
+    expect(deniedTarget.searchParams.get('error')).toBe('access_denied')
+    expect(deniedTarget.searchParams.get('state')).toBe('s3')
+
+    // Approve -> callback without CSRF cookie returns 403; callback with error=access_denied propagates.
+    const approved = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
+      body: new URLSearchParams({ decision: 'approve', tx }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: csrfCookie },
+      method: 'POST',
+    }), env, now)
+    const mcpState = new URL(approved!.headers.get('location')!).searchParams.get('state')!
+
+    const wrongBrowser = await tastytradeCallback(
+      new Request(`${BASE_URL}/api/brokers/tastytrade/callback?code=tt-code&state=${encodeURIComponent(mcpState)}`),
+      env,
+      now,
+    )
+    expect(wrongBrowser.status).toBe(403)
+
+    const tastyDenied = await tastytradeCallback(
+      new Request(`${BASE_URL}/api/brokers/tastytrade/callback?error=access_denied&state=${encodeURIComponent(mcpState)}`, {
+        headers: { cookie: csrfCookie },
+      }),
+      env,
+      now,
+    )
+    expect(tastyDenied.status).toBe(302)
+    expect(new URL(tastyDenied.headers.get('location')!).searchParams.get('error')).toBe('access_denied')
+
+    // Callback success -> wrong PKCE verifier fails 400; upstream 400 maps to invalid_grant; 503 maps to temporarily_unavailable.
+    const cbOk = await tastytradeCallback(
+      new Request(`${BASE_URL}/api/brokers/tastytrade/callback?code=tt-code-2&state=${encodeURIComponent(mcpState)}`, {
+        headers: { cookie: csrfCookie },
+      }),
+      env,
+      now,
+    )
+    const mcpCode = new URL(cbOk.headers.get('location')!).searchParams.get('code')!
+
+    const badPkce = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_TOKEN_PATH}`, {
+      body: new URLSearchParams({
+        client_id: pubBody.client_id,
+        code: mcpCode,
+        code_verifier: 'wrong-verifier-that-is-still-at-least-43-characters-long',
+        grant_type: 'authorization_code',
+        redirect_uri: pubRedirect,
+      }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      method: 'POST',
+    }), env, now)
+    expect(badPkce?.status).toBe(400)
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('bad grant', { status: 400 })))
+    const upstreamRefused = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_TOKEN_PATH}`, {
+      body: new URLSearchParams({
+        client_id: pubBody.client_id,
+        code: mcpCode,
+        code_verifier: verifier,
+        grant_type: 'authorization_code',
+        redirect_uri: pubRedirect,
+      }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      method: 'POST',
+    }), env, now)
+    expect(upstreamRefused?.status).toBe(400)
+    expect(await upstreamRefused!.json()).toMatchObject({ error: 'invalid_grant' })
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 502 })))
+    const upstreamDown = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_TOKEN_PATH}`, {
+      body: new URLSearchParams({
+        client_id: pubBody.client_id,
+        code: mcpCode,
+        code_verifier: verifier,
+        grant_type: 'authorization_code',
+        redirect_uri: pubRedirect,
+      }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      method: 'POST',
+    }), env, now)
+    expect(upstreamDown?.status).toBe(503)
+    expect(await upstreamDown!.json()).toMatchObject({ error: 'temporarily_unavailable' })
   })
 })

@@ -19,6 +19,7 @@ import { errorName, toError } from './domain/failure'
  */
 const authSurface = () => import('./server/auth')
 const mcpSurface = () => import('./server/mcp')
+const tastytradeOAuthSurface = () => import('./server/tastytrade-oauth-bridge')
 // Only a `/watch` document reads the snapshot on the server, through the broker client.
 const publicSnapshotCache = () => import('./server/public-snapshot-cache')
 
@@ -37,9 +38,14 @@ export default {
       const discovery = await (await authSurface()).handleWellKnownDiscovery(request, env)
       if (discovery) return discovery
     }
+    // Stateless 1-click OAuth 2.1 bridge for `/mcp/tastytrade` (`/oauth/tastytrade/{register,authorize,token,revoke}`).
+    if (url.pathname.startsWith(`${TASTYTRADE_OAUTH_ISSUER_PATH}/`)) {
+      const oauth = await (await tastytradeOAuthSurface()).handleTastytradeOAuthRequest(request, env)
+      if (oauth) return oauth
+    }
     // The tool surface for the agent each caller runs on their own machine or a remote MCP
     // connector -- `/mcp` admits anonymous public reads, `/mcp/member` challenges with 401 for
-    // spicytrade OAuth, and `/mcp/tastytrade` challenges with 401 pointing directly at tastytrade.
+    // spicytrade OAuth, and `/mcp/tastytrade` challenges with 401 for 1-click tastytrade OAuth.
     if (url.pathname === MCP_PATH || url.pathname === MCP_MEMBER_PATH || url.pathname === MCP_TASTYTRADE_PATH) {
       return (await mcpSurface()).handleMcpRequest(request, env, ctx)
     }

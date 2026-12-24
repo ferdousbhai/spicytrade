@@ -55,6 +55,7 @@ const AccessGrantSchema = z.object({
 
 const CodeGrantSchema = AccessGrantSchema.extend({
   refresh_token: z.string().min(1),
+  scope: z.string().optional(),
 })
 
 /** One token request, parsed at the boundary against the grant it is expected to return. */
@@ -101,6 +102,26 @@ export async function exchangeTastytradeAuthorizationCode(
   env: AppEnv,
   grant: { clientId: string; clientSecret: string; code: string; redirectUri: string },
 ): Promise<string> {
+  const issued = await exchangeTastytradeAuthorizationCodeGrant(env, grant)
+  return issued.refreshToken
+}
+
+export type TastytradeCodeGrant = {
+  accessToken: string
+  expiresIn: number
+  refreshToken: string
+  scope?: string
+}
+
+/**
+ * Redeem an authorization code for both the initial 15-minute access token and the long-lived
+ * refresh token, used by the stateless `/oauth/tastytrade/token` bridge so the caller receives
+ * its first `at+jwt` immediately without a second round-trip. Nothing is cached or stored here.
+ */
+export async function exchangeTastytradeAuthorizationCodeGrant(
+  env: AppEnv,
+  grant: { clientId: string; clientSecret: string; code: string; redirectUri: string },
+): Promise<TastytradeCodeGrant> {
   const issued = await tokenRequest(env, {
     client_id: grant.clientId,
     client_secret: grant.clientSecret,
@@ -108,7 +129,44 @@ export async function exchangeTastytradeAuthorizationCode(
     grant_type: 'authorization_code',
     redirect_uri: grant.redirectUri,
   }, CodeGrantSchema)
-  return issued.refresh_token
+  const result: TastytradeCodeGrant = {
+    accessToken: issued.access_token,
+    expiresIn: issued.expires_in,
+    refreshToken: issued.refresh_token,
+  }
+  if (issued.scope !== undefined) result.scope = issued.scope
+  return result
+}
+
+/**
+ * Best-effort RFC 7009 revocation forwarded to tastytrade when a remote MCP client revokes its
+ * encrypted refresh token. Never echoes provider bodies or credential material.
+ */
+export async function revokeTastytradeRefreshToken(
+  env: AppEnv,
+  grant: { clientId: string; clientSecret: string; refreshToken: string },
+): Promise<void> {
+  try {
+    const response = await fetch(`${apiBase(env)}/oauth/revoke`, {
+      body: JSON.stringify({
+        client_id: grant.clientId,
+        client_secret: grant.clientSecret,
+        token: grant.refreshToken,
+        token_type_hint: 'refresh_token',
+      }),
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+      method: 'POST',
+      signal: AbortSignal.timeout(TASTYTRADE_REQUEST_TIMEOUT_MS),
+    })
+    await response.body?.cancel()
+  } catch {
+    // RFC 7009 §2.2: revocation endpoints answer 200 regardless of upstream state; errors are
+    // swallowed here after cancelling any response stream.
+  }
 }
 
 /**

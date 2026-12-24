@@ -63,12 +63,11 @@ OAuth 2.1 immediately. For anonymous public reads, use ${MCP_ENDPOINT}. Neither 
 accounts or places orders. Unattended jobs use research-only credentials and never receive a broker
 token.
 
-For direct tastytrade account reads and guarded orders in Claude or Gemini web/mobile without the
-local CLI, use ${MCP_TASTYTRADE_ENDPOINT}. Its OAuth metadata routes authorization and token
-requests directly to tastytrade: create a personal OAuth app on my.tastytrade.com with the
-connector's redirect URI (https://claude.ai/api/mcp/auth_callback in Claude, or Copy redirect URI
-under Additional settings in Gemini) and enter your own Client ID and Client secret in the
-connector. spicytrade never touches the tastytrade OAuth flow or refresh token.
+For 1-click tastytrade account reads and guarded orders in Claude or Gemini web/mobile without the
+local CLI, use ${MCP_TASTYTRADE_ENDPOINT}. It runs standard OAuth 2.1 + Dynamic Client Registration
+backed by spicytrade's trusted tastytrade app: the user approves the destination host and signs into
+tastytrade in one browser flow. spicytrade stores no broker credentials in its database; tastytrade's
+refresh token is AEAD-encrypted inside the connector's refresh token.
 
 ## Repair
 

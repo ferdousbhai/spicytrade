@@ -26,11 +26,11 @@ export const MCP_ENDPOINT = `${SITE_ORIGIN}${MCP_PATH}`
 export const MCP_MEMBER_PATH = `${MCP_PATH}/member`
 export const MCP_MEMBER_ENDPOINT = `${SITE_ORIGIN}${MCP_MEMBER_PATH}`
 /**
- * Direct-broker MCP endpoint: advertises tastytrade itself as the OAuth 2.1 authorization server
- * via RFC 9728 Protected Resource Metadata so remote connectors (Claude, Gemini) run OAuth
- * directly against tastytrade with the user's own personal OAuth client. spicytrade never touches
- * the OAuth flow, authorization code, client secret, or refresh token, and receives only the
- * 15-minute tastytrade JWT access token per request.
+ * Direct-broker MCP endpoint: exposes a stateless 1-click OAuth 2.1 + DCR bridge backed by
+ * spicytrade's trusted tastytrade OAuth app so remote connectors (Claude, Gemini web/mobile)
+ * sign directly into tastytrade with zero D1 token storage. spicytrade verifies only the
+ * 15-minute tastytrade JWT access token per request; tastytrade's refresh token lives encrypted
+ * inside the connector's OAuth refresh token.
  */
 export const MCP_TASTYTRADE_PATH = `${MCP_PATH}/tastytrade`
 export const MCP_TASTYTRADE_ENDPOINT = `${SITE_ORIGIN}${MCP_TASTYTRADE_PATH}`

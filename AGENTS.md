@@ -71,11 +71,12 @@ scripts and custom lint rules.
 - Agent loops do not run on Cloudflare; the Worker serves a stateless MCP surface. A caller
   presenting nothing gets only the public tier; every signed-in member caller is a member row,
   reached by a minted token whose digest alone is stored or an OAuth access token whose verified
-  subject names the member. A remote connector on `/mcp/tastytrade` instead authenticates directly
-  with tastytrade (via RFC 9728 + static RFC 8414 metadata whose `authorization_endpoint` and
-  `token_endpoint` point straight at tastytrade) and presents only
-  a 15-minute tastytrade `at+jwt` verified against tastytrade's JWKS (no member row, no shared
-  research writes, and order tools gated by the token's `trade` scope). There is no shared secret
+  subject names the member. A remote connector on `/mcp/tastytrade` instead authenticates via
+  spicytrade's stateless 1-click OAuth 2.1 + DCR + PKCE S256 bridge (`/oauth/tastytrade/*`, backed
+  by spicytrade's trusted tastytrade app, with zero D1 storage and the tastytrade refresh token
+  AEAD-encrypted inside the connector's refresh token) and presents only a 15-minute tastytrade
+  `at+jwt` verified against tastytrade's JWKS (no member row, no shared research writes, and order
+  tools gated by the token's `trade` scope). There is no shared secret
   and no other way in, so a missing store means no access rather than a bypass. The doctrine
   published as MCP `instructions` and prompts is injected into someone else's agent, so it is
   assembled only from this repository's constants (never from D1 rows, provider payloads, model

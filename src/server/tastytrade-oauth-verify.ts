@@ -14,22 +14,15 @@ import { TASTYTRADE_REQUEST_TIMEOUT_MS, USER_AGENT } from './tastytrade'
 /**
  * Direct verification of tastytrade OAuth 2.0 JWT access tokens (`at+jwt`) on `/mcp/tastytrade`.
  *
- * tastytrade publishes standard OpenID Connect discovery at
- * `https://api.tastytrade.com/.well-known/openid-configuration` (with PKCE `S256`,
- * `client_secret_basic`/`client_secret_post`, and `https://api.tastytrade.com/oauth/jwks`), and
- * signs its 15-minute access tokens with `typ: "at+jwt"`, `iss: "https://api.tastytrade.com"`,
- * and `aud: <client_id>` using the keys published at `jwks_uri`.
- *
- * Pointing RFC 9728 Protected Resource Metadata directly at `TASTYTRADE_OAUTH_ISSUER` lets a
- * remote MCP connector (Claude, Gemini) run OAuth directly against tastytrade with the user's
- * own personal OAuth app, so spicytrade never touches the OAuth callback, authorization code,
- * client secret, or refresh token. Only the verified 15-minute bearer access token crosses this
- * Worker per request, matching the per-request credential boundary of the local CLI.
+ * tastytrade signs its 15-minute access tokens with `typ: "at+jwt"`,
+ * `iss: "https://api.tastytrade.com"`, and `aud: <client_id>` using the keys published at
+ * `https://api.tastytrade.com/oauth/jwks`. Every `/mcp/tastytrade` request presents only that
+ * verified 15-minute bearer access token, matching the per-request credential boundary of the
+ * local CLI while `/oauth/tastytrade/*` provides stateless 1-click OAuth 2.1 + DCR + PKCE S256
+ * with zero broker tokens stored in D1.
  */
 export const TASTYTRADE_OAUTH_ISSUER = 'https://api.tastytrade.com'
 export const TASTYTRADE_AUTHORIZATION_ENDPOINT = 'https://my.tastytrade.com/auth.html'
-export const TASTYTRADE_TOKEN_ENDPOINT = `${TASTYTRADE_OAUTH_ISSUER}/oauth/token`
-export const TASTYTRADE_REVOCATION_ENDPOINT = `${TASTYTRADE_OAUTH_ISSUER}/oauth/revoke`
 export const TASTYTRADE_JWKS_URL = `${TASTYTRADE_OAUTH_ISSUER}/oauth/jwks`
 
 /**
@@ -245,25 +238,26 @@ export function tastytradeProtectedResourceMetadata(resource: string, authorizat
 }
 
 /**
- * Static RFC 8414 Authorization Server Metadata for `/mcp/tastytrade`.
+ * RFC 8414 Authorization Server Metadata for `/mcp/tastytrade`.
  *
- * Supplies the RFC 8414 document and `grant_types_supported` that `https://api.tastytrade.com`
- * omits, while pointing every interactive and token endpoint directly at tastytrade. Omitting
- * `registration_endpoint` signals static client credentials ("Your own OAuth client" in Claude,
- * Additional settings Client ID/Secret in Gemini).
+ * Exposes spicytrade's stateless OAuth 2.1 + DCR + PKCE S256 bridge backed by spicytrade's
+ * trusted tastytrade OAuth app (`Spice by SummonGhost`). Broker refresh tokens are never stored
+ * in D1; they are AEAD-encrypted inside the OAuth refresh token returned to the client and
+ * exchanged transiently in memory only during initial login and 15-minute access-token refresh.
  */
 export function tastytradeAuthorizationServerMetadata(issuer: string) {
   return {
-    authorization_endpoint: TASTYTRADE_AUTHORIZATION_ENDPOINT,
+    authorization_endpoint: `${issuer}/authorize`,
     code_challenge_methods_supported: ['S256'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     issuer,
     jwks_uri: TASTYTRADE_JWKS_URL,
+    registration_endpoint: `${issuer}/register`,
     response_modes_supported: ['query'],
     response_types_supported: ['code'],
-    revocation_endpoint: TASTYTRADE_REVOCATION_ENDPOINT,
+    revocation_endpoint: `${issuer}/revoke`,
     scopes_supported: [...TASTYTRADE_OAUTH_SCOPES],
-    token_endpoint: TASTYTRADE_TOKEN_ENDPOINT,
-    token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
+    token_endpoint: `${issuer}/token`,
+    token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
   } as const
 }

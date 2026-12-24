@@ -1,3 +1,4 @@
+import { TASTYTRADE_OAUTH_REGISTER_PATH } from './auth-constants'
 import { type AppEnv, type RequestLimiter } from './env'
 import { OAUTH_REGISTRATION_PATH } from './oauth-registration'
 import { MCP_PATH } from '../domain/site'
@@ -20,7 +21,7 @@ function limiterFor(request: Request, env: AppEnv): [RequestLimiter | undefined,
   // Registration is open to anyone, because that is how an MCP client bootstraps, and every
   // registration is a stored row. better-auth's own limiter counts per isolate in memory, which on
   // Workers bounds nothing, so the address-wide count lives on a Cloudflare binding instead.
-  if (pathname === OAUTH_REGISTRATION_PATH && request.method === 'POST') {
+  if ((pathname === OAUTH_REGISTRATION_PATH || pathname === TASTYTRADE_OAUTH_REGISTER_PATH) && request.method === 'POST') {
     return [env.OAUTH_REGISTRATION_LIMITER, 'Client registration limiter unavailable']
   }
   return null

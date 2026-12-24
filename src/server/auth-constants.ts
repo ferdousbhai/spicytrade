@@ -86,22 +86,23 @@ export function mcpMemberResourceIdentifier(baseURL: string): string {
 
 /**
  * The direct-tastytrade MCP endpoint's protected-resource identifier (RFC 9728), published at
- * `/.well-known/oauth-protected-resource/mcp/tastytrade` with tastytrade as its authorization
- * server.
+ * `/.well-known/oauth-protected-resource/mcp/tastytrade`.
  */
 export function mcpTastytradeResourceIdentifier(baseURL: string): string {
   return `${baseURL}${MCP_TASTYTRADE_PATH}`
 }
 
 /**
- * Static RFC 8414 metadata issuer path for `/mcp/tastytrade`. tastytrade omits
- * `/.well-known/oauth-authorization-server` (404) and `grant_types_supported` on its own OIDC
- * document, which causes strict RFC 8414 clients (Gemini) to reject discovery as non-OAuth.
- * Publishing static metadata here supplies those missing fields while pointing
- * `authorization_endpoint` and `token_endpoint` straight at tastytrade, so spicytrade still never
- * touches any auth redirect, code, secret, or refresh token.
+ * Issuer path for `/mcp/tastytrade`'s stateless 1-click OAuth 2.1 + DCR + PKCE S256 bridge,
+ * backed by spicytrade's trusted tastytrade OAuth app (`Spice by SummonGhost`). Derived here so
+ * discovery, request rate-limiting, and routing share one definition without pulling the bridge
+ * module into cold-start public requests.
  */
 export const TASTYTRADE_OAUTH_ISSUER_PATH = '/oauth/tastytrade'
+export const TASTYTRADE_OAUTH_REGISTER_PATH = `${TASTYTRADE_OAUTH_ISSUER_PATH}/register`
+export const TASTYTRADE_OAUTH_AUTHORIZE_PATH = `${TASTYTRADE_OAUTH_ISSUER_PATH}/authorize`
+export const TASTYTRADE_OAUTH_TOKEN_PATH = `${TASTYTRADE_OAUTH_ISSUER_PATH}/token`
+export const TASTYTRADE_OAUTH_REVOKE_PATH = `${TASTYTRADE_OAUTH_ISSUER_PATH}/revoke`
 
 export function tastytradeOAuthDiscoveryIssuer(baseURL: string): string {
   return `${baseURL}${TASTYTRADE_OAUTH_ISSUER_PATH}`
