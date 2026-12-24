@@ -23,6 +23,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AppConnectRouteImport } from './routes/_app.connect'
 import { Route as AppDdRouteImport } from './routes/_app.dd'
+import { Route as AppPricingRouteImport } from './routes/_app.pricing'
 import { Route as AppWatchRouteImport } from './routes/_app.watch'
 import { Route as ApiAgentLoginsRouteImport } from './routes/api.agent-logins'
 import { Route as ApiFavoritesRouteImport } from './routes/api.favorites'
@@ -53,6 +54,10 @@ import { Route as DdSlugRouteImport } from './routes/dd.$slug'
 import { Route as OptionsSymbolRouteImport } from './routes/options.$symbol'
 import { Route as ApiAgentLoginsExchangeRouteImport } from './routes/api.agent-logins.exchange'
 import { Route as ApiAuthSplatRouteImport } from './routes/api.auth.$'
+import { Route as ApiBillingCheckoutRouteImport } from './routes/api.billing.checkout'
+import { Route as ApiBillingPortalRouteImport } from './routes/api.billing.portal'
+import { Route as ApiBillingStatusRouteImport } from './routes/api.billing.status'
+import { Route as ApiStripeWebhookRouteImport } from './routes/api.stripe.webhook'
 import { Route as ApiBrokersTastytradeCallbackRouteImport } from './routes/api.brokers.tastytrade.callback'
 import { Route as ApiBrokersTastytradeExchangeRouteImport } from './routes/api.brokers.tastytrade.exchange'
 import { Route as ApiBrokersTastytradeTokenRouteImport } from './routes/api.brokers.tastytrade.token'
@@ -124,6 +129,11 @@ const AppConnectRoute = AppConnectRouteImport.update({
 const AppDdRoute = AppDdRouteImport.update({
   id: '/dd',
   path: '/dd',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPricingRoute = AppPricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
   getParentRoute: () => AppRoute,
 } as any)
 const AppWatchRoute = AppWatchRouteImport.update({
@@ -278,6 +288,26 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiBillingCheckoutRoute = ApiBillingCheckoutRouteImport.update({
+  id: '/api/billing/checkout',
+  path: '/api/billing/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingPortalRoute = ApiBillingPortalRouteImport.update({
+  id: '/api/billing/portal',
+  path: '/api/billing/portal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingStatusRoute = ApiBillingStatusRouteImport.update({
+  id: '/api/billing/status',
+  path: '/api/billing/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
+  id: '/api/stripe/webhook',
+  path: '/api/stripe/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiBrokersTastytradeCallbackRoute =
   ApiBrokersTastytradeCallbackRouteImport.update({
     id: '/api/brokers/tastytrade/callback',
@@ -311,6 +341,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/connect': typeof AppConnectRoute
   '/dd': typeof AppDdRoute
+  '/pricing': typeof AppPricingRoute
   '/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -341,6 +372,10 @@ export interface FileRoutesByFullPath {
   '/briefs/': typeof BriefsIndexRoute
   '/api/agent-logins/exchange': typeof ApiAgentLoginsExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/checkout': typeof ApiBillingCheckoutRoute
+  '/api/billing/portal': typeof ApiBillingPortalRoute
+  '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
@@ -358,6 +393,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/connect': typeof AppConnectRoute
   '/dd': typeof AppDdRoute
+  '/pricing': typeof AppPricingRoute
   '/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -388,6 +424,10 @@ export interface FileRoutesByTo {
   '/briefs': typeof BriefsIndexRoute
   '/api/agent-logins/exchange': typeof ApiAgentLoginsExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/checkout': typeof ApiBillingCheckoutRoute
+  '/api/billing/portal': typeof ApiBillingPortalRoute
+  '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
@@ -408,6 +448,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/_app/connect': typeof AppConnectRoute
   '/_app/dd': typeof AppDdRoute
+  '/_app/pricing': typeof AppPricingRoute
   '/_app/watch': typeof AppWatchRoute
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
@@ -438,6 +479,10 @@ export interface FileRoutesById {
   '/briefs/': typeof BriefsIndexRoute
   '/api/agent-logins/exchange': typeof ApiAgentLoginsExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/checkout': typeof ApiBillingCheckoutRoute
+  '/api/billing/portal': typeof ApiBillingPortalRoute
+  '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
@@ -458,6 +503,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/connect'
     | '/dd'
+    | '/pricing'
     | '/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -488,6 +534,10 @@ export interface FileRouteTypes {
     | '/briefs/'
     | '/api/agent-logins/exchange'
     | '/api/auth/$'
+    | '/api/billing/checkout'
+    | '/api/billing/portal'
+    | '/api/billing/status'
+    | '/api/stripe/webhook'
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
@@ -505,6 +555,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/connect'
     | '/dd'
+    | '/pricing'
     | '/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -535,6 +586,10 @@ export interface FileRouteTypes {
     | '/briefs'
     | '/api/agent-logins/exchange'
     | '/api/auth/$'
+    | '/api/billing/checkout'
+    | '/api/billing/portal'
+    | '/api/billing/status'
+    | '/api/stripe/webhook'
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
@@ -554,6 +609,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/_app/connect'
     | '/_app/dd'
+    | '/_app/pricing'
     | '/_app/watch'
     | '/api/agent-logins'
     | '/api/favorites'
@@ -584,6 +640,10 @@ export interface FileRouteTypes {
     | '/briefs/'
     | '/api/agent-logins/exchange'
     | '/api/auth/$'
+    | '/api/billing/checkout'
+    | '/api/billing/portal'
+    | '/api/billing/status'
+    | '/api/stripe/webhook'
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
@@ -628,6 +688,10 @@ export interface RootRouteChildren {
   OptionsSymbolRoute: typeof OptionsSymbolRoute
   BriefsIndexRoute: typeof BriefsIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiBillingCheckoutRoute: typeof ApiBillingCheckoutRoute
+  ApiBillingPortalRoute: typeof ApiBillingPortalRoute
+  ApiBillingStatusRoute: typeof ApiBillingStatusRoute
+  ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   ApiBrokersTastytradeCallbackRoute: typeof ApiBrokersTastytradeCallbackRoute
   ApiBrokersTastytradeExchangeRoute: typeof ApiBrokersTastytradeExchangeRoute
   ApiBrokersTastytradeTokenRoute: typeof ApiBrokersTastytradeTokenRoute
@@ -731,6 +795,13 @@ declare module '@tanstack/react-router' {
       path: '/dd'
       fullPath: '/dd'
       preLoaderRoute: typeof AppDdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/pricing': {
+      id: '/_app/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof AppPricingRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/watch': {
@@ -943,6 +1014,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/billing/checkout': {
+      id: '/api/billing/checkout'
+      path: '/api/billing/checkout'
+      fullPath: '/api/billing/checkout'
+      preLoaderRoute: typeof ApiBillingCheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/portal': {
+      id: '/api/billing/portal'
+      path: '/api/billing/portal'
+      fullPath: '/api/billing/portal'
+      preLoaderRoute: typeof ApiBillingPortalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/status': {
+      id: '/api/billing/status'
+      path: '/api/billing/status'
+      fullPath: '/api/billing/status'
+      preLoaderRoute: typeof ApiBillingStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/stripe/webhook': {
+      id: '/api/stripe/webhook'
+      path: '/api/stripe/webhook'
+      fullPath: '/api/stripe/webhook'
+      preLoaderRoute: typeof ApiStripeWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/brokers/tastytrade/callback': {
       id: '/api/brokers/tastytrade/callback'
       path: '/api/brokers/tastytrade/callback'
@@ -970,12 +1069,14 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppConnectRoute: typeof AppConnectRoute
   AppDdRoute: typeof AppDdRoute
+  AppPricingRoute: typeof AppPricingRoute
   AppWatchRoute: typeof AppWatchRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppConnectRoute: AppConnectRoute,
   AppDdRoute: AppDdRoute,
+  AppPricingRoute: AppPricingRoute,
   AppWatchRoute: AppWatchRoute,
 }
 
@@ -1046,6 +1147,10 @@ const rootRouteChildren: RootRouteChildren = {
   OptionsSymbolRoute: OptionsSymbolRoute,
   BriefsIndexRoute: BriefsIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiBillingCheckoutRoute: ApiBillingCheckoutRoute,
+  ApiBillingPortalRoute: ApiBillingPortalRoute,
+  ApiBillingStatusRoute: ApiBillingStatusRoute,
+  ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   ApiBrokersTastytradeCallbackRoute: ApiBrokersTastytradeCallbackRoute,
   ApiBrokersTastytradeExchangeRoute: ApiBrokersTastytradeExchangeRoute,
   ApiBrokersTastytradeTokenRoute: ApiBrokersTastytradeTokenRoute,

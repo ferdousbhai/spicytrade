@@ -1,0 +1,169 @@
+/* Pricing screen layout styles matching the Connect studio surface. */
+.pricing-screen {
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+  padding: 18px var(--page-gutter) 24px;
+  display: grid;
+  gap: 16px;
+}
+.pricing-screen > * { min-width: 0; }
+
+.pricing-hero {
+  padding: 16px 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--edge-light);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+.pricing-hero h1 { margin: 0 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.03em; }
+.pricing-hero p { margin: 0; color: var(--ink-muted); font-size: 13px; line-height: 1.45; }
+
+.pricing-toggle { min-width: 0; margin: 0; border: 0; padding: 0; }
+.pricing-toggle legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pricing-toggle > div {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface-inset);
+}
+.pricing-toggle label { position: relative; cursor: pointer; }
+.pricing-toggle input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.pricing-toggle span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 5px;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.pricing-toggle em {
+  font-style: normal;
+  font: 600 10.5px/1 var(--mono);
+  color: var(--brand);
+}
+.pricing-toggle input:checked + span {
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--edge-light);
+}
+.pricing-toggle input:focus-visible + span {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.pricing-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.pricing-card {
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--edge-light);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.pricing-card-pro {
+  border-color: rgba(255, 178, 74, .28);
+  background: linear-gradient(180deg, rgba(255, 178, 74, .06), rgba(255, 255, 255, .02));
+}
+
+.pricing-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pricing-card h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.015em; color: var(--text); }
+
+.pricing-badge {
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 178, 74, .35);
+  border-radius: 999px;
+  background: rgba(255, 178, 74, .12);
+  color: var(--brand);
+  font: 600 10.5px/1.2 var(--mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.pricing-badge-muted {
+  border-color: var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--ink-muted);
+}
+
+.pricing-amount {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.pricing-amount strong {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.pricing-amount span {
+  color: var(--ink-muted);
+  font: 500 13px/1 var(--mono);
+}
+
+.pricing-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  align-content: start;
+}
+.pricing-list li {
+  position: relative;
+  padding-left: 16px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.pricing-list li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  color: var(--brand);
+}
+
+.pricing-status-meta {
+  margin: 0;
+  color: var(--ink-muted);
+  font: 500 12px/1.4 var(--mono);
+}
+
+.pricing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+@media (min-width: 780px) {
+  .pricing-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+}

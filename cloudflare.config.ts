@@ -94,6 +94,15 @@ export default defineConfig({
         '890440130563-5p7tuhn68bmbo6bhckc0jsdo573u3ce7.apps.googleusercontent.com',
       ),
       TASTYTRADE_API_BASE: bindings.text('https://api.tastyworks.com'),
+      // Live Alpaca Trading API v2 base URL; override with paper-api.alpaca.markets in paper
+      // environments. Stripe Price IDs below are public Stripe catalog identifiers for SpicyTrade
+      // Pro ($10/mo and $99/yr). Per-Worker secrets set via `cf workers secrets update`
+      // (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, OWNER_EMAIL, ALPACA_OAUTH_CLIENT_ID,
+      // ALPACA_OAUTH_CLIENT_SECRET) stay outside this file just like BETTER_AUTH_SECRET, and
+      // missing billing secrets fail closed with 503.
+      ALPACA_API_BASE: bindings.text('https://api.alpaca.markets'),
+      STRIPE_PRO_MONTHLY_PRICE_ID: bindings.text('price_1Uq2NOCz3TLXJEZ4L6f0Tkok'),
+      STRIPE_PRO_YEARLY_PRICE_ID: bindings.text('price_1Uq2P3Cz3TLXJEZ4liTdKv60'),
       // A var, not a secret: the client id is public, in every consent URL this Worker issues, and
       // versioning it here keeps it beside the redirect URI it was registered with. The client
       // secret is what must stay private, so it is the Secrets Store binding above. Empty or

@@ -14,7 +14,7 @@ import { z } from 'zod'
  * registry is type-checked against it (`satisfies Record<BrokerId, BrokerAdapter>`), so a new
  * id cannot be half-added and silently accepted by one and refused by the other.
  */
-export const BrokerIdSchema = z.enum(['tastytrade'])
+export const BrokerIdSchema = z.enum(['tastytrade', 'alpaca'])
 
 export type BrokerId = z.infer<typeof BrokerIdSchema>
 

@@ -21,8 +21,11 @@ import { closeLoopback, listenLoopback } from './loopback.ts'
 const OLD_TOKEN = 'spice_0123456789abcdef_OLDOLDOLDOLDOLDOLDOL'
 const NEW_TOKEN = 'spice_fedcba9876543210_NEWNEWNEWNEWNEWNEWNE'
 const APP_REFRESH_TOKEN = 'app-refresh-token-that-belongs-in-the-keyring'
+const ALPACA_REFRESH_TOKEN = 'alpaca-refresh-token-that-belongs-in-the-keyring'
+const ALPACA_ROTATED_REFRESH_TOKEN = 'alpaca-rotated-refresh-token-in-the-keyring'
 /** The access token the stand-in Worker mints for the app grant. */
 const MINTED_ACCESS_TOKEN = 'minted-access-token'
+const ALPACA_ACCESS_TOKEN = 'minted-alpaca-access-token'
 const CLI = 'ops/spicytrade/spicytrade.mjs'
 /**
  * How the CLI names itself in a message when it is run from this checkout: by its absolute path,
@@ -1079,4 +1082,299 @@ exit 1
     expect(await readdir(machine.state)).toEqual([])
     expect(await readdir(machine.home)).toEqual(['.local'])
   })
+})
+
+describe('multi-broker keyring and spicytrade call attachment', () => {
+  const MULTI_CONNECTED = {
+    ...CONNECTED,
+    'alpaca/app-refresh-token': ALPACA_REFRESH_TOKEN,
+  }
+
+  async function multiBrokerWorker({
+    alpacaMint,
+    tastytradeMint,
+    toolCall,
+  }: {
+    alpacaMint?: (body: string) => Answer
+    tastytradeMint?: (body: string) => Answer
+    toolCall?: (request: IncomingMessage, body: string) => ToolResult
+  } = {}) {
+    const calls: WorkerCall[] = []
+    const port = await serve((request, body) => {
+      const path = request.url ?? ''
+      calls.push({ body, headers: request.headers, method: request.method, path })
+      if (path === '/alpaca-oauth/token') {
+        return alpacaMint?.(body) ?? {
+          body: { access_token: ALPACA_ACCESS_TOKEN, expires_in: 900 },
+          status: 200,
+        }
+      }
+      if (request.headers.authorization !== `Bearer ${OLD_TOKEN}`) {
+        return { body: { error: 'invalid_token' }, status: 401 }
+      }
+      if (path === '/api/brokers/tastytrade/token') {
+        return tastytradeMint?.(body) ?? {
+          body: { accessToken: MINTED_ACCESS_TOKEN, expiresIn: 900 },
+          status: 200,
+        }
+      }
+      if (path === '/api/brokers/alpaca/token') {
+        return alpacaMint?.(body) ?? {
+          body: { accessToken: ALPACA_ACCESS_TOKEN, expiresIn: 900 },
+          status: 200,
+        }
+      }
+      if (path !== '/mcp') return { body: {}, status: 200 }
+      const { id, method } = McpRequestSchema.parse(JSON.parse(body))
+      const result = method === 'tools/call'
+        ? (toolCall?.(request, body) ?? liveSnapshot())
+        : { tools: [] }
+      return { body: { id, jsonrpc: '2.0', result }, status: 200 }
+    })
+    return { calls, port }
+  }
+
+  it('keeps backwards-compatible single-broker headers when only one broker is connected', async () => {
+    const ttMachine = await fakeMachine(CONNECTED)
+    const ttWorker = await multiBrokerWorker()
+    const ttCall = run(ttMachine, ttWorker.port, ['call', 'read_account_snapshot'])
+    expect(await ttCall.exited).toBe(0)
+
+    const ttMcp = ttWorker.calls.find((call) => call.path === '/mcp')
+    expect(ttMcp?.headers['x-spicy-trade-broker']).toBe('tastytrade')
+    expect(ttMcp?.headers['x-spicy-trade-broker-token']).toBe(MINTED_ACCESS_TOKEN)
+    expect(ttMcp?.headers['x-spicy-trade-brokers']).toBeUndefined()
+
+    // Single Alpaca connection also uses single-broker headers and caches under alpaca/access-token.
+    const alpacaMachine = await fakeMachine({
+      'alpaca/app-refresh-token': ALPACA_REFRESH_TOKEN,
+      'spicytrade/mcp-token': OLD_TOKEN,
+    })
+    const alpacaWorker = await multiBrokerWorker()
+    const first = run(alpacaMachine, alpacaWorker.port, ['call', 'read_account_snapshot'])
+    expect(await first.exited).toBe(0)
+    const second = run(alpacaMachine, alpacaWorker.port, ['call', 'read_account_snapshot'])
+    expect(await second.exited).toBe(0)
+
+    const alpacaMcpCalls = alpacaWorker.calls.filter((call) => call.path === '/mcp')
+    expect(alpacaMcpCalls).toHaveLength(2)
+    for (const mcpCall of alpacaMcpCalls) {
+      expect(mcpCall.headers['x-spicy-trade-broker']).toBe('alpaca')
+      expect(mcpCall.headers['x-spicy-trade-broker-token']).toBe(ALPACA_ACCESS_TOKEN)
+      expect(mcpCall.headers['x-spicy-trade-brokers']).toBeUndefined()
+    }
+    // Cached in the OS keyring after the first mint so the second call mints zero times.
+    expect(alpacaWorker.calls.filter((call) => call.path === '/api/brokers/alpaca/token')).toHaveLength(1)
+    expect(await readFile(join(alpacaMachine.bin, 'store', 'alpaca_access-token'), 'utf8')).toContain(ALPACA_ACCESS_TOKEN)
+    for (const secret of [OLD_TOKEN, ALPACA_REFRESH_TOKEN, ALPACA_ACCESS_TOKEN]) {
+      expect(first.output().stdout + first.output().stderr).not.toContain(secret)
+    }
+  }, 60_000)
+
+  it('exchanges/caches per broker and attaches X-Spicy-Trade-Brokers when multiple brokers are connected', async () => {
+    const machine = await fakeMachine(MULTI_CONNECTED)
+    const worker = await multiBrokerWorker({
+      alpacaMint: () => ({
+        body: {
+          accessToken: ALPACA_ACCESS_TOKEN,
+          expiresIn: 900,
+          refreshToken: ALPACA_ROTATED_REFRESH_TOKEN,
+        },
+        status: 200,
+      }),
+    })
+
+    const first = run(machine, worker.port, ['call', 'read_account_snapshot'])
+    expect(await first.exited).toBe(0)
+    const second = run(machine, worker.port, ['call', 'read_account_snapshot'])
+    expect(await second.exited).toBe(0)
+
+    const mcpCalls = worker.calls.filter((call) => call.path === '/mcp')
+    expect(mcpCalls).toHaveLength(2)
+    for (const mcpCall of mcpCalls) {
+      expect(mcpCall.headers['x-spicy-trade-broker']).toBeUndefined()
+      expect(mcpCall.headers['x-spicy-trade-broker-token']).toBeUndefined()
+      expect(mcpCall.headers['x-spicy-trade-brokers']).toBe(JSON.stringify({
+        alpaca: ALPACA_ACCESS_TOKEN,
+        tastytrade: MINTED_ACCESS_TOKEN,
+      }))
+      // Long-lived refresh tokens never ride on /mcp requests.
+      expect(JSON.stringify(mcpCall.headers)).not.toContain(APP_REFRESH_TOKEN)
+      expect(JSON.stringify(mcpCall.headers)).not.toContain(ALPACA_REFRESH_TOKEN)
+      expect(JSON.stringify(mcpCall.headers)).not.toContain(ALPACA_ROTATED_REFRESH_TOKEN)
+    }
+
+    // Both brokers minted once, cached separately in the keyring, and Alpaca's rotated refresh token persisted.
+    expect(worker.calls.filter((call) => call.path === '/api/brokers/tastytrade/token')).toHaveLength(1)
+    expect(worker.calls.filter((call) => call.path === '/api/brokers/alpaca/token')).toHaveLength(1)
+    expect(await readFile(join(machine.bin, 'store', 'alpaca_app-refresh-token'), 'utf8')).toBe(ALPACA_ROTATED_REFRESH_TOKEN)
+    expect(await readFile(join(machine.bin, 'store', 'tastytrade_app-refresh-token'), 'utf8')).toBe(APP_REFRESH_TOKEN)
+    expect(await readFile(join(machine.bin, 'store', 'alpaca_access-token'), 'utf8')).toContain(ALPACA_ACCESS_TOKEN)
+    expect(await readFile(join(machine.bin, 'store', 'tastytrade_access-token'), 'utf8')).toContain(MINTED_ACCESS_TOKEN)
+
+    for (const secret of [OLD_TOKEN, APP_REFRESH_TOKEN, ALPACA_REFRESH_TOKEN, ALPACA_ROTATED_REFRESH_TOKEN, MINTED_ACCESS_TOKEN, ALPACA_ACCESS_TOKEN]) {
+      expect(first.output().stdout + first.output().stderr).not.toContain(secret)
+      expect(second.output().stdout + second.output().stderr).not.toContain(secret)
+    }
+  }, 60_000)
+
+  it('supports --broker <id> selection without minting or touching sibling brokers', async () => {
+    // Even if tastytrade has an incomplete keyring entry, `--broker alpaca` stays isolated and works.
+    const machine = await fakeMachine({
+      'alpaca/app-refresh-token': ALPACA_REFRESH_TOKEN,
+      'spicytrade/mcp-token': OLD_TOKEN,
+      'tastytrade/client-secret': 'half-a-tastytrade-grant',
+    })
+    const worker = await multiBrokerWorker()
+
+    const alpacaOnly = run(machine, worker.port, ['call', '--broker', 'alpaca', 'read_account_snapshot'])
+    expect(await alpacaOnly.exited).toBe(0)
+    expect(worker.calls.filter((call) => call.path === '/api/brokers/tastytrade/token')).toHaveLength(0)
+    expect(worker.calls.filter((call) => call.path === '/api/brokers/alpaca/token')).toHaveLength(1)
+
+    const mcpCall = worker.calls.find((call) => call.path === '/mcp')
+    expect(mcpCall?.headers['x-spicy-trade-broker']).toBe('alpaca')
+    expect(mcpCall?.headers['x-spicy-trade-broker-token']).toBe(ALPACA_ACCESS_TOKEN)
+    expect(mcpCall?.headers['x-spicy-trade-brokers']).toBeUndefined()
+
+    // Refuses unsupported --broker without echoing raw input or hitting the Worker.
+    const badSecretArg = 'secret-value-not-a-broker'
+    const badBroker = run(machine, worker.port, ['call', `--broker=${badSecretArg}`, 'read_account_snapshot'])
+    expect(await badBroker.exited).toBe(1)
+    expect(badBroker.output().stderr).toContain('unsupported broker. Supported brokers: tastytrade, alpaca.')
+    expect(badBroker.output().stderr).not.toContain(badSecretArg)
+  }, 60_000)
+
+  it('supports direct personal Alpaca OAuth refresh without sending spicytrade bearer token', async () => {
+    const alpacaClientId = 'alpaca-personal-client-id'
+    const alpacaClientSecret = 'alpaca-personal-client-secret'
+    const machine = await fakeMachine({
+      'alpaca/client-id': alpacaClientId,
+      'alpaca/client-secret': alpacaClientSecret,
+      'alpaca/refresh-token': ALPACA_REFRESH_TOKEN,
+      'spicytrade/mcp-token': OLD_TOKEN,
+    })
+    const worker = await multiBrokerWorker()
+    const cli = run(machine, worker.port, ['call', 'read_account_snapshot'], {
+      env: { ALPACA_OAUTH_TOKEN_URL: `http://127.0.0.1:${worker.port}/alpaca-oauth/token` },
+    })
+    expect(await cli.exited).toBe(0)
+
+    const mint = worker.calls.find((call) => call.path === '/alpaca-oauth/token')
+    expect(mint?.headers.authorization).toBeUndefined()
+    expect(mint?.headers['content-type']).toBe('application/x-www-form-urlencoded')
+    const params = new URLSearchParams(mint?.body ?? '')
+    expect(params.get('grant_type')).toBe('refresh_token')
+    expect(params.get('client_id')).toBe(alpacaClientId)
+    expect(params.get('client_secret')).toBe(alpacaClientSecret)
+    expect(params.get('refresh_token')).toBe(ALPACA_REFRESH_TOKEN)
+
+    for (const secret of [OLD_TOKEN, alpacaClientId, alpacaClientSecret, ALPACA_REFRESH_TOKEN, ALPACA_ACCESS_TOKEN]) {
+      expect(cli.output().stdout + cli.output().stderr).not.toContain(secret)
+    }
+  }, 60_000)
+
+  it('isolates per-broker mint failures so healthy siblings and market tools keep working with zero token leakage', async () => {
+    const machine = await fakeMachine(MULTI_CONNECTED, ['claude'])
+    const worker = await multiBrokerWorker({
+      // Alpaca grant revoked, echoing secret material in the upstream body that must never leak.
+      alpacaMint: () => ({
+        body: { alpacaStatus: 401, error: `revoked ${ALPACA_REFRESH_TOKEN} ${OLD_TOKEN}` },
+        status: 502,
+      }),
+      toolCall: (request, rawBody) => {
+        const parsed = z.object({
+          params: z.object({
+            arguments: z.object({ broker: z.string().optional() }).optional(),
+            name: z.string(),
+          }),
+        }).parse(JSON.parse(rawBody))
+        if (parsed.params.name === 'read_price_history') {
+          return { content: [{ text: 'SPY 550', type: 'text' }] }
+        }
+        const attachedBroker = request.headers['x-spicy-trade-broker']
+        if (parsed.params.arguments?.broker && parsed.params.arguments.broker !== attachedBroker) {
+          return {
+            content: [{ text: `Requested brokerage is not connected. Connected brokerages: ${String(attachedBroker ?? '')}.`, type: 'text' }],
+            isError: true,
+          }
+        }
+        return liveSnapshot()
+      },
+    })
+
+    // Tastytrade still receives its healthy access token and succeeds cleanly!
+    const ttCall = run(machine, worker.port, ['call', 'read_account_snapshot', '{"broker":"tastytrade"}'])
+    expect(await ttCall.exited).toBe(0)
+    expect(ttCall.output().stderr).toBe('')
+    const ttMcp = worker.calls.filter((call) => call.path === '/mcp')[0]
+    expect(ttMcp?.headers['x-spicy-trade-broker']).toBe('tastytrade')
+    expect(ttMcp?.headers['x-spicy-trade-broker-token']).toBe(MINTED_ACCESS_TOKEN)
+    expect(ttMcp?.headers['x-spicy-trade-brokers']).toBeUndefined()
+
+    // Market tool still succeeds cleanly!
+    const marketCall = run(machine, worker.port, ['call', 'read_price_history'])
+    expect(await marketCall.exited).toBe(0)
+    expect(marketCall.output().stdout).toBe('SPY 550\n')
+
+    // Targeting the failed broker surfaces Alpaca's actionable refusal without leaking any secret.
+    const alpacaCall = run(machine, worker.port, ['call', 'read_account_snapshot', '{"broker":"alpaca"}'])
+    expect(await alpacaCall.exited).toBe(1)
+    expect(alpacaCall.output().stdout).toBe('')
+    expect(alpacaCall.output().stderr).toContain("alpaca refused this computer's brokerage connection (HTTP 401).")
+    expect(alpacaCall.output().stderr).toContain(`store-broker-grant alpaca`)
+
+    // Doctor reports tastytrade healthy and alpaca refused in one pass.
+    const doc = run(machine, worker.port, ['doctor'])
+    expect(await doc.exited).toBe(1)
+    expect(doc.output().stdout).toContain('✓ tastytrade is connected\n')
+    expect(doc.output().stdout).toContain('✗ alpaca refused the saved connection (HTTP 401)\n')
+
+    for (const output of [ttCall.output(), marketCall.output(), alpacaCall.output(), doc.output()]) {
+      for (const secret of [OLD_TOKEN, APP_REFRESH_TOKEN, ALPACA_REFRESH_TOKEN, MINTED_ACCESS_TOKEN, ALPACA_ACCESS_TOKEN]) {
+        expect(output.stdout + output.stderr).not.toContain(secret)
+      }
+    }
+  }, 60_000)
+
+  it('lists, disconnects one broker without touching siblings, and clears all brokers on uninstall', async () => {
+    const machine = await fakeMachine({
+      ...MULTI_CONNECTED,
+      'alpaca/access-token': 'cached-alpaca-token',
+      'tastytrade/access-token': 'cached-tt-token',
+    })
+    const worker = await multiBrokerWorker()
+
+    const listed = run(machine, worker.port, ['brokers'])
+    expect(await listed.exited).toBe(0)
+    expect(listed.output().stdout).toBe('✓ tastytrade (app grant)\n✓ alpaca (app grant)\n')
+    for (const secret of [OLD_TOKEN, APP_REFRESH_TOKEN, ALPACA_REFRESH_TOKEN, 'cached-alpaca-token', 'cached-tt-token']) {
+      expect(listed.output().stdout).not.toContain(secret)
+    }
+
+    // `store-broker-grant` refuses non-TTY without writing anything.
+    const noTty = run(machine, worker.port, ['store-broker-grant', 'alpaca'])
+    expect(await noTty.exited).toBe(1)
+    expect(noTty.output().stderr).toContain('needs a terminal')
+
+    // Disconnecting alpaca clears every alpaca entry while leaving tastytrade + agent token intact.
+    const disconnected = run(machine, worker.port, ['disconnect', 'alpaca'])
+    expect(await disconnected.exited).toBe(0)
+    expect(disconnected.output().stdout).toContain('✓ alpaca removed from this computer.')
+    expect((await readdir(join(machine.bin, 'store'))).sort()).toEqual([
+      'spicytrade_mcp-token',
+      'tastytrade_access-token',
+      'tastytrade_app-refresh-token',
+    ])
+
+    // Uninstalling with both brokers connected removes every broker's entries cleanly.
+    const bothMachine = await fakeMachine({
+      ...MULTI_CONNECTED,
+      'alpaca/access-token': 'cached-alpaca-token',
+    })
+    const uninstalled = run(bothMachine, worker.port, ['uninstall'])
+    expect(await uninstalled.exited).toBe(0)
+    expect(uninstalled.output().stdout).toContain("✓ removed this computer's spicytrade sign-in, tastytrade and alpaca connections from the keyring\n")
+    expect(await readdir(join(bothMachine.bin, 'store'))).toEqual([])
+  }, 60_000)
 })

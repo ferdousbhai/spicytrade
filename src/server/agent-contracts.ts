@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { BROKER_ORDER_ID, BrokerAccountHandleSchema } from '../domain/broker'
+import { BROKER_ORDER_ID, BrokerAccountHandleSchema, BrokerIdSchema } from '../domain/broker'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { ISO_DATE_REGEX } from '../domain/iso-date'
 import { type JsonValue } from '../domain/json-payload'
@@ -16,6 +16,7 @@ const OrderLegActionSchema = z.enum(['Buy to Open', 'Sell to Open', 'Buy to Clos
 
 const OrderIdSchema = z.string().regex(BROKER_ORDER_ID)
 const AccountHandleOptionalSchema = BrokerAccountHandleSchema.optional()
+const BrokerOptionalSchema = BrokerIdSchema.optional()
 const ExpiryDateSchema = z.string().regex(ISO_DATE_REGEX)
 /** Limit prices are whole cents; the broker rejects finer increments. */
 const LimitPriceSchema = z.number().positive().multipleOf(0.01)
@@ -25,6 +26,7 @@ const QuantitySchema = z.number().int().positive()
 
 const OptionActionSchema = z.object({
   account: AccountHandleOptionalSchema,
+  broker: BrokerOptionalSchema,
   kind: z.literal('place_option_order'),
   underlying: EquitySymbolSchema,
   optionType: z.enum(['C', 'P']),
@@ -38,6 +40,7 @@ const OptionActionSchema = z.object({
 
 const EquityActionSchema = z.object({
   account: AccountHandleOptionalSchema,
+  broker: BrokerOptionalSchema,
   kind: z.literal('place_equity_order'),
   symbol: EquitySymbolSchema,
   action: OrderLegActionSchema,
@@ -48,6 +51,7 @@ const EquityActionSchema = z.object({
 
 const VerticalSpreadActionSchema = z.object({
   account: AccountHandleOptionalSchema,
+  broker: BrokerOptionalSchema,
   kind: z.literal('place_vertical_spread_order'),
   underlying: EquitySymbolSchema,
   optionType: z.enum(['C', 'P']),
@@ -71,14 +75,16 @@ const VerticalSpreadActionSchema = z.object({
 
 const ReplaceOrderActionSchema = z.object({
   account: AccountHandleOptionalSchema,
+  broker: BrokerOptionalSchema,
   kind: z.literal('replace_order'),
   orderId: OrderIdSchema,
   limitPrice: LimitPriceSchema,
 })
 
-/** Cancelling one working order: the broker's own order id and an optional account handle. */
+/** Cancelling one working order: the broker's own order id and optional broker/account handles. */
 export const CancelOrderSchema = z.strictObject({
   account: AccountHandleOptionalSchema,
+  broker: BrokerOptionalSchema,
   orderId: OrderIdSchema,
 })
 

@@ -34,7 +34,7 @@ export type WebMcpWorkspace = {
   togglePinned: (symbol: string, lookup?: PublicSymbolLookup) => void
 }
 
-const APP_VIEWS = ['/watch', '/dd', '/connect'] as const
+const APP_VIEWS = ['/watch', '/dd', '/connect', '/pricing'] as const
 export type AppView = (typeof APP_VIEWS)[number]
 
 const ReadMarketInput = z.object({
@@ -70,7 +70,7 @@ export function registerWorkspaceWebMcpTools(
     {
       annotations: { readOnlyHint: true },
       description: 'Open one of the app\'s views: /watch (market table and the selected symbol), '
-        + '/dd (the daily options DD: plays, watching triggers, and passes), or /connect (connecting an agent to the MCP server).',
+        + '/dd (the daily options DD: plays, watching triggers, and passes), /connect (connecting an agent to the MCP server), or /pricing (Free and Pro plans).',
       execute: async (input) => {
         const { view } = ViewInput.parse(input)
         current().openView(view)

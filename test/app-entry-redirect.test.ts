@@ -61,6 +61,7 @@ it('keeps the snapshot preload alongside canonical and social metadata in the ap
     ['/watch', 'Watch | spicytrade'],
     ['/dd', 'DD | spicytrade'],
     ['/connect', 'Connect | spicytrade'],
+    ['/pricing', 'Pricing | spicytrade'],
   ] as const) {
     // SAFETY: `_app` `head` reads only the last matched route's `fullPath`.
     const viewHead = AppRoute.options.head?.({ matches: [{ fullPath: path }] } as never)

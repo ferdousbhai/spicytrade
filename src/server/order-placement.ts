@@ -9,13 +9,15 @@ import {
   type OrderPreviewReceipt,
   type SubmissionReceipt,
 } from './brokerage'
+import { type BrokerId } from '../domain/broker'
 import { type JsonValue } from '../domain/json-payload'
 import { type AppEnv } from './env'
 import { CallerVisibleError } from './caller-visible-error'
 import { PortfolioRiskError } from './portfolio-risk'
 import { brokerAdapterFor, resolveBrokerAccount } from './brokers'
 import { internalWatchlistWriter } from './internal-watchlist'
-import { BrokerCredentialMissingError, type BrokerCredential } from './broker-credential'
+import { BrokerCredentialMissingError } from './broker-credential'
+import { credentialBagFrom, selectCredential, type BrokerCredentialSource } from './multi-broker-credentials'
 
 async function rememberTradeIntentSymbol(env: AppEnv, action: FreshOrderPlacement): Promise<void> {
   const symbol = action.kind === 'place_equity_order' ? action.symbol : action.underlying
@@ -42,12 +44,14 @@ async function rememberTradeIntentSymbol(env: AppEnv, action: FreshOrderPlacemen
 export async function placeBrokerageOrder(
   env: AppEnv,
   untrustedAction: JsonValue,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
   waitUntil: (task: Promise<unknown>) => void,
 ): Promise<SubmissionReceipt> {
-  if (!credential) throw new BrokerCredentialMissingError()
+  const bag = credentialBagFrom(credentials)
+  if (bag.size === 0) throw new BrokerCredentialMissingError()
   if (!env.DB) throw new PortfolioRiskError('The brokerage submission store is unavailable.')
   const action: OrderPlacement = parseOrderPlacement(untrustedAction)
+  const credential = selectCredential(bag, action.broker)
   const adapter = brokerAdapterFor(credential)
   if (!adapter.placement) {
     throw new PortfolioRiskError(`Order placement is not implemented for ${adapter.id}. Account reads work; placing an order does not.`)
@@ -79,10 +83,12 @@ export async function placeBrokerageOrder(
 export async function previewBrokerageOrder(
   env: AppEnv,
   untrustedAction: JsonValue,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
 ): Promise<OrderPreviewReceipt> {
-  if (!credential) throw new BrokerCredentialMissingError()
+  const bag = credentialBagFrom(credentials)
+  if (bag.size === 0) throw new BrokerCredentialMissingError()
   const action: OrderPlacement = parseOrderPlacement(untrustedAction)
+  const credential = selectCredential(bag, action.broker)
   const adapter = brokerAdapterFor(credential)
   if (!adapter.placement) {
     throw new PortfolioRiskError(`Order preview is not implemented for ${adapter.id}. Account reads work; previewing an order does not.`)
@@ -104,9 +110,11 @@ export async function previewBrokerageOrder(
 export async function cancelBrokerageOrder(
   env: AppEnv,
   orderId: string,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
   accountHandle?: string,
+  broker?: BrokerId,
 ): Promise<{ cancelled: string; detail: string }> {
+  const credential = selectCredential(credentialBagFrom(credentials), broker)
   const adapter = brokerAdapterFor(credential)
   if (!adapter.isValidOrderId(orderId)) {
     throw new CallerVisibleError('OrderCancellation:invalid-orderId')

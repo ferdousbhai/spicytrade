@@ -59,6 +59,9 @@ export const WATCH_SUMMARY_ID = 'watch-summary'
 
 /** The living DD hub: active theses, trigger radar, and track record. */
 export const DD_PATH = '/dd'
+/** Free vs Pro plans and Stripe Checkout / Billing Portal entry point. */
+export const PRICING_PATH = '/pricing'
+export const PRICING_URL = `${SITE_ORIGIN}${PRICING_PATH}`
 /** The archive of published daily briefs, one server-rendered page per market date under it. */
 export const BRIEF_ARCHIVE_PATH = '/briefs'
 /** Atom 1.0 feed for published daily briefs. */
@@ -132,6 +135,10 @@ const APP_VIEWS = {
   '/dd': {
     description: 'Fundamental options DD and live thesis monitoring: active high-conviction plays tracked over time, trigger-radar setups on watch, and closed track record.',
     title: 'DD',
+  },
+  '/pricing': {
+    description: 'SpicyTrade Free and Pro plans ($10/mo or $99/yr, 14-day free trial) for multi-broker MCP, multi-account views, and guarded order execution.',
+    title: 'Pricing',
   },
   '/watch': {
     description: SITE_DESCRIPTION,

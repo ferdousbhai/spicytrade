@@ -60,7 +60,11 @@ export async function approveAgentLogin(
     return jsonNoStore({ error: 'That is not the code this link\'s terminal shows. Check it and try again.' }, { status: 403 })
   }
   try {
-    const authorizationUrl = broker ? await openTastytradeConsent(env, userId, codeChallenge, now) : undefined
+    const authorizationUrl = broker === 'tastytrade'
+      ? await openTastytradeConsent(env, userId, codeChallenge, now)
+      : broker
+        ? jsonNoStore({ error: `Browser sign-in consent for ${broker} is not available yet.` }, { status: 400 })
+        : undefined
     if (authorizationUrl instanceof Response) return authorizationUrl
     const nowIso = now.toISOString()
     // The member's lapsed approvals go first so they never count against the cap, and the cap is

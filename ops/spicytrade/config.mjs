@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 export const UPSTREAM = process.env.SPICYTRADE_MCP_URL ?? 'https://spicy.trade/mcp'
 export const ORIGIN = new URL(UPSTREAM).origin
 export const TASTYTRADE_API_BASE = process.env.TASTYTRADE_API_BASE ?? 'https://api.tastyworks.com'
+export const ALPACA_OAUTH_TOKEN_URL = process.env.ALPACA_OAUTH_TOKEN_URL ?? 'https://api.alpaca.markets/oauth/token'
 
 /**
  * The Worker answers a fault on its own side while checking a computer's token with the same 401

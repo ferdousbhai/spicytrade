@@ -29,6 +29,11 @@ export interface RequestLimiter {
 export interface AppEnv {
   PUBLIC_READ_LIMITER?: RequestLimiter
   OAUTH_REGISTRATION_LIMITER?: RequestLimiter
+  ALPACA_API_BASE?: string
+  ALPACA_OAUTH_AUTHORIZE_URL?: string
+  ALPACA_OAUTH_CLIENT_ID?: string
+  ALPACA_OAUTH_CLIENT_SECRET?: SecretsStoreSecret
+  ALPACA_OAUTH_TOKEN_URL?: string
   AUTH_BASE_URL?: string
   BETTER_AUTH_SECRET?: string
   BROKER_GATE?: BrokerGateNamespace
@@ -38,6 +43,11 @@ export interface AppEnv {
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: SecretsStoreSecret
   MARKET_FEED?: MarketFeedNamespace
+  OWNER_EMAIL?: string
+  STRIPE_PRO_MONTHLY_PRICE_ID?: string
+  STRIPE_PRO_YEARLY_PRICE_ID?: string
+  STRIPE_SECRET_KEY?: string
+  STRIPE_WEBHOOK_SECRET?: string
   TASTYTRADE_API_BASE?: string
   TASTYTRADE_CLIENT_SECRET?: SecretsStoreSecret
   TASTYTRADE_OAUTH_CLIENT_ID?: string

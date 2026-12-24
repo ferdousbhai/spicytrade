@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { disconnectBroker, listBrokers, storeBrokerGrant } from './broker-manage.mjs'
 import { call, guide, tools } from './call.mjs'
 import { CliFailure } from './cli.mjs'
 import { cliCommand } from './config.mjs'
@@ -24,31 +25,37 @@ const USAGE = `Usage: spicytrade <command>
            Prints one link; approve it in any browser, on any device.
 
 For your agent:
-  tools [name]            List what spicytrade can do, or one tool's arguments.
-  call <tool> [json]      Call a tool and print its answer.
-  guide                   What spicytrade can answer that an agent would not guess.
+  tools [name]                         List what spicytrade can do, or one tool's arguments.
+  call [--broker <id>] <tool> [json]   Call a tool and print its answer.
+  guide                                What spicytrade can answer that an agent would not guess.
 
 Advanced:
-  setup                   Step-by-step setup and repair in a terminal.
-  doctor                  Check everything without changing anything.
-  disconnect-tastytrade   Remove tastytrade from this computer.
-  store-personal-grant    Use your own tastytrade OAuth app instead.
-  uninstall               Remove spicytrade and its credentials from this computer.
+  setup                        Step-by-step setup and repair in a terminal.
+  doctor                       Check everything without changing anything.
+  brokers                      List connected brokerages on this computer.
+  disconnect <broker>          Remove one brokerage (tastytrade, alpaca) from this computer.
+  disconnect-tastytrade        Remove tastytrade from this computer.
+  store-broker-grant <broker>  Store a brokerage refresh token in the keyring (terminal prompt).
+  store-personal-grant         Use your own tastytrade OAuth app instead.
+  uninstall                    Remove spicytrade and its credentials from this computer.
 `
 
-/** Each command takes the arguments after its name; only `tools` and `call` have any. */
+/** Each command takes the arguments after its name; only listed commands accept arguments. */
 const COMMANDS = {
+  brokers: listBrokers,
   call,
   connect: () => connect(),
+  disconnect: disconnectBroker,
   'disconnect-tastytrade': async () => { await disconnectTastytrade() },
   guide,
   doctor: async () => { if (!await doctor()) process.exitCode = 1 },
   setup: async () => { if (!await setup()) process.exitCode = 1 },
+  'store-broker-grant': storeBrokerGrant,
   'store-personal-grant': () => storePersonalGrant(),
   tools,
   uninstall: () => uninstall(),
 }
-const TAKES_ARGUMENTS = new Set(['call', 'tools'])
+const TAKES_ARGUMENTS = new Set(['call', 'disconnect', 'store-broker-grant', 'tools'])
 
 const [command, ...rest] = process.argv.slice(2)
 if (command === undefined || command === '-h' || command === '--help' || command === 'help') {

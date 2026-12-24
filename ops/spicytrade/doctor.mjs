@@ -1,7 +1,10 @@
-import { grantMinter, grantRefused, mintUnavailable, TastytradeAuthError, tastytradeUnavailable } from './broker-grants.mjs'
+import {
+  BrokerAuthError, brokerGrantMinter, brokerUnavailable, grantRefused, mintUnavailable,
+} from './broker-grants.mjs'
 import { cliCommand } from './config.mjs'
 import {
-  agentToken, keyringHelperInstalled, keyringHelperMissing, tastytradeCredentialKind,
+  agentToken, alpacaCredentialKind, ALPACA, keyringHelperInstalled, keyringHelperMissing,
+  TASTYTRADE, tastytradeCredentialKind,
 } from './keyring.mjs'
 import { AGENT_NAMES, installedAgents, skillState, workspaceName } from './skill.mjs'
 import { checkAgentToken, describeTokenCheck } from './worker.mjs'
@@ -35,25 +38,30 @@ function report(out, quiet) {
   }
 }
 
-function brokerFailure(error, kind) {
-  if (!(error instanceof TastytradeAuthError)) return 'the tastytrade connection could not be checked'
+function brokerFailure(broker, error, kind) {
+  if (!(error instanceof BrokerAuthError)) return `the ${broker} connection could not be checked`
   if (error.code === 'spicytrade-401') return 'this computer was signed out of spicytrade (revoked under Signed-in computers)'
   if (error.code === 'unreachable') return `${error.party} could not be reached${error.transport ? ` (${error.transport})` : ''}`
-  if (tastytradeUnavailable(error)) return `tastytrade is not answering right now (HTTP ${error.code})`
-  if (Number.isInteger(error.code)) return `tastytrade refused ${kind === 'app' ? 'the saved connection' : 'your personal grant'} (HTTP ${error.code})`
-  if (String(error.code).startsWith('spicytrade-')) return 'spicytrade could not check the tastytrade connection just now'
-  return 'tastytrade answered with something unexpected'
+  if (brokerUnavailable(error)) return `${broker} is not answering right now (HTTP ${error.code})`
+  if (Number.isInteger(error.code)) return `${broker} refused ${kind === 'app' ? 'the saved connection' : 'your personal grant'} (HTTP ${error.code})`
+  if (String(error.code).startsWith('spicytrade-')) return `spicytrade could not check the ${broker} connection just now`
+  return `${broker} answered with something unexpected`
 }
 
 /**
- * The fix for a connection that could not mint. Only a refusal by tastytrade is fixed by a new
- * connection; tastytrade not answering is waited out; anything else -- unreachable, an unreadable
+ * The fix for a connection that could not mint. Only a refusal by the broker is fixed by a new
+ * connection; the broker not answering is waited out; anything else -- unreachable, an unreadable
  * answer -- is tried again once the network answers. A refused sign-in fails the mint too.
  */
-function brokerFix(error, kind, setup) {
-  if (error instanceof TastytradeAuthError && error.code === 'spicytrade-401') return `Sign in again with: ${setup}`
-  if (tastytradeUnavailable(error) || mintUnavailable(error)) return `Try again in a few minutes: ${setup}`
+function brokerFix(broker, error, kind, setup) {
+  if (error instanceof BrokerAuthError && error.code === 'spicytrade-401') return `Sign in again with: ${setup}`
+  if (brokerUnavailable(error) || mintUnavailable(error)) return `Try again in a few minutes: ${setup}`
   if (!grantRefused(error)) return `Check the network, then run: ${setup}`
+  if (broker !== TASTYTRADE) {
+    return kind === 'app'
+      ? `Store a new grant with: ${cliCommand(`store-broker-grant ${broker}`)}`
+      : `Remove or replace it with: ${cliCommand(`disconnect ${broker}`)}`
+  }
   return kind === 'app'
     ? `Reconnect with: ${setup}`
     : `Store a new grant from my.tastytrade.com with: ${cliCommand('store-personal-grant')}`
@@ -90,10 +98,15 @@ export async function doctor(out = process.stdout, { quiet = false } = {}) {
     }
   }
 
-  const credential = await tastytradeCredentialKind()
+  const [credential, alpacaCredential] = await Promise.all([
+    tastytradeCredentialKind(),
+    alpacaCredentialKind(),
+  ])
   if (credential.kind === 'none') {
-    checks.note('tastytrade is not connected: market and research tools only',
-      `To see positions and trade, run: ${setup}`)
+    if (alpacaCredential.kind === 'none') {
+      checks.note('tastytrade is not connected: market and research tools only',
+        `To see positions and trade, run: ${setup}`)
+    }
   } else if (credential.kind === 'ambiguous' || credential.kind === 'incomplete') {
     checks.fail(credential.kind === 'ambiguous'
       ? 'two tastytrade connections are saved, so spicytrade will not guess which account trades'
@@ -103,11 +116,27 @@ export async function doctor(out = process.stdout, { quiet = false } = {}) {
   } else {
     const described = credential.kind === 'app' ? 'tastytrade' : 'tastytrade (your personal grant)'
     try {
-      await grantMinter(token, credential)()
+      await brokerGrantMinter(TASTYTRADE, token, credential)()
       checks.pass(`${described} is connected`)
     } catch (error) {
       // A refused agent token fails the app-grant mint too; signing in again fixes both.
-      checks.fail(brokerFailure(error, credential.kind), brokerFix(error, credential.kind, setup))
+      checks.fail(brokerFailure(TASTYTRADE, error, credential.kind), brokerFix(TASTYTRADE, error, credential.kind, setup))
+    }
+  }
+
+  if (alpacaCredential.kind === 'ambiguous' || alpacaCredential.kind === 'incomplete') {
+    checks.fail(alpacaCredential.kind === 'ambiguous'
+      ? 'two alpaca connections are saved, so spicytrade will not guess which account trades'
+      : 'an incomplete alpaca connection is saved', `Remove ${alpacaCredential.kind === 'ambiguous' ? 'them' : 'it'} with: ${cliCommand('disconnect alpaca')}`)
+  } else if (alpacaCredential.kind === 'app' && !signedIn) {
+    // Its mint goes through spicytrade, so the sign-in failure above already covers it.
+  } else if (alpacaCredential.kind === 'app' || alpacaCredential.kind === 'personal') {
+    const described = alpacaCredential.kind === 'app' ? 'alpaca' : 'alpaca (your personal grant)'
+    try {
+      await brokerGrantMinter(ALPACA, token, alpacaCredential)()
+      checks.pass(`${described} is connected`)
+    } catch (error) {
+      checks.fail(brokerFailure(ALPACA, error, alpacaCredential.kind), brokerFix(ALPACA, error, alpacaCredential.kind, setup))
     }
   }
 

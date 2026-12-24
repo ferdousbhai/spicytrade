@@ -287,14 +287,34 @@ export async function storeAgentToken(token) {
  * the read live here rather than duplicated in each.
  */
 export const TASTYTRADE = 'tastytrade'
+export const ALPACA = 'alpaca'
+export const SUPPORTED_BROKERS = [TASTYTRADE, ALPACA]
 export const APP_REFRESH_TOKEN_KEY = 'app-refresh-token'
+export const CLIENT_ID_KEY = 'client-id'
 export const CLIENT_SECRET_KEY = 'client-secret'
 export const REFRESH_TOKEN_KEY = 'refresh-token'
 /**
- * The 15-minute access token the last call minted, kept so the next need not mint again (see
- * `brokerAccessToken` in `call.mjs`). Not a connection: it is absent from `tastytradeCredentialKind`.
+ * The short-lived access token the last call minted, kept per broker service so the next need not
+ * mint again (see `brokerAccessToken` in `call.mjs`). Not a connection: it is absent from
+ * `tastytradeCredentialKind` and `alpacaCredentialKind`.
  */
 export const ACCESS_TOKEN_KEY = 'access-token'
+
+const BROKER_KEYRING_KEYS = {
+  [TASTYTRADE]: [ACCESS_TOKEN_KEY, APP_REFRESH_TOKEN_KEY, CLIENT_SECRET_KEY, REFRESH_TOKEN_KEY],
+  [ALPACA]: [ACCESS_TOKEN_KEY, APP_REFRESH_TOKEN_KEY, CLIENT_ID_KEY, CLIENT_SECRET_KEY, REFRESH_TOKEN_KEY],
+}
+
+export function isSupportedBroker(broker) {
+  return Object.hasOwn(BROKER_KEYRING_KEYS, broker)
+}
+
+export function brokerKeyringKeys(broker) {
+  if (!isSupportedBroker(broker)) {
+    throw new CliFailure(`unsupported broker. Supported brokers: ${SUPPORTED_BROKERS.join(', ')}.`)
+  }
+  return BROKER_KEYRING_KEYS[broker]
+}
 
 /**
  * Reads every tastytrade keyring entry in parallel and classifies what is there. `kind` is
@@ -323,4 +343,76 @@ export async function tastytradeCredentialKind() {
           ? 'incomplete'
           : 'none'
   return { appRefreshToken, clientSecret, kind, refreshToken }
+}
+
+/**
+ * Reads every Alpaca keyring entry in parallel under service `'alpaca'` and classifies what is
+ * saved: `'none'`, `'app'` (`app-refresh-token`, minted through the Worker), `'personal'`
+ * (`client-id` + `client-secret` + `refresh-token`, minted directly against Alpaca OAuth),
+ * `'ambiguous'` (both kinds present), or `'incomplete'` (partial personal grant). Never logs a
+ * value or touches tastytrade's keyring entries.
+ */
+export async function alpacaCredentialKind() {
+  const [clientId, clientSecret, refreshToken, appRefreshToken] = await Promise.all([
+    keyringSecret(ALPACA, CLIENT_ID_KEY),
+    keyringSecret(ALPACA, CLIENT_SECRET_KEY),
+    keyringSecret(ALPACA, REFRESH_TOKEN_KEY),
+    keyringSecret(ALPACA, APP_REFRESH_TOKEN_KEY),
+  ])
+  const hasPersonal = Boolean(clientId || clientSecret || refreshToken)
+  const kind = appRefreshToken && hasPersonal
+    ? 'ambiguous'
+    : appRefreshToken
+      ? 'app'
+      : clientId && clientSecret && refreshToken
+        ? 'personal'
+        : hasPersonal
+          ? 'incomplete'
+          : 'none'
+  return { appRefreshToken, clientId, clientSecret, kind, refreshToken }
+}
+
+/** Reads and classifies the saved keyring credentials for one supported brokerage. */
+export async function brokerCredentialKind(broker) {
+  if (broker === TASTYTRADE) return tastytradeCredentialKind()
+  if (broker === ALPACA) return alpacaCredentialKind()
+  throw new CliFailure(`unsupported broker. Supported brokers: ${SUPPORTED_BROKERS.join(', ')}.`)
+}
+
+/** Reads every supported brokerage's keyring state in parallel without touching unrelated entries. */
+export async function allBrokerCredentials() {
+  const [tastytrade, alpaca] = await Promise.all([
+    tastytradeCredentialKind(),
+    alpacaCredentialKind(),
+  ])
+  return [
+    { broker: TASTYTRADE, credential: tastytrade },
+    { broker: ALPACA, credential: alpaca },
+  ]
+}
+
+/**
+ * Replaces one broker's app-grant refresh token in the OS keyring and clears any stale personal
+ * keys or cached access token for that broker alone. Never touches sibling brokers or logs tokens.
+ */
+export async function storeBrokerRefreshToken(broker, refreshToken) {
+  const keys = brokerKeyringKeys(broker)
+  const trimmed = refreshToken.trim()
+  if (!trimmed || /[\r\n\0]/.test(trimmed)) {
+    throw new CliFailure(`the ${broker} refresh token is empty or malformed.`)
+  }
+  for (const key of keys) {
+    if (key === APP_REFRESH_TOKEN_KEY) continue
+    if (!await keyringClear(broker, key)) throw new KeyringUnavailable()
+  }
+  if (!await keyringStore(broker, APP_REFRESH_TOKEN_KEY, `${broker} refresh token (spicytrade app)`, trimmed)) {
+    throw new KeyringUnavailable()
+  }
+}
+
+/** Clears every keyring entry for one supported brokerage without touching sibling brokers. */
+export async function clearBrokerCredentials(broker) {
+  for (const key of brokerKeyringKeys(broker)) {
+    if (!await keyringClear(broker, key)) throw new KeyringUnavailable()
+  }
 }

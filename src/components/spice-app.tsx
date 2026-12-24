@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Link, Outlet, useMatchRoute, useRouter } from '@tanstack/react-router'
-import { Gauge, Newspaper, Plug } from './icons'
+import { Gauge, Newspaper, Plug, Tag } from './icons'
 
 import { Alert, AlertDescription, AlertTitle } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
@@ -217,6 +217,7 @@ export function SpiceApp() {
           <PrimaryLink icon={<Newspaper />} label="DD" to="/dd" />
           <PrimaryLink icon={<Gauge />} label="Watch" to={WATCH_PATH} />
           <PrimaryLink icon={<Plug />} label="Connect" to="/connect" />
+          <PrimaryLink icon={<Tag />} label="Pricing" to="/pricing" />
         </nav>
       </div>
     </div>

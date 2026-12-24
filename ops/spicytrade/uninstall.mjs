@@ -4,8 +4,8 @@ import { dirname, join, resolve } from 'node:path'
 
 import { AGENT_TOKEN_SERVICE, CLI_PATH, MCP_TOKEN_KEY, ORIGIN } from './config.mjs'
 import {
-  ACCESS_TOKEN_KEY, agentToken, APP_REFRESH_TOKEN_KEY, CLIENT_SECRET_KEY, keyringClear, keyringClearCommand, keyringHelperInstalled, keyringHelperMissing, REFRESH_TOKEN_KEY, TASTYTRADE,
-  tastytradeCredentialKind,
+  agentToken, ALPACA, alpacaCredentialKind, brokerKeyringKeys, keyringClear, keyringClearCommand,
+  keyringHelperInstalled, keyringHelperMissing, TASTYTRADE, tastytradeCredentialKind,
 } from './keyring.mjs'
 import { removeSkill, workspaceName } from './skill.mjs'
 import { UPSTREAM_TIMEOUT_MS } from './token-refresh.mjs'
@@ -72,16 +72,24 @@ export async function uninstall(out = process.stdout) {
   for (const agent of await removeSkill()) out.write(`✓ ${agent.name}: removed the spicytrade skill from ${workspaceName()}\n`)
 
   const entries = [
-    [TASTYTRADE, ACCESS_TOKEN_KEY], [TASTYTRADE, APP_REFRESH_TOKEN_KEY], [TASTYTRADE, CLIENT_SECRET_KEY], [TASTYTRADE, REFRESH_TOKEN_KEY],
+    ...brokerKeyringKeys(TASTYTRADE).map((key) => [TASTYTRADE, key]),
+    ...brokerKeyringKeys(ALPACA).map((key) => [ALPACA, key]),
     [AGENT_TOKEN_SERVICE, MCP_TOKEN_KEY],
   ]
   // A missing helper says nothing about whether credentials are still stored. Removal failures
   // do not stop the rest: these commands finish cleanup even after the CLI itself is removed.
   const helperInstalled = await keyringHelperInstalled()
-  // Name only what was there: a member who never connected tastytrade is not told it was removed.
-  // A keyring that cannot be read says nothing either way, so both are named.
+  // Name only what was there: a member who never connected a broker is not told it was removed.
+  // A keyring that cannot be read says nothing either way, so tastytrade stays named as before.
   const tastytradeSaved = !helperInstalled || await tastytradeCredentialKind().then(({ kind }) => kind !== 'none', () => true)
-  const saved = tastytradeSaved ? 'spicytrade sign-in and tastytrade connection' : 'spicytrade sign-in'
+  const alpacaSaved = helperInstalled && await alpacaCredentialKind().then(({ kind }) => kind !== 'none', () => false)
+  const saved = tastytradeSaved && alpacaSaved
+    ? 'spicytrade sign-in, tastytrade and alpaca connections'
+    : tastytradeSaved
+      ? 'spicytrade sign-in and tastytrade connection'
+      : alpacaSaved
+        ? 'spicytrade sign-in and alpaca connection'
+        : 'spicytrade sign-in'
   const left = []
   for (const [service, key] of entries) {
     if (!helperInstalled || !await keyringClear(service, key)) left.push(keyringClearCommand(service, key))

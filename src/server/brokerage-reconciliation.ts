@@ -4,14 +4,21 @@ import { z } from 'zod'
 import { echoesOrderPayload, type OrderPayload } from './order-payload'
 import { BROKER_CLOCK_SKEW_MS } from './order-market'
 import { type AppEnv } from './env'
-import { BrokerAccountHandleSchema, type BrokerAccountRef, type BrokerOrderRecord } from '../domain/broker'
+import {
+  BrokerAccountHandleSchema,
+  BrokerIdSchema,
+  type BrokerAccountRef,
+  type BrokerId,
+  type BrokerOrderRecord,
+} from '../domain/broker'
 import { type JsonValue } from '../domain/json-payload'
 import { resolveStoredOrderFingerprint } from './order-intent'
 import { brokerAdapterFor, resolveBrokerAccount, type BrokerAdapter } from './brokers'
 import { TASTYTRADE_REQUEST_TIMEOUT_MS } from './tastytrade'
 import { d1InListChunks, d1RowPlaceholders } from './d1-limits'
 import { textResult } from './agent-tool-result'
-import { BrokerCredentialMissingError, type BrokerCredential } from './broker-credential'
+import { type BrokerCredential } from './broker-credential'
+import { credentialBagFrom, selectCredential, type BrokerCredentialSource } from './multi-broker-credentials'
 import { brokerAccountKey } from './broker-account-key'
 import { ConfigurationError } from './secrets'
 import { PortfolioRiskError } from './portfolio-risk'
@@ -157,6 +164,7 @@ type ReconciliationResult = {
 
 const ReconcileParameters = z.strictObject({
   account: BrokerAccountHandleSchema.optional(),
+  broker: BrokerIdSchema.optional(),
 })
 // A recent absence is not proof that an ambiguous broker mutation failed; wait before allowing a
 // deterministic absence result. tastytrade documents no order-history propagation window, so this
@@ -284,11 +292,12 @@ async function settledElsewhere(db: D1Database, id: string): Promise<Reconciliat
 
 export async function reconcileUnknownBrokerageAction(
   env: AppEnv,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
   accountHandle?: string,
+  broker?: BrokerId,
 ): Promise<ReconciliationResult> {
   const now = new Date()
-  if (!credential) throw new BrokerCredentialMissingError()
+  const credential = selectCredential(credentialBagFrom(credentials), broker)
   const db = env.DB
   if (!db) throw new CallerVisibleError('TastytradeReconciliation:store-unavailable')
   // Scoped to the account the presented credential resolves to: a member may only reconcile
@@ -407,12 +416,12 @@ export async function sweepSettledSubmissions(env: AppEnv, now = new Date()): Pr
 
 export function createBrokerageReconciliationTool(
   env: AppEnv,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
 ): AgentTool<typeof ReconcileParameters> {
   return {
     description: 'Resolve one quarantined submission against broker order history. Use this after '
       + 'an ambiguous submission; never automatically retry an ambiguous broker mutation.',
-    execute: async (params) => textResult(await reconcileUnknownBrokerageAction(env, credential, params.account)),
+    execute: async (params) => textResult(await reconcileUnknownBrokerageAction(env, credentials, params.account, params.broker)),
     name: 'reconcile_brokerage_action',
     parameters: ReconcileParameters,
   }

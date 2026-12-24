@@ -1,7 +1,7 @@
 import { chunked } from '../domain/chunked'
 import { expectedMovePercent, THIRTY_DAY_HORIZON } from '../domain/expected-move'
 import { type AgentTool } from '../domain/agent-tool'
-import { BROKER_SYMBOL_MAX_LENGTH } from '../domain/broker'
+import { BROKER_SYMBOL_MAX_LENGTH, type BrokerAccountListing } from '../domain/broker'
 import {
   EQUITY_SYMBOL_REGEX,
   EquitySymbolSchema,
@@ -32,6 +32,7 @@ import {
   UNDERLYING_SYMBOL,
   type AccountHistoryReadResult,
   type AccountHistoryReadInput,
+  type AccountListReadInput,
   type AccountListReadResult,
   type AccountSnapshotPart,
   type AccountSnapshotReadInput,
@@ -69,12 +70,21 @@ import {
   brokerAdapterFor,
   BrokerSnapshotError,
   describeSnapshotError,
-  resolveBrokerAccount,
   type BrokerHistoryQuery,
 } from './brokers'
-import { loadBrokerageContext } from './brokerage-context'
+import {
+  enforceBrokerCountLimit,
+  loadBrokerageContext,
+  resolveBrokerAccountForAccess,
+  type AccountAccessLimits,
+} from './brokerage-context'
 import { brokerAccountKey } from './broker-account-key'
-import { type BrokerCredential } from './broker-credential'
+import {
+  attachedBrokerIds,
+  credentialBagFrom,
+  selectCredential,
+  type BrokerCredentialSource,
+} from './multi-broker-credentials'
 import { boundedInteger, CallerVisibleError } from './caller-visible-error'
 import { FIND_OPTION_CONTRACTS_MODES } from './doctrine'
 import { tickerSymbolArgument, tickerSymbolsArgument } from './ticker-arguments'
@@ -98,18 +108,11 @@ function requestedSnapshotParts(include: AccountSnapshotReadInput['include']): r
   return include
 }
 
-/**
- * List every open brokerage account the presented credential can reach, returning only opaque
- * server-keyed handles and non-identifying broker labels — never raw account numbers.
- */
-export async function listBrokerageAccounts(
+async function summarizeBrokerAccounts(
   env: AppEnv,
-  credential: BrokerCredential | undefined,
-  now = new Date(),
-): Promise<AccountListReadResult> {
-  const adapter = brokerAdapterFor(credential)
-  const openAccounts = await adapter.listAccounts(env, credential)
-  const accounts = await Promise.all(openAccounts.map(async (item) => {
+  openAccounts: readonly BrokerAccountListing[],
+): Promise<AccountListReadResult['accounts']> {
+  return Promise.all(openAccounts.map(async (item) => {
     const summary: AccountListReadResult['accounts'][number] = {
       account: await brokerAccountKey(env, item.broker, item.accountNumber),
       broker: item.broker,
@@ -118,7 +121,42 @@ export async function listBrokerageAccounts(
     if (item.marginOrCash) summary.marginOrCash = item.marginOrCash
     return summary
   }))
-  return { accounts, asOf: now.toISOString(), source: adapter.id }
+}
+
+/**
+ * List every open brokerage account the presented credential(s) can reach, returning only opaque
+ * server-keyed handles and non-identifying broker labels — never raw account numbers.
+ */
+export async function listBrokerageAccounts(
+  env: AppEnv,
+  credentials: BrokerCredentialSource,
+  input: AccountListReadInput = {},
+  now = new Date(),
+  limits?: AccountAccessLimits,
+): Promise<AccountListReadResult> {
+  const bag = credentialBagFrom(credentials)
+  enforceBrokerCountLimit(bag, limits)
+  if (input.broker !== undefined || bag.size <= 1) {
+    const selected = selectCredential(bag, input.broker)
+    const adapter = brokerAdapterFor(selected)
+    const openAccounts = await adapter.listAccounts(env, selected)
+    return {
+      accounts: await summarizeBrokerAccounts(env, openAccounts),
+      asOf: now.toISOString(),
+      source: adapter.id,
+    }
+  }
+  const brokerIds = attachedBrokerIds(bag)
+  const grouped = await Promise.all(brokerIds.map(async (brokerId) => {
+    const selected = selectCredential(bag, brokerId)
+    const adapter = brokerAdapterFor(selected)
+    return summarizeBrokerAccounts(env, await adapter.listAccounts(env, selected))
+  }))
+  return {
+    accounts: grouped.flat(),
+    asOf: now.toISOString(),
+    source: 'multi-broker',
+  }
 }
 
 /**
@@ -130,12 +168,13 @@ export async function listBrokerageAccounts(
 export async function readAccountSnapshot(
   env: AppEnv,
   input: AccountSnapshotReadInput,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
+  limits?: AccountAccessLimits,
 ): Promise<AccountSnapshotReadResult> {
   const parts = requestedSnapshotParts(input.include)
   let context
   try {
-    context = await loadBrokerageContext(env, credential, input.account)
+    context = await loadBrokerageContext(env, credentials, input.account, input.broker, limits)
   } catch (error) {
     // Account resolution and the adapter already speak to the caller in this repository's words
     // (a missing credential, an unknown broker, more than one account); those pass as they are,
@@ -155,8 +194,9 @@ export async function readAccountSnapshot(
 export async function readAccountHistory(
   env: AppEnv,
   input: AccountHistoryReadInput,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
   now = new Date(),
+  limits?: AccountAccessLimits,
 ): Promise<AccountHistoryReadResult> {
   if (input.type !== 'orders' && input.type !== 'transactions') throw new CallerVisibleError('Account history type is invalid.')
   if (input.type === 'orders' && input.transactionType !== undefined) {
@@ -172,8 +212,11 @@ export async function readAccountHistory(
     throw new CallerVisibleError('Account history transaction type is invalid.')
   }
 
+  const bag = credentialBagFrom(credentials)
+  enforceBrokerCountLimit(bag, limits)
+  const credential = selectCredential(bag, input.broker)
   const adapter = brokerAdapterFor(credential)
-  const ref = await resolveBrokerAccount(adapter, env, credential, input.account)
+  const ref = await resolveBrokerAccountForAccess(adapter, env, credential, input.account, limits)
   const query: BrokerHistoryQuery = {
     limit,
     pageOffset,
@@ -588,11 +631,12 @@ export async function findOptionContracts(
 
 function createAccountListReadTool(
   env: AppEnv,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
+  limits?: AccountAccessLimits,
 ): AgentTool<typeof AccountListReadParameters> {
   return {
     description: 'Open brokerage accounts as opaque handles; pass as account when multiple exist.',
-    execute: async () => textResult(await listBrokerageAccounts(env, credential)),
+    execute: async (params) => textResult(await listBrokerageAccounts(env, credentials, params, new Date(), limits)),
     name: 'list_brokerage_accounts',
     parameters: AccountListReadParameters,
   }
@@ -600,11 +644,12 @@ function createAccountListReadTool(
 
 function createAccountSnapshotReadTool(
   env: AppEnv,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
+  limits?: AccountAccessLimits,
 ): AgentTool<typeof AccountSnapshotReadParameters> {
   return {
     description: 'Current balances, positions, and working orders. Omit include for all three.',
-    execute: async (params) => textResult(await readAccountSnapshot(env, params, credential)),
+    execute: async (params) => textResult(await readAccountSnapshot(env, params, credentials, limits)),
     name: 'read_account_snapshot',
     parameters: AccountSnapshotReadParameters,
   }
@@ -612,11 +657,12 @@ function createAccountSnapshotReadTool(
 
 function createAccountHistoryReadTool(
   env: AppEnv,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSource,
+  limits?: AccountAccessLimits,
 ): AgentTool<typeof AccountHistoryReadParameters> {
   return {
     description: 'Broker trades, cash movements, or orders.',
-    execute: async (params) => textResult(await readAccountHistory(env, params, credential)),
+    execute: async (params) => textResult(await readAccountHistory(env, params, credentials, new Date(), limits)),
     name: 'read_account_history',
     parameters: AccountHistoryReadParameters,
   }
@@ -675,11 +721,15 @@ export function createInstrumentQuoteReadTool(
   }
 }
 
-export function createBrokerageReadTools(env: AppEnv, credential: BrokerCredential | undefined) {
+export function createBrokerageReadTools(
+  env: AppEnv,
+  credentials: BrokerCredentialSource,
+  limits?: AccountAccessLimits,
+) {
   return [
-    createAccountListReadTool(env, credential),
-    createAccountSnapshotReadTool(env, credential),
-    createAccountHistoryReadTool(env, credential),
+    createAccountListReadTool(env, credentials, limits),
+    createAccountSnapshotReadTool(env, credentials, limits),
+    createAccountHistoryReadTool(env, credentials, limits),
     createSymbolSearchTool(env),
     createMarketMetricsReadTool(env),
     createOptionContractFindTool(env),

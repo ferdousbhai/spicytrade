@@ -10,6 +10,7 @@ import {
   MCP_PATH,
   MCP_TASTYTRADE_ENDPOINT,
   MCP_TASTYTRADE_PATH,
+  PRICING_URL,
   SITE_NAME,
   symbolPagePath,
   thesisPagePath,
@@ -73,6 +74,7 @@ server's own guards decide what is admissible.
 - [Brief Atom feed](${at(BRIEF_FEED_PATH)}): Atom 1.0 feed of published daily options briefs.
 - [Symbol pages](${at('/sitemap.xml')}): One server-rendered Ticker DD Workbench per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- living DD status, price regime & returns, 8-quarter SEC EDGAR financials, short interest & insider positioning, SEC primary filings, IV metrics, payoff calculator, catalysts, and verified evidence; the sitemap lists them all.
 - [Connect](${at('/connect')}): Setup commands for connecting an agent.
+- [Pricing](${PRICING_URL}): Free ($0: public Watch/DD + 1-broker, 1-account read-only MCP) and Pro ($10/mo or $99/yr, 14-day free trial: multi-broker & multi-account MCP across tastytrade and Alpaca + guarded order execution).
 
 ## Optional
 

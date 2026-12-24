@@ -11,9 +11,9 @@
  * deciding whether to call it and is most likely to honour them.
  */
 
-import { CONNECT_GUIDE_URL, SITE_NAME } from '../domain/site'
+import { CONNECT_GUIDE_URL, PRICING_URL, SITE_NAME } from '../domain/site'
 
-export type SpiceInstructionTier = 'anonymous' | 'member' | 'tastytrade-read' | 'tastytrade-trade'
+export type SpiceInstructionTier = 'anonymous' | 'member-free' | 'member' | 'tastytrade-read' | 'tastytrade-trade'
 
 const PLACEMENT_EXECUTION_RULES = `- Place from a live quote at tick-aligned mid (sell at mid or higher, buy at mid or lower). If
   still working after a short wait, replace one tick toward the market until it fills.
@@ -32,7 +32,7 @@ export function spiceMcpInstructions(tier: SpiceInstructionTier): string {
   const canPlace = tier === 'member' || tier === 'tastytrade-trade'
   const summary = canPlace
     ? ', research, and guarded order placement for a trader\'s own account'
-    : tier === 'tastytrade-read'
+    : tier === 'tastytrade-read' || tier === 'member-free'
       ? ', research, and read-only brokerage views for a trader\'s own account'
       : ' and research for an options trader'
   const rules = tier === 'member'
@@ -40,12 +40,16 @@ export function spiceMcpInstructions(tier: SpiceInstructionTier): string {
   Without it they say so: a setup step, not an error to retry. If you can run commands on that
   machine, do the setup yourself (${CONNECT_GUIDE_URL}) rather than hand it back.
 ${PLACEMENT_EXECUTION_RULES}`
-    : tier === 'tastytrade-trade'
-      ? `- Your tastytrade account is connected directly via OAuth for account reads and guarded order placement.
+    : tier === 'member-free'
+      ? `- Account tools need a broker credential supplied per request from the user's own machine
+  (${CONNECT_GUIDE_URL}). Free covers 1 brokerage and 1 account in read-only mode; Pro
+  (${PRICING_URL}) adds multi-broker, multi-account, and guarded order placement.`
+      : tier === 'tastytrade-trade'
+        ? `- Your tastytrade account is connected directly via OAuth for account reads and guarded order placement.
 ${PLACEMENT_EXECUTION_RULES}`
-      : tier === 'tastytrade-read'
-        ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
-        : `- You are on the public tier: quotes are the website's cached snapshot, priced as of its last
+        : tier === 'tastytrade-read'
+          ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
+          : `- You are on the public tier: quotes are the website's cached snapshot, priced as of its last
   refresh. For balances, positions, orders or live data, the best path is the local connector: if
   you can run commands on the user's Linux or macOS computer, set it up yourself from
   ${CONNECT_GUIDE_URL}. Otherwise \`sign_in\` adds live quotes, chains and Greeks.`
@@ -72,15 +76,12 @@ export const FIND_OPTION_CONTRACTS_MODES = 'Given no expiry, strike, or nearStri
   + 'expiry names one.'
 
 export const PREVIEW_BROKERAGE_ORDER_DESCRIPTION = 'PREVIEWS an equity, option, debit vertical, or price-replacement order '
-  + 'through the full server guard chain and tastytrade dry-run without submitting a live order. '
-  + 'Returns resolved contracts, limit price, buying-power impact, or the exact guard/broker refusal.'
+  + 'through server guards and broker dry-run without submitting. Returns contracts, buying-power '
+  + 'impact, or refusal.'
 
 export const PLACE_BROKERAGE_ORDER_DESCRIPTION = 'PLACES a real equity, option, debit vertical, or price-replacement order '
-  + 'against the connected brokerage account. Supply every field explicitly: the server '
-  + 'never fills in, enlarges, or reinterprets one. A fully specified user-directed order '
-  + 'is placed without endorsement. The server resolves the exact contract from the live '
-  + 'chain, runs its portfolio and market guards, and requires a clean broker dry-run '
-  + 'before submitting; it refuses on its own authority and the refusal is final.'
+  + 'using every field explicitly as given. Resolves the live contract, runs portfolio and '
+  + 'market guards, and requires a clean broker dry-run before submitting; refusals are final.'
 
 /** Invoked deliberately by the user; a client surfaces these as named prompts. */
 export const PORTFOLIO_REVIEW_PROMPT = `
@@ -177,9 +178,11 @@ What is not obvious from the tool list:
   account it resolves to. Use \`preview_brokerage_order\` to run the full guard chain and broker
   dry-run before submitting anything; \`place_brokerage_order\` runs the same guards server-side
   and its refusal is authoritative.
-- \`list_brokerage_accounts\` lists open accounts with opaque handles (no raw account numbers).
-  Pass a handle to any account or order tool when more than one account exists; omit it when
-  only one account is open.
+- \`list_brokerage_accounts\` lists open accounts with opaque handles (no raw account numbers)
+  across connected brokerages (tastytrade, Alpaca). Pass a handle to any account or order tool
+  when more than one account exists, and pass broker when multiple brokerages are attached.
+  Free covers 1 brokerage and 1 account in read-only mode; Pro (${PRICING_URL}) adds
+  multi-broker, multi-account, and guarded order placement.
 - \`read_account_snapshot\` is the current account: balances, positions, and working orders. Omit
   include for all three; pass a subset when only one of those is needed. History is
   \`read_account_history\`.

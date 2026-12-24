@@ -2,6 +2,7 @@ import { type BrokerAccountRef, type BrokerId } from '../../domain/broker'
 import { type BrokerCredential, BrokerCredentialMissingError } from '../broker-credential'
 import { type AppEnv } from '../env'
 import { defineSeam } from '../seam'
+import { alpacaAdapter } from './alpaca'
 import { UnknownBrokerError, type BrokerAdapter } from './contract'
 import { tastytradeAdapter } from './tastytrade'
 
@@ -13,6 +14,7 @@ import { tastytradeAdapter } from './tastytrade'
  * end without any provider code in the path; production always rebuilds this map.
  */
 const brokerAdaptersSeam = defineSeam<Readonly<Record<string, BrokerAdapter>>>(() => ({
+  alpaca: alpacaAdapter,
   tastytrade: tastytradeAdapter,
   // Checked against `BrokerIdSchema`: an id added there without an adapter here, or an adapter
   // registered under an id the header parser would refuse, fails to compile. The seam's own type

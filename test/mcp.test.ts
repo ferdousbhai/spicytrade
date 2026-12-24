@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { toolErrorResult } from '../src/server/agent-tool-result'
+import { type BrokerAccountListing, type BrokerId } from '../src/domain/broker'
 import { BrokerRefusalError, CallerVisibleError } from '../src/server/caller-visible-error'
 import { SPICE_GUIDE } from '../src/server/doctrine'
 import {
@@ -12,13 +13,14 @@ import {
 import { ANNOTATED_TOOL_NAMES, toolAnnotations } from '../src/server/mcp-annotations'
 import { mcpEndpointRedirect } from '../src/server/mcp-endpoint-redirect'
 import { listMcpTokens, revokeMcpToken } from '../src/server/mcp-tokens'
+import { resetBrokerAdapters, setBrokerAdapters, type BrokerAdapter } from '../src/server/brokers'
 import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
 import { stubBroker } from './broker-stub'
 import { unsupportedDatabase } from './fake-d1'
 import {
   executionContext, harness, listToolNames, listTools, mcpPayload, mcpRequest, ownerHarness, TOOLS_LIST,
 } from './mcp-harness'
-import { migrationStore } from './sqlite-d1'
+import { migrationStore, type SqliteD1Store } from './sqlite-d1'
 
 describe('MCP bearer authentication', () => {
   it('admits exactly the issued token and identifies who presented it', async () => {
@@ -250,33 +252,237 @@ describe('MCP tool tiers', () => {
   }
 
   const OWNER_ONLY = ['manage_watchlist']
+  const TRADE_TOOLS = [
+    'preview_brokerage_order',
+    'place_brokerage_order',
+    'cancel_brokerage_order',
+    'reconcile_brokerage_action',
+  ]
 
-  it('hides the owner surface from a member rather than refusing it on call', async () => {
-    const { store, token } = await harness('member@example.com')
+  function seedProMember(store: SqliteD1Store, userId = 'member-1', status: 'active' | 'trialing' = 'active') {
+    store.sqlite.prepare(
+      `INSERT INTO member_subscriptions
+        (user_id, stripe_customer_id, stripe_subscription_id, plan, interval, status, trial_used, current_period_end, created_at, updated_at)
+       VALUES (?, 'cus_pro_test', 'sub_pro_test', 'pro', 'month', ?, 1, '2027-01-24T00:00:00.000Z', '2026-12-24T00:00:00.000Z', '2026-12-24T00:00:00.000Z')`,
+    ).run(userId, status)
+  }
+
+  function fakeAdapter(id: BrokerId, openAccounts: readonly BrokerAccountListing[]): BrokerAdapter {
+    return {
+      cancelOrder: async () => undefined,
+      id,
+      isValidOrderId: () => true,
+      listAccounts: async () => [...openAccounts],
+      loadAccountSnapshot: async (_env, ref) => ({
+        asOf: '2026-12-24T12:00:00.000Z',
+        balances: {
+          availableTradingFunds: 10_000,
+          cashAvailableToWithdraw: 10_000,
+          cashBalance: 10_000,
+          dayTradingBuyingPower: 10_000,
+          derivativeBuyingPower: 10_000,
+          equityBuyingPower: 10_000,
+          netLiquidatingValue: 10_000,
+        },
+        orders: [],
+        positions: [{
+          direction: 'Long',
+          instrumentType: 'Equity',
+          quantity: 1,
+          symbol: ref.accountNumber === 'ACCT-2' ? 'MSFT' : id === 'alpaca' ? 'AAPL' : 'NVDA',
+          underlying: ref.accountNumber === 'ACCT-2' ? 'MSFT' : id === 'alpaca' ? 'AAPL' : 'NVDA',
+        }],
+      }),
+      readAccountHistory: async () => ({ items: [], rowCount: 0 }),
+      readOrder: async () => ({ editable: false, rejected: false, terminal: true }),
+      readOrderHistory: async () => ({ complete: true, orders: [] }),
+      resolveAccountRef: async (_env, _credential, accountHandle) => {
+        if (!accountHandle) return { accountNumber: openAccounts[0]!.accountNumber, broker: id }
+        const { brokerAccountKey } = await import('../src/server/broker-account-key')
+        for (const item of openAccounts) {
+          if (await brokerAccountKey(_env, id, item.accountNumber) === accountHandle) {
+            return { accountNumber: item.accountNumber, broker: id }
+          }
+        }
+        throw new CallerVisibleError('BrokerAccount:not-found')
+      },
+      withMutationLease: async (_env, _ref, work) => work({ renew: async () => undefined }),
+    }
+  }
+
+  it('gives a Free member read-only account tools, omits trade tools, and enforces 1-broker / 1-account caps', async () => {
+    const { env, store, token } = await harness('member@example.com')
+    const keyedEnv = { ...env, BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-32' }
     const names = await toolNames(token, store.database)
-    // The market and account surface is every member's.
     for (const expected of [
-      'read_market_metrics', 'find_option_contracts', 'read_watchlist', 'place_brokerage_order',
-      // Placement refuses while any order is working, so a member must be able to clear one.
-      'cancel_brokerage_order',
-      // Additive only; removing a name is owner-only because it changes what every reader sees.
-      'remember_symbols',
-      // Recording research is the same bargain at a smaller scale: bound against pages this
-      // Worker re-reads, and withheld from the anonymous tier only so a row has a name behind it.
-      'record_catalysts',
-      'record_evidence',
+      'read_market_metrics', 'find_option_contracts', 'read_watchlist',
+      'list_brokerage_accounts', 'read_account_snapshot', 'read_account_history',
+      'remember_symbols', 'record_catalysts', 'record_evidence',
     ]) {
       expect(names).toContain(expected)
     }
-    // Watchlist removal is an owner act, and a member is not shown a surface they cannot use.
-    for (const ownerOnly of OWNER_ONLY) expect(names).not.toContain(ownerOnly)
-    store.close()
+    for (const withheld of [...OWNER_ONLY, ...TRADE_TOOLS]) expect(names).not.toContain(withheld)
+
+    setBrokerAdapters({
+      alpaca: fakeAdapter('alpaca', [{ accountNumber: 'ALP-1', broker: 'alpaca' }]),
+      tastytrade: fakeAdapter('tastytrade', [
+        { accountNumber: 'ACCT-1', broker: 'tastytrade' },
+        { accountNumber: 'ACCT-2', broker: 'tastytrade' },
+      ]),
+    })
+    try {
+      // >1 attached broker on Free tier refuses with /pricing upgrade message
+      const multiBrokerReq = mcpRequest({
+        id: 70, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'list_brokerage_accounts' },
+      }, token)
+      multiBrokerReq.headers.set('X-Spicy-Trade-Brokers', JSON.stringify({ alpaca: 'tok-a', tastytrade: 'tok-t' }))
+      const multiRes = await mcpPayload(await handleMcpRequest(multiBrokerReq, keyedEnv, executionContext))
+      expect(multiRes.result.isError).toBe(true)
+      expect(multiRes.result.content[0].text).toContain('/pricing')
+
+      // 1 broker attached: list_brokerage_accounts returns both open handles
+      const listReq = mcpRequest({
+        id: 71, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'list_brokerage_accounts' },
+      }, token)
+      listReq.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
+      listReq.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
+      const listRes = await mcpPayload(await handleMcpRequest(listReq, keyedEnv, executionContext))
+      expect(listRes.result.isError).toBeUndefined()
+      const listed = JSON.parse(listRes.result.content[0].text)
+      expect(listed.accounts).toHaveLength(2)
+
+      // Omitting account when >1 open accounts exist explains /pricing on Free
+      const snapOmittedReq = mcpRequest({
+        id: 72, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'read_account_snapshot' },
+      }, token)
+      snapOmittedReq.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
+      snapOmittedReq.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
+      const snapOmitted = await mcpPayload(await handleMcpRequest(snapOmittedReq, keyedEnv, executionContext))
+      expect(snapOmitted.result.isError).toBe(true)
+      expect(snapOmitted.result.content[0].text).toContain('/pricing')
+
+      // Targeting the 1st account works on Free
+      const snapFirstReq = mcpRequest({
+        id: 73, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { account: listed.accounts[0].account }, name: 'read_account_snapshot' },
+      }, token)
+      snapFirstReq.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
+      snapFirstReq.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
+      const snapFirst = await mcpPayload(await handleMcpRequest(snapFirstReq, keyedEnv, executionContext))
+      expect(snapFirst.result.isError).toBeUndefined()
+      expect(JSON.parse(snapFirst.result.content[0].text).positions[0].symbol).toBe('NVDA')
+
+      // Targeting the 2nd account refuses with /pricing on Free
+      const snapSecondReq = mcpRequest({
+        id: 74, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { account: listed.accounts[1].account }, name: 'read_account_snapshot' },
+      }, token)
+      snapSecondReq.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
+      snapSecondReq.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
+      const snapSecond = await mcpPayload(await handleMcpRequest(snapSecondReq, keyedEnv, executionContext))
+      expect(snapSecond.result.isError).toBe(true)
+      expect(snapSecond.result.content[0].text).toContain('/pricing')
+    } finally {
+      resetBrokerAdapters()
+      store.close()
+    }
   })
 
-  it('gives the owner the watchlist management surface', async () => {
+  it('gives a Pro member full multi-broker, multi-account, and trade tools while still hiding owner tools', async () => {
+    const { env, store, token } = await harness('pro@example.com')
+    seedProMember(store, 'member-1', 'trialing')
+    const keyedEnv = { ...env, BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-32' }
+    const names = await toolNames(token, store.database)
+    for (const expected of [
+      'read_market_metrics', 'find_option_contracts', 'read_watchlist',
+      'remember_symbols', 'record_catalysts', 'record_evidence',
+      ...TRADE_TOOLS,
+    ]) {
+      expect(names).toContain(expected)
+    }
+    for (const ownerOnly of OWNER_ONLY) expect(names).not.toContain(ownerOnly)
+
+    setBrokerAdapters({
+      alpaca: fakeAdapter('alpaca', [{ accountNumber: 'ALP-1', broker: 'alpaca' }]),
+      tastytrade: fakeAdapter('tastytrade', [
+        { accountNumber: 'ACCT-1', broker: 'tastytrade' },
+        { accountNumber: 'ACCT-2', broker: 'tastytrade' },
+      ]),
+    })
+    try {
+      const multiHeader = JSON.stringify({ alpaca: 'tok-a', tastytrade: 'tok-t' })
+      // Unified multi-broker list_brokerage_accounts merges both brokers
+      const listReq = mcpRequest({
+        id: 80, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'list_brokerage_accounts' },
+      }, token)
+      listReq.headers.set('X-Spicy-Trade-Brokers', multiHeader)
+      const listRes = await mcpPayload(await handleMcpRequest(listReq, keyedEnv, executionContext))
+      expect(listRes.result.isError).toBeUndefined()
+      const listed = JSON.parse(listRes.result.content[0].text)
+      expect(listed.source).toBe('multi-broker')
+      expect(listed.accounts).toHaveLength(3)
+
+      // Ambiguous snapshot without broker names connected brokers cleanly
+      const ambiguousReq = mcpRequest({
+        id: 81, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'read_account_snapshot' },
+      }, token)
+      ambiguousReq.headers.set('X-Spicy-Trade-Brokers', multiHeader)
+      const ambiguous = await mcpPayload(await handleMcpRequest(ambiguousReq, keyedEnv, executionContext))
+      expect(ambiguous.result.isError).toBe(true)
+      expect(ambiguous.result.content[0].text).toContain('alpaca, tastytrade')
+
+      // Targeting Alpaca via `broker` succeeds
+      const alpacaReq = mcpRequest({
+        id: 82, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { broker: 'alpaca' }, name: 'read_account_snapshot' },
+      }, token)
+      alpacaReq.headers.set('X-Spicy-Trade-Brokers', multiHeader)
+      const alpacaSnap = await mcpPayload(await handleMcpRequest(alpacaReq, keyedEnv, executionContext))
+      expect(alpacaSnap.result.isError).toBeUndefined()
+      expect(JSON.parse(alpacaSnap.result.content[0].text)).toMatchObject({
+        positions: [{ symbol: 'AAPL' }],
+        source: 'alpaca',
+      })
+
+      // Targeting 2nd tastytrade account succeeds on Pro
+      const secondTt = listed.accounts.find((a: { broker: string }, idx: number) => a.broker === 'tastytrade' && idx === 2)
+      const ttSecondReq = mcpRequest({
+        id: 83,
+        jsonrpc: '2.0',
+        method: 'tools/call',
+        params: { arguments: { account: secondTt.account, broker: 'tastytrade' }, name: 'read_account_snapshot' },
+      }, token)
+      ttSecondReq.headers.set('X-Spicy-Trade-Brokers', multiHeader)
+      const ttSecond = await mcpPayload(await handleMcpRequest(ttSecondReq, keyedEnv, executionContext))
+      expect(ttSecond.result.isError).toBeUndefined()
+      expect(JSON.parse(ttSecond.result.content[0].text).positions[0].symbol).toBe('MSFT')
+    } finally {
+      resetBrokerAdapters()
+      store.close()
+    }
+  })
+
+  it('returns HTTP 400 when request brokerage credential headers are invalid or name an unknown broker', async () => {
+    const { env, store, token } = await ownerHarness()
+    try {
+      const badUnknown = mcpRequest(TOOLS_LIST, token)
+      badUnknown.headers.set('X-Spicy-Trade-Brokers', JSON.stringify({ mystery: 'tok' }))
+      const unknownRes = await handleMcpRequest(badUnknown, env, executionContext)
+      expect(unknownRes.status).toBe(400)
+      expect(unknownRes.headers.get('Cache-Control')).toBe('no-store')
+
+      const badConflict = mcpRequest(TOOLS_LIST, token)
+      badConflict.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
+      badConflict.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
+      badConflict.headers.set('X-Spicy-Trade-Brokers', JSON.stringify({ alpaca: 'tok-a' }))
+      const conflictRes = await handleMcpRequest(badConflict, env, executionContext)
+      expect(conflictRes.status).toBe(400)
+    } finally {
+      store.close()
+    }
+  })
+
+  it('gives the owner Pro trade tools and watchlist management regardless of Stripe subscription', async () => {
     const { store, token } = await ownerHarness()
     const names = await toolNames(token, store.database)
-    for (const ownerOnly of OWNER_ONLY) expect(names).toContain(ownerOnly)
+    for (const expected of [...OWNER_ONLY, ...TRADE_TOOLS]) expect(names).toContain(expected)
     store.close()
   })
 

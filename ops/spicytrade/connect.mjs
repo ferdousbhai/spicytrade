@@ -4,7 +4,7 @@ import { grantMinter, grantRefused, TastytradeAuthError } from './broker-grants.
 import { callTool } from './call.mjs'
 import { CliFailure } from './cli.mjs'
 import { cliCommand } from './config.mjs'
-import { agentToken, keyringHelperInstalled, keyringHelperMissing, keyringWritable, requireSupportedPlatform, tastytradeCredentialKind } from './keyring.mjs'
+import { agentToken, keyringHelperInstalled, keyringHelperMissing, keyringWritable, requireSupportedPlatform, TASTYTRADE, tastytradeCredentialKind } from './keyring.mjs'
 import { login } from './login.mjs'
 import { AGENT_NAMES, installedAgents, installSkill, workspaceName } from './skill.mjs'
 import { connectTastytrade } from './tastytrade-connect.mjs'
@@ -17,7 +17,7 @@ const SnapshotSchema = z.object({ asOf: z.iso.datetime(), balances: z.object({ n
  * will read it. Nothing of the account is printed.
  */
 async function verifyAccount() {
-  const { isError, text } = await callTool('read_account_snapshot')
+  const { isError, text } = await callTool('read_account_snapshot', {}, { broker: TASTYTRADE })
   let snapshot
   try {
     snapshot = isError ? undefined : SnapshotSchema.safeParse(JSON.parse(text)).data

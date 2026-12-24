@@ -4,6 +4,7 @@ import { EquityOptionTupleSchema } from '../domain/equity-option'
 import { ModelTextEquitySymbolType } from '../domain/instrument'
 import {
   BrokerAccountHandleSchema,
+  BrokerIdSchema,
   type BrokerAccountSummary,
   type BrokerBalances,
   type BrokerHistoryOrder,
@@ -51,16 +52,21 @@ export const UNDERLYING_SYMBOL = /^\/?[A-Z0-9.][A-Z0-9./]{0,30}$/
 export const ACCOUNT_SNAPSHOT_PARTS = ['balances', 'positions', 'orders'] as const
 export type AccountSnapshotPart = (typeof ACCOUNT_SNAPSHOT_PARTS)[number]
 
-export const AccountListReadParameters = z.strictObject({})
+export const AccountListReadParameters = z.strictObject({
+  broker: BrokerIdSchema.optional(),
+})
+
+export type AccountListReadInput = z.infer<typeof AccountListReadParameters>
 
 export type AccountListReadResult = {
   accounts: BrokerAccountSummary[]
   asOf: string
-  source: BrokerId
+  source: BrokerId | 'multi-broker'
 }
 
 export const AccountSnapshotReadParameters = z.strictObject({
   account: BrokerAccountHandleSchema.optional(),
+  broker: BrokerIdSchema.optional(),
   include: z.array(z.enum(ACCOUNT_SNAPSHOT_PARTS))
     .min(1)
     .max(ACCOUNT_SNAPSHOT_PARTS.length)
@@ -83,6 +89,7 @@ export type AccountSnapshotReadResult = {
 
 export const AccountHistoryReadParameters = z.strictObject({
   account: BrokerAccountHandleSchema.optional(),
+  broker: BrokerIdSchema.optional(),
   days: z.number().int().min(0)
     .describe(`Calendar-day lookback. Defaults to ${DEFAULT_TRANSACTION_HISTORY_DAYS} for transactions `
       + `and ${DEFAULT_ORDER_HISTORY_DAYS} for orders.`)

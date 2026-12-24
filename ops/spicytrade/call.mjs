@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
 import {
-  grantMinter, grantRefused, mintUnavailable, TastytradeAuthError, tastytradeUnavailable, transportCode,
+  BrokerAuthError, brokerGrantMinter, brokerUnavailable, grantRefused, mintUnavailable, transportCode,
 } from './broker-grants.mjs'
 import { CliFailure } from './cli.mjs'
 import { cliCommand, MCP_PROTOCOL_VERSION, UPSTREAM, workerFault } from './config.mjs'
 import {
-  ACCESS_TOKEN_KEY, agentToken, keyringSecret, keyringStore, KeyringUnavailable, TASTYTRADE, tastytradeCredentialKind,
+  ACCESS_TOKEN_KEY, agentToken, allBrokerCredentials, APP_REFRESH_TOKEN_KEY, brokerCredentialKind,
+  isSupportedBroker, keyringSecret, keyringStore, KeyringUnavailable, REFRESH_TOKEN_KEY,
+  SUPPORTED_BROKERS, TASTYTRADE,
 } from './keyring.mjs'
 import { tokenRetiresAt, UPSTREAM_TIMEOUT_MS } from './token-refresh.mjs'
 
@@ -16,18 +18,20 @@ import { tokenRetiresAt, UPSTREAM_TIMEOUT_MS } from './token-refresh.mjs'
  * run is one request to the Worker's MCP endpoint, which answers a single call with no session,
  * carrying this machine's credentials from the OS keyring.
  *
- * spicytrade holds no member's brokerage credential, so one has to reach the Worker on each call.
- * The long-lived tastytrade grant stays in the keyring; this process exchanges it for a 15-minute
- * access token and attaches only that. Every run reads the keyring as it stands, so a credential
- * replaced by `spicytrade connect` is used by the very next call, with nothing to restart.
+ * spicytrade holds no member's brokerage credential, so short-lived access tokens reach the Worker
+ * on each call:
+ *   - When 1 broker is attached (or `--broker <id>` narrows to 1 broker), the CLI sends the
+ *     backwards-compatible `X-Spicy-Trade-Broker` + `X-Spicy-Trade-Broker-Token` headers.
+ *   - When >1 brokers are attached, the CLI sends `X-Spicy-Trade-Brokers` with a JSON object
+ *     mapping each connected broker id to its short-lived access token.
+ *
+ * Every run reads the keyring as it stands, so a credential replaced by `spicytrade connect` or
+ * `spicytrade store-broker-grant` is used by the very next call, with nothing to restart.
  *
  * stdout carries a tool's answer and nothing else. No credential is printed, and every failure is
  * in this CLI's own words -- a status, a transport code, a command -- never a value from a request
  * or response, which can hold credential material.
  */
-
-/** The only broker with an adapter that can place orders; also its keyring service name. */
-const BROKER = TASTYTRADE
 
 /**
  * What the agent is told when a call that may change something -- an order placed, replaced or
@@ -79,21 +83,27 @@ class AgentTokenRefused extends Error {
 const SIGNED_OUT = `this computer was signed out of spicytrade (revoked under Signed-in computers). Sign in again with: ${cliCommand('connect')}`
 
 /** Which credential or party failed, and the one command that fixes it. */
-function describeFailure(error, grantKind) {
+function describeFailure(error, grantKind, broker = TASTYTRADE) {
   const network = `Check the network and try again; if it keeps failing, run: ${cliCommand('doctor')}`
-  if (error instanceof AgentTokenRefused || (error instanceof TastytradeAuthError && error.code === 'spicytrade-401')) return SIGNED_OUT
-  if (tastytradeUnavailable(error)) return `tastytrade is not answering right now (HTTP ${error.code}). Try again in a few minutes.`
+  const targetBroker = error instanceof BrokerAuthError ? error.broker : broker
+  if (error instanceof AgentTokenRefused || (error instanceof BrokerAuthError && error.code === 'spicytrade-401')) return SIGNED_OUT
+  if (brokerUnavailable(error)) return `${targetBroker} is not answering right now (HTTP ${error.code}). Try again in a few minutes.`
   if (grantRefused(error)) {
-    return grantKind === 'personal'
-      ? `tastytrade refused this computer's personal grant (HTTP ${error.code}). Create a new grant on`
-        + ` my.tastytrade.com, then run this in a terminal: ${cliCommand('store-personal-grant')}`
-      : `tastytrade refused this computer's brokerage connection (HTTP ${error.code}). Reconnect with: ${cliCommand('connect')}`
+    if (grantKind === 'personal') {
+      return targetBroker === TASTYTRADE
+        ? `tastytrade refused this computer's personal grant (HTTP ${error.code}). Create a new grant on`
+          + ` my.tastytrade.com, then run this in a terminal: ${cliCommand('store-personal-grant')}`
+        : `${targetBroker} refused this computer's personal grant (HTTP ${error.code}). Reconnect ${targetBroker} or remove it with: ${cliCommand(`disconnect ${targetBroker}`)}`
+    }
+    return targetBroker === TASTYTRADE
+      ? `tastytrade refused this computer's brokerage connection (HTTP ${error.code}). Reconnect with: ${cliCommand('connect')}`
+      : `${targetBroker} refused this computer's brokerage connection (HTTP ${error.code}). Store a new grant with: ${cliCommand(`store-broker-grant ${targetBroker}`)}`
   }
   if (error instanceof WorkerNoReply) {
     return `spicytrade had a problem answering${error.code >= 400 ? ` (HTTP ${error.code})` : ''}. Try again in a few minutes.`
   }
   if (error instanceof WorkerFault) return 'spicytrade could not check this computer\'s sign-in just now. Try again in a minute.'
-  if (error instanceof TastytradeAuthError && error.code === 'unreachable') {
+  if (error instanceof BrokerAuthError && error.code === 'unreachable') {
     return `${error.party} could not be reached from this computer${error.transport ? ` (${error.transport})` : ''}. ${network}`
   }
   if (error instanceof Error && error.name === 'TimeoutError') {
@@ -103,7 +113,7 @@ function describeFailure(error, grantKind) {
     return `spicytrade could not be reached from this computer (${transportCode(error) ?? 'UnknownError'}). ${network}`
   }
   if (mintUnavailable(error)) {
-    return 'spicytrade could not get a tastytrade access token just now. Market and research tools still work;'
+    return `spicytrade could not get a ${targetBroker} access token just now. Market and research tools still work;`
       + ' try account tools again in a few minutes.'
   }
   return `spicytrade could not complete this request. ${network}`
@@ -137,11 +147,35 @@ const ReplySchema = z.looseObject({
   result: z.unknown().optional(),
 })
 
+function compareStrings(a, b) {
+  if (a < b) return -1
+  if (a > b) return 1
+  return 0
+}
+
+/**
+ * Attaches broker access tokens to request headers:
+ *   - 0 tokens: no broker headers (market/research only).
+ *   - 1 token: backwards-compatible `X-Spicy-Trade-Broker` + `X-Spicy-Trade-Broker-Token`.
+ *   - >1 tokens: `X-Spicy-Trade-Brokers` JSON map sorted canonically by broker id.
+ */
+function attachBrokerHeaders(headers, brokerTokens) {
+  if (!brokerTokens || brokerTokens.size === 0) return
+  if (brokerTokens.size === 1) {
+    const [[broker, token]] = [...brokerTokens.entries()]
+    headers.set('X-Spicy-Trade-Broker', broker)
+    headers.set('X-Spicy-Trade-Broker-Token', token)
+    return
+  }
+  const sorted = [...brokerTokens.entries()].sort(([a], [b]) => compareStrings(a, b))
+  headers.set('X-Spicy-Trade-Brokers', JSON.stringify(Object.fromEntries(sorted)))
+}
+
 /**
  * One MCP request to the Worker and its reply. `sent` is called as the request leaves, after
  * which a call that changes something may have happened whatever comes back.
  */
-async function request(method, params, { bearer, brokerToken, sent = () => {} }) {
+async function request(method, params, { bearer, brokerTokens, sent = () => {} }) {
   const headers = new Headers({
     Accept: 'application/json, text/event-stream',
     Authorization: `Bearer ${bearer}`,
@@ -152,10 +186,7 @@ async function request(method, params, { bearer, brokerToken, sent = () => {} })
   })
   const target = params.name ?? params.uri
   if (target !== undefined && /^[\x20-\x7e]*$/.test(target)) headers.set('Mcp-Name', target)
-  if (brokerToken) {
-    headers.set('X-Spicy-Trade-Broker', BROKER)
-    headers.set('X-Spicy-Trade-Broker-Token', brokerToken)
-  }
+  attachBrokerHeaders(headers, brokerTokens)
   sent()
   const response = await fetch(UPSTREAM, {
     body: JSON.stringify({ id: REQUEST_ID, jsonrpc: '2.0', method, params }),
@@ -186,51 +217,84 @@ async function request(method, params, { bearer, brokerToken, sent = () => {} })
   return reply
 }
 
-/**
- * This computer's credentials as the keyring holds them now. A computer that cannot be called for
- * at all -- not signed in, a saved tastytrade connection that cannot trade -- fails here, with the
- * command that fixes it.
- */
-async function credentials() {
-  const bearer = await agentToken()
-  if (!bearer) throw new CliFailure(`this computer is not signed in to spicytrade. Sign in with: ${cliCommand('connect')}`)
-  const credential = await tastytradeCredentialKind()
+function assertBrokerEntryHealthy(broker, credential) {
   if (credential.kind === 'ambiguous') {
-    throw new CliFailure('two tastytrade connections are saved on this computer, so spicytrade will not guess which account'
-      + ` trades. Run this in a terminal to replace them: ${cliCommand('setup')}`)
+    throw new CliFailure(broker === TASTYTRADE
+      ? 'two tastytrade connections are saved on this computer, so spicytrade will not guess which account'
+        + ` trades. Run this in a terminal to replace them: ${cliCommand('setup')}`
+      : `two ${broker} connections are saved on this computer, so spicytrade will not guess which account`
+        + ` trades. Remove them with: ${cliCommand(`disconnect ${broker}`)}`)
   }
   if (credential.kind === 'incomplete') {
-    throw new CliFailure(`an incomplete tastytrade connection is saved on this computer. Run this in a terminal to replace it: ${cliCommand('setup')}`)
+    throw new CliFailure(broker === TASTYTRADE
+      ? `an incomplete tastytrade connection is saved on this computer. Run this in a terminal to replace it: ${cliCommand('setup')}`
+      : `an incomplete ${broker} connection is saved on this computer. Remove it with: ${cliCommand(`disconnect ${broker}`)}`)
   }
-  return { bearer, credential }
+}
+
+/**
+ * This computer's credentials as the keyring holds them now. When `selectedBroker` is given, only
+ * that broker is read so a broken sibling never blocks an explicitly targeted call.
+ */
+async function credentials(selectedBroker) {
+  const bearer = await agentToken()
+  if (!bearer) throw new CliFailure(`this computer is not signed in to spicytrade. Sign in with: ${cliCommand('connect')}`)
+  if (selectedBroker !== undefined) {
+    const credential = await brokerCredentialKind(selectedBroker)
+    assertBrokerEntryHealthy(selectedBroker, credential)
+    if (credential.kind === 'none') {
+      throw new CliFailure(selectedBroker === TASTYTRADE
+        ? `tastytrade is not connected on this computer. Connect it with: ${cliCommand('connect')}`
+        : `${selectedBroker} is not connected on this computer. Store a grant with: ${cliCommand(`store-broker-grant ${selectedBroker}`)}`)
+    }
+    return { bearer, brokers: [{ broker: selectedBroker, credential }] }
+  }
+  const all = await allBrokerCredentials()
+  const connected = []
+  for (const entry of all) {
+    assertBrokerEntryHealthy(entry.broker, entry.credential)
+    if (entry.credential.kind === 'app' || entry.credential.kind === 'personal') connected.push(entry)
+  }
+  return { bearer, brokers: connected }
 }
 
 const CachedAccessSchema = z.object({ grant: z.string(), retiresAt: z.number(), token: z.string().min(1) })
 
 /**
- * A tastytrade access token for this call: the one an earlier call left in the keyring while it
- * is still live, otherwise a fresh mint, kept there for the calls that follow. An agent makes
- * calls in runs, and each would otherwise wait on its own exchange with tastytrade first.
- *
- * The cached token names the grant it came from by digest, so a replaced connection is never
- * answered with the old account's token. Undefined when no brokerage is connected. Keeping the
- * token is best effort: a keyring that will not take it costs the next call a mint, nothing more.
+ * One broker's short-lived access token for this call: the one an earlier call cached under
+ * `<broker>/access-token` while still live, otherwise a fresh mint stored back under that broker's
+ * keyring service. The cached token names the grant it came from by SHA-256 digest so a replaced
+ * connection is never answered with the old account's token. Keeping the token is best effort: a
+ * keyring that will not take writes costs the next call a mint, nothing more.
  */
-async function brokerAccessToken(bearer, credential) {
-  const mint = grantMinter(bearer, credential)
+async function brokerAccessToken(broker, bearer, credential) {
+  const mint = brokerGrantMinter(broker, bearer, credential)
   if (!mint) return undefined
-  const grant = createHash('sha256').update(credential.appRefreshToken ?? credential.refreshToken).digest('base64url')
+  const refreshSource = credential.appRefreshToken ?? credential.refreshToken
+  const grant = createHash('sha256').update(refreshSource).digest('base64url')
   let cached
   try {
-    cached = CachedAccessSchema.safeParse(JSON.parse(await keyringSecret(BROKER, ACCESS_TOKEN_KEY) ?? 'null')).data
+    cached = CachedAccessSchema.safeParse(JSON.parse(await keyringSecret(broker, ACCESS_TOKEN_KEY) ?? 'null')).data
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error
   }
   if (cached?.grant === grant && Date.now() < cached.retiresAt) return cached.token
   const issuedAt = Date.now()
-  const { lifetimeSeconds, token } = await mint()
-  const kept = JSON.stringify({ grant, retiresAt: tokenRetiresAt(issuedAt, lifetimeSeconds * 1_000), token })
-  await keyringStore(BROKER, ACCESS_TOKEN_KEY, 'tastytrade access token (short-lived)', kept).catch((error) => {
+  const { lifetimeSeconds, rotatedRefreshToken, token } = await mint()
+  let activeGrant = grant
+  if (rotatedRefreshToken && rotatedRefreshToken !== refreshSource) {
+    const refreshKey = credential.kind === 'app' ? APP_REFRESH_TOKEN_KEY : REFRESH_TOKEN_KEY
+    const refreshLabel = credential.kind === 'app'
+      ? `${broker} refresh token (spicytrade app)`
+      : `${broker} refresh token`
+    const updated = await keyringStore(broker, refreshKey, refreshLabel, rotatedRefreshToken).catch((error) => {
+      if (!(error instanceof KeyringUnavailable)) throw error
+      return false
+    })
+    if (updated) activeGrant = createHash('sha256').update(rotatedRefreshToken).digest('base64url')
+  }
+  const kept = JSON.stringify({ grant: activeGrant, retiresAt: tokenRetiresAt(issuedAt, lifetimeSeconds * 1_000), token })
+  await keyringStore(broker, ACCESS_TOKEN_KEY, `${broker} access token (short-lived)`, kept).catch((error) => {
     if (!(error instanceof KeyringUnavailable)) throw error
   })
   return token
@@ -267,30 +331,53 @@ async function listTools(bearer) {
  * caller, installed or not; this computer has its own, shorter fix.
  */
 const NO_BROKERAGE_PREFIX = 'No brokerage is connected.'
+/** How the Worker begins a refusal when a specifically requested broker was not attached. */
+const BROKER_NOT_CONNECTED_PREFIX = 'Requested brokerage is not connected.'
+
+const RequestedBrokerArgSchema = z.object({ broker: z.string().min(1) })
+
+/**
+ * Mint access tokens for each target broker in parallel, isolating per-broker failures so one
+ * revoked or unavailable brokerage never blocks healthy siblings or market/research tools.
+ * A `spicytrade-401` agent-token refusal still aborts immediately because `/mcp` would refuse it too.
+ */
+async function mintBrokerTokens(bearer, brokers) {
+  const tokens = new Map()
+  const failures = new Map()
+  const outcomes = await Promise.all(brokers.map(async ({ broker, credential }) => {
+    try {
+      const token = await brokerAccessToken(broker, bearer, credential)
+      return { broker, kind: credential.kind, ok: true, token }
+    } catch (error) {
+      if (!(error instanceof BrokerAuthError)) throw error
+      return { broker, error, kind: credential.kind, ok: false }
+    }
+  }))
+  for (const outcome of outcomes) {
+    if (!outcome.ok && outcome.error.code === 'spicytrade-401') throw new CliFailure(SIGNED_OUT)
+    if (outcome.ok && outcome.token) tokens.set(outcome.broker, outcome.token)
+    else if (!outcome.ok) failures.set(outcome.broker, { error: outcome.error, kind: outcome.kind })
+  }
+  return { failures, tokens }
+}
 
 /**
  * Call one tool: `{ text, isError }` as the Worker answered it. A failure to get an answer at all
  * is thrown as a `CliFailure` saying what failed and, for a call that may have changed something,
  * that it may have gone through.
  */
-export async function callTool(name, args = {}) {
-  const { bearer, credential } = await credentials()
-  // A mint that failed: the call still goes out without a broker token, so market and research
-  // tools keep working, and an account tool's refusal is answered with this instead.
-  let mintFailure
-  let brokerToken
-  try {
-    brokerToken = await brokerAccessToken(bearer, credential)
-  } catch (error) {
-    if (!(error instanceof TastytradeAuthError)) throw error
-    // A refused sign-in fails the app-grant mint too, and would fail the call the same way.
-    if (error.code === 'spicytrade-401') throw new CliFailure(SIGNED_OUT)
-    mintFailure = error
-  }
+export async function callTool(name, args = {}, { broker: selectedBroker } = {}) {
+  const { bearer, brokers } = await credentials(selectedBroker)
+  const { failures: mintFailures, tokens: brokerTokens } = await mintBrokerTokens(bearer, brokers)
+  const soleBroker = brokers.length === 1 ? brokers[0] : undefined
+
   let sent = false
   let result
   try {
-    result = resultOf(await request('tools/call', { arguments: args, name }, { bearer, brokerToken, sent: () => { sent = true } }), ToolResultSchema)
+    result = resultOf(
+      await request('tools/call', { arguments: args, name }, { bearer, brokerTokens, sent: () => { sent = true } }),
+      ToolResultSchema,
+    )
   } catch (error) {
     if (error instanceof CliFailure) throw error
     const mayHaveHappened = sent && !(error instanceof AgentTokenRefused) && !(error instanceof WorkerFault) && !neverSent(error)
@@ -299,15 +386,28 @@ export async function callTool(name, args = {}) {
     if (mayHaveHappened && !await listTools(bearer).then((tools) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint === true, () => false)) {
       throw new CliFailure(BROKERAGE_TOOL.test(name) ? MAYBE_ORDERED : MAYBE_DONE)
     }
-    throw new CliFailure(describeFailure(error, credential.kind))
+    throw new CliFailure(describeFailure(error, soleBroker?.credential.kind, soleBroker?.broker))
   }
   const text = result.content.map((item) => item.text).filter((item) => item !== undefined).join('\n')
-  if (result.isError && !brokerToken && text.startsWith(NO_BROKERAGE_PREFIX)) {
+  if (result.isError && brokerTokens.size === 0 && text.startsWith(NO_BROKERAGE_PREFIX)) {
+    if (mintFailures.size > 0) {
+      const reasons = [...mintFailures.entries()]
+        .sort(([a], [b]) => compareStrings(a, b))
+        .map(([broker, { error, kind }]) => describeFailure(error, kind, broker))
+      return { isError: true, text: reasons.join('\n') }
+    }
     return {
       isError: true,
-      text: mintFailure
-        ? describeFailure(mintFailure, credential.kind)
-        : `tastytrade is not connected on this computer. Connect it with: ${cliCommand('connect')}`,
+      text: `tastytrade is not connected on this computer. Connect it with: ${cliCommand('connect')}`,
+    }
+  }
+  // When >1 brokers are configured and one failed to mint, a call explicitly targeting that failed
+  // broker gets its actionable mint error rather than a generic "not connected" message.
+  if (result.isError && mintFailures.size > 0 && text.startsWith(BROKER_NOT_CONNECTED_PREFIX)) {
+    const requestedBroker = RequestedBrokerArgSchema.safeParse(args).data?.broker
+    const failure = requestedBroker ? mintFailures.get(requestedBroker) : undefined
+    if (failure) {
+      return { isError: true, text: describeFailure(failure.error, failure.kind, requestedBroker) }
     }
   }
   return { isError: result.isError === true, text }
@@ -382,20 +482,51 @@ async function readStdin() {
 }
 
 /**
- * `spicytrade call <tool> [json]`: one tool call, its answer on stdout. The arguments are a JSON
- * object, `-` to read one from stdin, or nothing for a tool that takes none. A tool's own refusal
- * is its answer, written to stderr with exit status 1.
+ * Parses `call` arguments, accepting optional `--broker <id>` / `--broker=<id>` alongside the tool
+ * name and JSON arguments while failing closed before reading the keyring on malformed flags or
+ * unsupported brokers.
  */
-export async function call([name, json = '{}', ...extra], out = process.stdout) {
+function parseCallArgs(argv) {
   const usage = `Usage: ${cliCommand('call <tool> \'<json arguments>\'')}`
-  if (name === undefined || extra.length) throw new CliFailure(`takes a tool name and its arguments as one JSON object. ${usage}`)
+  const positional = []
+  let broker
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg === '--broker' || arg.startsWith('--broker=')) {
+      if (broker !== undefined) throw new CliFailure(`--broker may only be specified once. ${usage}`)
+      const value = arg === '--broker' ? argv[++i] : arg.slice('--broker='.length)
+      if (!value) throw new CliFailure(`--broker requires a broker id (${SUPPORTED_BROKERS.join(', ')}). ${usage}`)
+      if (!isSupportedBroker(value)) {
+        throw new CliFailure(`unsupported broker. Supported brokers: ${SUPPORTED_BROKERS.join(', ')}.`)
+      }
+      broker = value
+    } else if (arg.startsWith('--')) {
+      throw new CliFailure(`unknown option for call. ${usage}`)
+    } else {
+      positional.push(arg)
+    }
+  }
+  const [name, json = '{}', ...extra] = positional
+  if (name === undefined || extra.length) {
+    throw new CliFailure(`takes a tool name and its arguments as one JSON object. ${usage}`)
+  }
+  return { broker, json, name, usage }
+}
+
+/**
+ * `spicytrade call [--broker <id>] <tool> [json]`: one tool call, its answer on stdout. The
+ * arguments are a JSON object, `-` to read one from stdin, or nothing for a tool that takes none.
+ * A tool's own refusal is its answer, written to stderr with exit status 1.
+ */
+export async function call(argv, out = process.stdout) {
+  const { broker, json, name, usage } = parseCallArgs(argv)
   let args
   try {
     args = z.record(z.string(), z.unknown()).parse(JSON.parse(json === '-' ? await readStdin() : json))
   } catch {
     throw new CliFailure(`the arguments are not a JSON object. ${usage}`)
   }
-  const { isError, text } = await callTool(name, args)
+  const { isError, text } = await callTool(name, args, { broker })
   if (isError) {
     process.stderr.write(`${text}\n`)
     process.exitCode = 1

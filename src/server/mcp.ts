@@ -50,7 +50,14 @@ import {
   createWatchlistManageTool,
   createWatchlistReadTool,
 } from './watchlist-tool'
-import { brokerCredentialFromHeaders, type BrokerCredential } from './broker-credential'
+import { type AccountAccessLimits } from './brokerage-context'
+import { jsonNoStore } from './http'
+import {
+  brokerCredentialsFromHeaders,
+  InvalidBrokerCredentialsError,
+  type BrokerCredentialSet,
+} from './multi-broker-credentials'
+import { readMemberEntitlement, type MemberEntitlement } from './stripe-billing'
 import { MCP_MEMBER_PATH, MCP_PATH, MCP_TASTYTRADE_PATH } from '../domain/site'
 import { errorName, toError } from '../domain/failure'
 
@@ -71,19 +78,23 @@ import { errorName, toError } from '../domain/failure'
  */
 function instructionTier(caller: McpCaller): SpiceInstructionTier {
   if (caller.kind === 'anonymous') return 'anonymous'
-  if (caller.kind === 'member') return 'member'
+  if (caller.kind === 'member') return caller.entitlement.canTrade ? 'member' : 'member-free'
   return caller.canTrade ? 'tastytrade-trade' : 'tastytrade-read'
 }
 
 function createSpiceMcpServer(
   env: AppEnv,
   caller: McpCaller,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSet,
   waitUntil: (task: Promise<unknown>) => void,
 ): McpServer {
   const isOwner = caller.kind === 'member' && caller.owner
   const hasLiveBrokerMarket = caller.kind !== 'anonymous'
-  const canPlaceOrders = caller.kind === 'member' || (caller.kind === 'tastytrade' && caller.canTrade)
+  const canPlaceOrders = (caller.kind === 'member' && caller.entitlement.canTrade)
+    || (caller.kind === 'tastytrade' && caller.canTrade)
+  const accountLimits: AccountAccessLimits | undefined = caller.kind === 'member' && caller.entitlement.tier === 'free'
+    ? { maxAccounts: caller.entitlement.maxAccounts, multiBroker: caller.entitlement.multiBroker }
+    : undefined
 
   // `instructions` reaches the caller's agent as system context, so it is assembled only from
   // this repository's own constants and never from anything a provider or model supplied. It is
@@ -113,7 +124,7 @@ function createSpiceMcpServer(
     // the website's cached snapshot. They share a name, so the tier chooses which is registered.
     ...(hasLiveBrokerMarket
       ? [
-        ...createBrokerageReadTools(env, credential),
+        ...createBrokerageReadTools(env, credentials, accountLimits),
         createExactOptionGreeksReadTool(env),
       ]
       // `sign_in` is the public tier's way to ask for more, so it leaves the list once a caller
@@ -129,13 +140,13 @@ function createSpiceMcpServer(
         createSymbolEvidenceTool(env, caller.userId),
       ]
       : []),
-    // Placement, cancellation, and reconciliation require a trade-capable path: members (who
-    // attach a broker credential from their CLI) or direct tastytrade tokens carrying the `trade`
-    // scope. A read-only tastytrade grant omits them rather than advertising tools that would fail.
+    // Placement, cancellation, and reconciliation require a trade-capable path: Pro/owner members
+    // or direct tastytrade tokens carrying the `trade` scope. Free members and read-only grants
+    // omit them rather than advertising tools that would refuse on call.
     ...(canPlaceOrders
       ? [
-        createBrokerageReconciliationTool(env, credential),
-        ...createOrderTools(env, credential, waitUntil),
+        createBrokerageReconciliationTool(env, credentials),
+        ...createOrderTools(env, credentials, waitUntil),
       ]
       : []),
     // Removing a name from the shared watchlist is an owner act. A member is not shown a surface
@@ -226,10 +237,10 @@ function createSpiceMcpServer(
 }
 
 
-/** The guarded mutations. Offered only to a caller who could hold a broker credential. */
+/** The guarded mutations. Offered only to a Pro/owner member or a trade-scoped direct broker grant. */
 function createOrderTools(
   env: AppEnv,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSet,
   waitUntil: (task: Promise<unknown>) => void,
 ): AgentTool[] {
   return [
@@ -238,7 +249,7 @@ function createOrderTools(
       execute: async (params) => {
         // SAFETY: `previewBrokerageOrder` re-parses its input with `parseOrderPlacement` at the
         // trust boundary regardless of what the transport already checked.
-        return textResult(await previewBrokerageOrder(env, params as never, credential))
+        return textResult(await previewBrokerageOrder(env, params as never, credentials))
       },
       name: 'preview_brokerage_order',
       parameters: OrderPlacementSchema,
@@ -252,7 +263,7 @@ function createOrderTools(
       execute: async (params) => {
         // SAFETY: `placeBrokerageOrder` re-parses its input with `parseOrderPlacement` at the
         // trust boundary regardless of what the transport already checked.
-        return textResult(await placeBrokerageOrder(env, params as never, credential, waitUntil))
+        return textResult(await placeBrokerageOrder(env, params as never, credentials, waitUntil))
       },
       name: 'place_brokerage_order',
       // The model and security boundary share one order contract; Zod refinements run again
@@ -260,15 +271,13 @@ function createOrderTools(
       parameters: OrderPlacementSchema,
     },
     {
-      description: 'Cancel one working order on the connected brokerage account. An ambiguous '
-        + 'result is reported as ambiguous and is never retried: read the account history to '
-        + 'find out what happened before doing anything else.',
+      description: 'Cancel one working order. Never retry an ambiguous result; read account history first to check its status.',
       // Destructive but idempotent: cancelling an order already cancelled changes nothing
       // further, which is the useful thing for a client to know after an ambiguous result.
       execute: async (params) => {
         // Re-parsed here at the trust boundary regardless of what the transport checked.
-        const { account, orderId } = CancelOrderSchema.parse(params)
-        return textResult(await cancelBrokerageOrder(env, orderId, credential, account))
+        const { account, broker, orderId } = CancelOrderSchema.parse(params)
+        return textResult(await cancelBrokerageOrder(env, orderId, credentials, account, broker))
       },
       name: 'cancel_brokerage_order',
       parameters: CancelOrderSchema,
@@ -289,6 +298,7 @@ function createOrderTools(
  * per-member cap, and left no trace of use.
  */
 type MemberMcpCaller = {
+  entitlement: MemberEntitlement
   kind: 'member'
   owner: boolean
   userId: string
@@ -337,7 +347,7 @@ export async function resolveMcpCaller(request: Request, env: AppEnv): Promise<M
   if (!env.DB) throw new McpCallerLookupError()
   const identity = await authenticateMcpToken(env.DB, presented)
   if (!identity) return undefined
-  return callerForUser(env.DB, identity.userId)
+  return callerForUser(env, env.DB, identity.userId)
 }
 
 /**
@@ -355,6 +365,7 @@ export type McpExecutionContext = Pick<ExecutionContext, 'waitUntil'>
  * uses, in one place.
  */
 async function callerForUser(
+  env: AppEnv,
   database: D1Database,
   userId: string,
   oauthClientId?: string,
@@ -370,15 +381,18 @@ async function callerForUser(
     : await database.prepare('SELECT email FROM "user" WHERE id = ?')
       .bind(userId).first<{ email: string }>()
   if (!row) return undefined
-  return { kind: 'member', owner: isOwnerEmail(row.email), userId }
+  const entitlement = await readMemberEntitlement({ ...env, DB: database }, { email: row.email, userId })
+  return { entitlement, kind: 'member', owner: isOwnerEmail(row.email), userId }
 }
+
+const EMPTY_CREDENTIALS: BrokerCredentialSet = new Map()
 
 async function serveMcp(
   request: Request,
   env: AppEnv,
   ctx: McpExecutionContext,
   caller: McpCaller,
-  credential: BrokerCredential | undefined,
+  credentials: BrokerCredentialSet,
 ): Promise<Response> {
   // The SDK's handler checks no Origin itself. A request from a browser page is refused with a 403
   // unless the page is on localhost: the transport's defence against a page that rebinds its own
@@ -386,7 +400,7 @@ async function serveMcp(
   // its own Origin, so the Host header needs no check of its own.
   const rejected = originValidationResponse(request, localhostAllowedOrigins())
   if (rejected) return rejected
-  return createMcpHandler(() => createSpiceMcpServer(env, caller, credential, (task) => ctx.waitUntil(task)), {
+  return createMcpHandler(() => createSpiceMcpServer(env, caller, credentials, (task) => ctx.waitUntil(task)), {
     // Out-of-band failures (a rejected request, an error raised after the response is under
     // way) are otherwise dropped without a trace. Named, never bodied: the argument may carry
     // provider or caller content, so only the error's own name is recorded.
@@ -473,7 +487,7 @@ async function handleTastytradeMcpRequest(
     env,
     ctx,
     { canTrade: verified.canTrade, kind: 'tastytrade' },
-    { accessToken: presented, broker: 'tastytrade' },
+    new Map([['tastytrade', { accessToken: presented, broker: 'tastytrade' }]]),
   )
 }
 
@@ -484,8 +498,8 @@ async function handleTastytradeMcpRequest(
  *   user's own OAuth client, presenting only a 15-minute tastytrade `at+jwt` bearer token.
  * - `/mcp` & `/mcp/member` via OAuth: interactive sign-in through Google and spicytrade's auth
  *   server for live market data and research writes.
- * - `/mcp` via a minted `user_mcp_tokens` row: local CLI (which attaches a short-lived broker
- *   token header per request) and unattended research jobs (no broker header).
+ * - `/mcp` via a minted `user_mcp_tokens` row: local CLI (which attaches short-lived broker
+ *   token header(s) per request) and unattended research jobs (no broker header).
  */
 export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpExecutionContext): Promise<Response> {
   const pathname = new URL(request.url).pathname
@@ -497,10 +511,18 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
   // trigger OAuth on HTTP 401 (Claude, Gemini) launch sign-in immediately. `/mcp` stays open on
   // the public tier for anonymous reads and relies on `sign_in` for on-demand OAuth.
   const requiresAuth = pathname === MCP_MEMBER_PATH
-  const headerCredential = brokerCredentialFromHeaders(request.headers)
+  let headerCredentials: BrokerCredentialSet
+  try {
+    headerCredentials = brokerCredentialsFromHeaders(request.headers)
+  } catch (error) {
+    if (error instanceof InvalidBrokerCredentialsError) {
+      return jsonNoStore({ error: error.message }, { status: 400 })
+    }
+    throw error
+  }
   if (!request.headers.get('Authorization')) {
     if (requiresAuth || await callsSignIn(request)) return authChallenge(request, SIGN_IN_CHALLENGE_DESCRIPTION)
-    return serveMcp(request, env, ctx, ANONYMOUS_CALLER, undefined)
+    return serveMcp(request, env, ctx, ANONYMOUS_CALLER, EMPTY_CREDENTIALS)
   }
 
   const presented = presentedBearer(request)
@@ -518,7 +540,7 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
     } catch (error) {
       return callerLookupFailed(request, errorName(toError(error)))
     }
-    if (minted) return serveMcp(request, env, ctx, minted, headerCredential)
+    if (minted) return serveMcp(request, env, ctx, minted, headerCredentials)
     console.error('McpTokenRejected')
     return authChallenge(request, 'This token was revoked or is mistyped. Create a new one under Signed-in computers on the Connect tab.')
   }
@@ -552,7 +574,7 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
 
   let caller
   try {
-    caller = await callerForUser(runtime.database, claims.sub, claims.azp)
+    caller = await callerForUser(env, runtime.database, claims.sub, claims.azp)
   } catch (error) {
     return callerLookupFailed(request, errorName(toError(error)))
   }
@@ -561,5 +583,5 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
     console.error('McpAuthRejected')
     return authChallenge(request, 'This token is revoked or does not identify a spicytrade member.')
   }
-  return serveMcp(request, env, ctx, caller, headerCredential)
+  return serveMcp(request, env, ctx, caller, headerCredentials)
 }
