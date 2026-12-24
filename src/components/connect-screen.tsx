@@ -327,28 +327,31 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
               <a href="https://gemini.google.com/customize/connectors" rel="noreferrer" target="_blank">
                 Gemini Connectors
               </a>{' '}
-              → Create custom app, paste a URL above, and select OAuth. Works on Gemini web and mobile.
+              → Create custom app and paste a URL above. Works on Gemini web and mobile.
             </p>
             <p className="connect-note">
-              For direct tastytrade, create a personal OAuth app on{' '}
+              For direct tastytrade, expand Additional settings in Gemini and click Copy redirect URI. Create a
+              personal OAuth app on{' '}
               <a href="https://my.tastytrade.com" rel="noreferrer" target="_blank">my.tastytrade.com</a>{' '}
-              (<code>read</code> and <code>trade</code> scopes, redirect URI shown by Gemini) and enter its Client ID
-              and Client Secret in Gemini. Google holds the refresh token; spicytrade never touches your tastytrade
-              login.
+              (<code>read</code> and <code>trade</code> scopes, that redirect URI), then enter its Client ID and
+              Client secret there. Google holds the refresh token; spicytrade never touches your tastytrade login.
             </p>
           </>
         )}
         {client === 'claude-app' && (
           <>
             <p>
-              Open Claude Settings → Connectors → Add custom connector and paste a URL above. Works on Claude web,
-              desktop, and mobile.
+              Open{' '}
+              <a href="https://claude.ai/plugins/yours" rel="noreferrer" target="_blank">
+                Claude Plugins
+              </a>{' '}
+              → Add → Add custom connector and paste a URL above. Works on Claude web, desktop, and mobile.
             </p>
             <p className="connect-note">
               For direct tastytrade, create a personal OAuth app on{' '}
               <a href="https://my.tastytrade.com" rel="noreferrer" target="_blank">my.tastytrade.com</a>{' '}
               (<code>read</code> and <code>trade</code> scopes, redirect URI{' '}
-              <code>https://claude.ai/api/mcp/auth_callback</code>) and enter its Client ID and Client Secret under
+              <code>https://claude.ai/api/mcp/auth_callback</code>), then enter its Client ID and Client secret under
               Your own OAuth client. Anthropic holds the refresh token; spicytrade never touches your tastytrade login.
             </p>
           </>

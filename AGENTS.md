@@ -72,7 +72,8 @@ scripts and custom lint rules.
   presenting nothing gets only the public tier; every signed-in member caller is a member row,
   reached by a minted token whose digest alone is stored or an OAuth access token whose verified
   subject names the member. A remote connector on `/mcp/tastytrade` instead authenticates directly
-  with tastytrade via RFC 9728 metadata pointing at `https://api.tastytrade.com` and presents only
+  with tastytrade (via RFC 9728 + static RFC 8414 metadata whose `authorization_endpoint` and
+  `token_endpoint` point straight at tastytrade) and presents only
   a 15-minute tastytrade `at+jwt` verified against tastytrade's JWKS (no member row, no shared
   research writes, and order tools gated by the token's `trade` scope). There is no shared secret
   and no other way in, so a missing store means no access rather than a bypass. The doctrine

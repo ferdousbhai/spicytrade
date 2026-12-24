@@ -27,6 +27,9 @@ import { TASTYTRADE_REQUEST_TIMEOUT_MS, USER_AGENT } from './tastytrade'
  * Worker per request, matching the per-request credential boundary of the local CLI.
  */
 export const TASTYTRADE_OAUTH_ISSUER = 'https://api.tastytrade.com'
+export const TASTYTRADE_AUTHORIZATION_ENDPOINT = 'https://my.tastytrade.com/auth.html'
+export const TASTYTRADE_TOKEN_ENDPOINT = `${TASTYTRADE_OAUTH_ISSUER}/oauth/token`
+export const TASTYTRADE_REVOCATION_ENDPOINT = `${TASTYTRADE_OAUTH_ISSUER}/oauth/revoke`
 export const TASTYTRADE_JWKS_URL = `${TASTYTRADE_OAUTH_ISSUER}/oauth/jwks`
 
 /**
@@ -232,11 +235,35 @@ export async function verifyTastytradeAccessToken(
 }
 
 /** RFC 9728 Protected Resource Metadata document for `/mcp/tastytrade`. */
-export function tastytradeProtectedResourceMetadata(resource: string) {
+export function tastytradeProtectedResourceMetadata(resource: string, authorizationServer: string) {
   return {
-    authorization_servers: [TASTYTRADE_OAUTH_ISSUER],
+    authorization_servers: [authorizationServer],
     bearer_methods_supported: ['header'],
     resource,
     scopes_supported: [...TASTYTRADE_OAUTH_SCOPES],
+  } as const
+}
+
+/**
+ * Static RFC 8414 Authorization Server Metadata for `/mcp/tastytrade`.
+ *
+ * Supplies the RFC 8414 document and `grant_types_supported` that `https://api.tastytrade.com`
+ * omits, while pointing every interactive and token endpoint directly at tastytrade. Omitting
+ * `registration_endpoint` signals static client credentials ("Your own OAuth client" in Claude,
+ * Additional settings Client ID/Secret in Gemini).
+ */
+export function tastytradeAuthorizationServerMetadata(issuer: string) {
+  return {
+    authorization_endpoint: TASTYTRADE_AUTHORIZATION_ENDPOINT,
+    code_challenge_methods_supported: ['S256'],
+    grant_types_supported: ['authorization_code', 'refresh_token'],
+    issuer,
+    jwks_uri: TASTYTRADE_JWKS_URL,
+    response_modes_supported: ['query'],
+    response_types_supported: ['code'],
+    revocation_endpoint: TASTYTRADE_REVOCATION_ENDPOINT,
+    scopes_supported: [...TASTYTRADE_OAUTH_SCOPES],
+    token_endpoint: TASTYTRADE_TOKEN_ENDPOINT,
+    token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
   } as const
 }

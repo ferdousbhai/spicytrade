@@ -4,7 +4,11 @@ import { z } from 'zod'
 
 import { type JsonObject } from '../src/domain/json-payload'
 
-import { handleWellKnownDiscovery, mcpTastytradeResourceIdentifier } from '../src/server/auth'
+import {
+  handleWellKnownDiscovery,
+  mcpTastytradeResourceIdentifier,
+  tastytradeOAuthDiscoveryIssuer,
+} from '../src/server/auth'
 import { type BrokerCredential } from '../src/server/broker-credential'
 import { type AppEnv } from '../src/server/env'
 import { handleMcpRequest } from '../src/server/mcp'
@@ -12,7 +16,11 @@ import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
 import {
   resetTastytradeJwksFetcher,
   setTastytradeJwksFetcher,
+  TASTYTRADE_AUTHORIZATION_ENDPOINT,
+  TASTYTRADE_JWKS_URL,
   TASTYTRADE_OAUTH_ISSUER,
+  TASTYTRADE_REVOCATION_ENDPOINT,
+  TASTYTRADE_TOKEN_ENDPOINT,
   TastytradeJwksUnavailableError,
   verifyTastytradeAccessToken,
 } from '../src/server/tastytrade-oauth-verify'
@@ -121,8 +129,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('Direct tastytrade OAuth discovery (RFC 9728)', () => {
-  it('publishes tastytrade as the authorization server without touching better-auth or D1', async () => {
+describe('Direct tastytrade OAuth discovery (RFC 9728 + RFC 8414)', () => {
+  it('publishes PRM and static RFC 8414 metadata pointing authorize and token endpoints straight at tastytrade', async () => {
+    const discoveryIssuer = tastytradeOAuthDiscoveryIssuer(BASE_URL)
     const response = await handleWellKnownDiscovery(new Request(TASTYTRADE_PRM_URL), { AUTH_BASE_URL: BASE_URL })
     expect(response?.status).toBe(200)
     expect(response?.headers.get('Access-Control-Allow-Origin')).toBe('*')
@@ -134,11 +143,49 @@ describe('Direct tastytrade OAuth discovery (RFC 9728)', () => {
       scopes_supported: z.array(z.string()),
     }).parse(await response!.json())
     expect(metadata).toEqual({
-      authorization_servers: [TASTYTRADE_OAUTH_ISSUER],
+      authorization_servers: [discoveryIssuer],
       bearer_methods_supported: ['header'],
       resource: mcpTastytradeResourceIdentifier(BASE_URL),
       scopes_supported: ['read', 'trade'],
     })
+
+    for (const asmPath of [
+      '/.well-known/oauth-authorization-server/oauth/tastytrade',
+      '/.well-known/openid-configuration/oauth/tastytrade',
+      '/oauth/tastytrade/.well-known/oauth-authorization-server',
+      '/oauth/tastytrade/.well-known/openid-configuration',
+    ]) {
+      const asmResponse = await handleWellKnownDiscovery(new Request(`${BASE_URL}${asmPath}`), { AUTH_BASE_URL: BASE_URL })
+      expect(asmResponse?.status).toBe(200)
+      expect(asmResponse?.headers.get('Access-Control-Allow-Origin')).toBe('*')
+      const asm = z.looseObject({
+        authorization_endpoint: z.string(),
+        code_challenge_methods_supported: z.array(z.string()),
+        grant_types_supported: z.array(z.string()),
+        issuer: z.string(),
+        jwks_uri: z.string(),
+        response_types_supported: z.array(z.string()),
+        revocation_endpoint: z.string(),
+        scopes_supported: z.array(z.string()),
+        token_endpoint: z.string(),
+        token_endpoint_auth_methods_supported: z.array(z.string()),
+      }).parse(await asmResponse!.json())
+      expect(asm).toEqual({
+        authorization_endpoint: TASTYTRADE_AUTHORIZATION_ENDPOINT,
+        code_challenge_methods_supported: ['S256'],
+        grant_types_supported: ['authorization_code', 'refresh_token'],
+        issuer: discoveryIssuer,
+        jwks_uri: TASTYTRADE_JWKS_URL,
+        response_modes_supported: ['query'],
+        response_types_supported: ['code'],
+        revocation_endpoint: TASTYTRADE_REVOCATION_ENDPOINT,
+        scopes_supported: ['read', 'trade'],
+        token_endpoint: TASTYTRADE_TOKEN_ENDPOINT,
+        token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
+      })
+      expect(asm).not.toHaveProperty('registration_endpoint')
+      expect(asm).not.toHaveProperty('dpop_signing_alg_values_supported')
+    }
 
     const head = await handleWellKnownDiscovery(new Request(TASTYTRADE_PRM_URL, { method: 'HEAD' }), { AUTH_BASE_URL: BASE_URL })
     expect(head?.status).toBe(200)

@@ -1,5 +1,6 @@
 import handler from '@tanstack/react-start/server-entry'
 
+import { TASTYTRADE_OAUTH_ISSUER_PATH } from './server/auth-constants'
 import { type AppEnv } from './server/env'
 import { finalizeDocumentResponse } from './server/http'
 import { createNonce } from './server/security-headers'
@@ -32,7 +33,7 @@ export default {
     if (limited) return limited
     // Discovery documents at the origin: MCP server card and OAuth protected-resource metadata.
     if (url.pathname === MCP_SERVER_CARD_PATH) return mcpServerCardResponse(request)
-    if (url.pathname.startsWith('/.well-known/')) {
+    if (url.pathname.startsWith('/.well-known/') || url.pathname.startsWith(`${TASTYTRADE_OAUTH_ISSUER_PATH}/.well-known/`)) {
       const discovery = await (await authSurface()).handleWellKnownDiscovery(request, env)
       if (discovery) return discovery
     }

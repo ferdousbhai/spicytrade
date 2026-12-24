@@ -57,17 +57,18 @@ to run. There is nothing to register with the agent and nothing to restart.
 
 ## Remote connectors without the local command
 
-For market data and research writes in Gemini (Connectors -> Create custom app -> OAuth) or Claude
-(Settings -> Connectors -> Add custom connector), use ${MCP_MEMBER_ENDPOINT}: it triggers
-spicytrade OAuth 2.1 immediately. For anonymous public reads, use ${MCP_ENDPOINT}. Neither
-endpoint reads accounts or places orders. Unattended jobs use research-only credentials and never
-receive a broker token.
+For market data and research writes in Gemini (Connectors -> Create custom app) or Claude
+(Your plugins -> Add -> Add custom connector), use ${MCP_MEMBER_ENDPOINT}: it triggers spicytrade
+OAuth 2.1 immediately. For anonymous public reads, use ${MCP_ENDPOINT}. Neither endpoint reads
+accounts or places orders. Unattended jobs use research-only credentials and never receive a broker
+token.
 
 For direct tastytrade account reads and guarded orders in Claude or Gemini web/mobile without the
-local CLI, use ${MCP_TASTYTRADE_ENDPOINT}. It advertises tastytrade directly as the OAuth 2.1
-authorization server: the user creates a personal OAuth app on my.tastytrade.com with the
-connector's callback URL and enters their own Client ID and Client Secret in the connector.
-spicytrade never touches the tastytrade OAuth flow or refresh token.
+local CLI, use ${MCP_TASTYTRADE_ENDPOINT}. Its OAuth metadata routes authorization and token
+requests directly to tastytrade: create a personal OAuth app on my.tastytrade.com with the
+connector's redirect URI (https://claude.ai/api/mcp/auth_callback in Claude, or Copy redirect URI
+under Additional settings in Gemini) and enter your own Client ID and Client secret in the
+connector. spicytrade never touches the tastytrade OAuth flow or refresh token.
 
 ## Repair
 

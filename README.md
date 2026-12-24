@@ -31,9 +31,9 @@ spicytrade has no confirmation step of its own; any prompt before an order comes
 
 Use live quotes, option chains, Greeks, and research directly in remote MCP connectors with OAuth 2.1 (no local install):
 
-- **Gemini (web & mobile)**: open [Connectors](https://gemini.google.com/customize/connectors) → **Create custom app**, enter `https://spicy.trade/mcp/member`, and choose **OAuth**.
-- **Claude (web, desktop & mobile)**: open **Settings → Connectors → Add custom connector** and enter `https://spicy.trade/mcp/member`.
-- **Direct tastytrade on Claude / Gemini mobile**: use `https://spicy.trade/mcp/tastytrade` with your own personal tastytrade OAuth app (`read` and `trade` scopes on `my.tastytrade.com`, redirect URI `https://claude.ai/api/mcp/auth_callback` for Claude or the callback shown by Gemini). Your connector authenticates directly with tastytrade; spicytrade never touches your tastytrade OAuth flow or refresh token.
+- **Gemini (web & mobile)**: open [Connectors](https://gemini.google.com/customize/connectors) → **Create custom app** and enter `https://spicy.trade/mcp/member`.
+- **Claude (web, desktop & mobile)**: open [Your plugins](https://claude.ai/plugins/yours) → **Add → Add custom connector** and enter `https://spicy.trade/mcp/member`.
+- **Direct tastytrade on Claude / Gemini mobile**: use `https://spicy.trade/mcp/tastytrade` with your own personal tastytrade OAuth app (`read` and `trade` scopes on `my.tastytrade.com`, redirect URI `https://claude.ai/api/mcp/auth_callback` for Claude or **Additional settings → Copy redirect URI** in Gemini). Your connector authenticates directly with tastytrade; spicytrade never touches your tastytrade OAuth flow or refresh token.
 
 For terminal/editor agents or anonymous public reads, point your MCP client at `https://spicy.trade/mcp`:
 

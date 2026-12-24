@@ -94,6 +94,20 @@ export function mcpTastytradeResourceIdentifier(baseURL: string): string {
 }
 
 /**
+ * Static RFC 8414 metadata issuer path for `/mcp/tastytrade`. tastytrade omits
+ * `/.well-known/oauth-authorization-server` (404) and `grant_types_supported` on its own OIDC
+ * document, which causes strict RFC 8414 clients (Gemini) to reject discovery as non-OAuth.
+ * Publishing static metadata here supplies those missing fields while pointing
+ * `authorization_endpoint` and `token_endpoint` straight at tastytrade, so spicytrade still never
+ * touches any auth redirect, code, secret, or refresh token.
+ */
+export const TASTYTRADE_OAUTH_ISSUER_PATH = '/oauth/tastytrade'
+
+export function tastytradeOAuthDiscoveryIssuer(baseURL: string): string {
+  return `${baseURL}${TASTYTRADE_OAUTH_ISSUER_PATH}`
+}
+
+/**
  * better-auth's mount prefix and issuer path component. RFC 8414 §3 path-inserted discovery
  * (`/.well-known/oauth-authorization-server/api/auth`) and token issuer verification both derive
  * from this single constant so they cannot drift apart.

@@ -66,6 +66,7 @@ describe('Connect screen', () => {
     expect(container.textContent).toContain('https://spicy.trade/mcp/member')
     expect(container.textContent).toContain('https://spicy.trade/mcp/tastytrade')
     expect(container.textContent).toContain('Create custom app')
+    expect(container.textContent).toContain('Copy redirect URI')
 
     fireEvent.click(screen.getByRole('radio', { name: 'Claude' }))
     expect(container.textContent).toContain('https://spicy.trade/mcp/member')
