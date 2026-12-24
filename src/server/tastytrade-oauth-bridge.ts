@@ -68,9 +68,18 @@ const AUTH_CODE_TTL_MS = 2 * 60_000
 /** Reuse the broker consent window (10 min) so 2FA login on tastytrade has the same budget as CLI. */
 const CONSENT_TTL_MS = BROKER_CONSENT_TTL_MS
 
-/** Same-browser CSRF binding cookie (`__Host-` enforces Secure, Path=/, no Domain). */
+/** Same-browser CSRF & state binding cookie (`__Host-` enforces Secure, Path=/, no Domain). */
 const CSRF_COOKIE_NAME = '__Host-st_tt_oauth'
 const CSRF_NONCE_BYTES = 32
+
+/**
+ * Maximum client OAuth `state` length carried in the AEAD-sealed `__Host-st_tt_oauth` cookie.
+ * Google Account Linking (Gemini) sends ~1,106-character encrypted state tokens; sealing `state`
+ * in the browser cookie instead of forwarding it in tastytrade's URL keeps tastytrade's `state`
+ * compact (~300 chars) while staying well under RFC 6265's 4,096-byte cookie limit
+ * (2,048 chars → ~2,850 bytes after AES-256-GCM + base64url).
+ */
+const MAX_CLIENT_STATE_LENGTH = 2048
 
 /** Minimum master secret length (matches `MIN_AUTH_SECRET_LENGTH` in `auth.ts`). */
 const MIN_MASTER_SECRET_LENGTH = 32
@@ -81,11 +90,12 @@ const SHORT_DIGEST_BYTES = 16
 
 const CLIENT_PREFIX = 'st_cid.'
 const CLIENT_SECRET_PREFIX = 'st_cs.'
+const COOKIE_PREFIX = 'st_ck.'
 const TX_PREFIX = 'st_tx.'
 const CODE_PREFIX = 'st_code.'
 const REFRESH_PREFIX = 'st_rt.'
 
-type ArtifactPurpose = 'client' | 'tx' | 'state' | 'code' | 'refresh'
+type ArtifactPurpose = 'client' | 'cookie' | 'tx' | 'state' | 'code' | 'refresh'
 
 const TokenAuthMethodSchema = z.enum(['none', 'client_secret_basic', 'client_secret_post'])
 type TokenAuthMethod = z.infer<typeof TokenAuthMethodSchema>
@@ -96,11 +106,16 @@ const ClientPayloadSchema = z.strictObject({
   iat: z.number().int().positive(),
 })
 
+const CookiePayloadSchema = z.strictObject({
+  cs: z.string().max(MAX_CLIENT_STATE_LENGTH).optional(),
+  exp: z.number().int().positive(),
+  n: z.string().min(1),
+})
+
 const PendingAuthPayloadSchema = z.strictObject({
   cc: z.string().min(43).max(128),
   cid: z.string().min(1),
   cr: z.string().min(1),
-  cs: z.string().max(512).optional(),
   exp: z.number().int().positive(),
   nd: z.string().min(1),
   sc: z.enum(['read', 'read trade']),
@@ -570,7 +585,7 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
     }
 
     const clientState = params.get('state') ?? undefined
-    if (clientState !== undefined && clientState.length > 512) {
+    if (clientState !== undefined && clientState.length > MAX_CLIENT_STATE_LENGTH) {
       return redirectWithParams(redirectUri, { error: 'invalid_request', error_description: 'state is too long' })
     }
     if (params.get('response_type') !== 'code') {
@@ -593,13 +608,18 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
       return htmlPage('Invalid request', '<h1>Invalid destination</h1><p>This request does not name a valid redirect destination.</p>', 400)
     }
 
+    const exp = now.getTime() + CONSENT_TTL_MS
     const csrfNonce = randomBase64Url(CSRF_NONCE_BYTES)
+    const sealedCookie = await sealArtifact(config.masterSecret, 'cookie', COOKIE_PREFIX, {
+      cs: clientState,
+      exp,
+      n: csrfNonce,
+    })
     const tx = await sealArtifact(config.masterSecret, 'tx', TX_PREFIX, {
       cc: codeChallenge,
       cid: await shortDigest(clientId),
       cr: redirectUri,
-      cs: clientState,
-      exp: now.getTime() + CONSENT_TTL_MS,
+      exp,
       nd: await shortDigest(csrfNonce),
       sc: scope,
     })
@@ -622,7 +642,7 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
          </div>
        </form>`,
       200,
-      { 'Set-Cookie': setCsrfCookieHeader(csrfNonce) },
+      { 'Set-Cookie': setCsrfCookieHeader(sealedCookie) },
       consentFormActionTarget(redirectUri),
     )
   }
@@ -636,8 +656,20 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
   }
   const form = new URLSearchParams(formText)
   const tx = await openArtifact(config.masterSecret, 'tx', TX_PREFIX, form.get('tx') ?? '', PendingAuthPayloadSchema)
-  const csrfCookie = readCookie(request, CSRF_COOKIE_NAME)
-  if (!tx || now.getTime() >= tx.exp || !csrfCookie || await shortDigest(csrfCookie) !== tx.nd) {
+  const cookieState = await openArtifact(
+    config.masterSecret,
+    'cookie',
+    COOKIE_PREFIX,
+    readCookie(request, CSRF_COOKIE_NAME) ?? '',
+    CookiePayloadSchema,
+  )
+  if (
+    !tx
+    || now.getTime() >= tx.exp
+    || !cookieState
+    || now.getTime() >= cookieState.exp
+    || await shortDigest(cookieState.n) !== tx.nd
+  ) {
     return htmlPage(
       'Expired',
       '<h1>Approval expired</h1><p>This sign-in request expired or started in another browser. Start the connection again from your AI app.</p>',
@@ -647,14 +679,13 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
   }
 
   if (form.get('decision') !== 'approve') {
-    return redirectWithParams(tx.cr, { error: 'access_denied', state: tx.cs }, true)
+    return redirectWithParams(tx.cr, { error: 'access_denied', state: cookieState.cs }, true)
   }
 
   const tastytradeState = await sealArtifact(config.masterSecret, 'state', TASTYTRADE_MCP_STATE_PREFIX, {
     cc: tx.cc,
     cid: tx.cid,
     cr: tx.cr,
-    cs: tx.cs,
     exp: tx.exp,
     nd: tx.nd,
     sc: tx.sc,
@@ -702,8 +733,14 @@ export async function handleTastytradeMcpCallback(
       { 'Set-Cookie': clearCsrfCookieHeader() },
     )
   }
-  const csrfCookie = readCookie(request, CSRF_COOKIE_NAME)
-  if (!csrfCookie || await shortDigest(csrfCookie) !== state.nd) {
+  const cookieState = await openArtifact(
+    config.masterSecret,
+    'cookie',
+    COOKIE_PREFIX,
+    readCookie(request, CSRF_COOKIE_NAME) ?? '',
+    CookiePayloadSchema,
+  )
+  if (!cookieState || now.getTime() >= cookieState.exp || await shortDigest(cookieState.n) !== state.nd) {
     return htmlPage(
       'Different browser',
       '<h1>Different browser</h1><p>Approve tastytrade in the same browser where you started the connection. Start again from your AI app.</p>',
@@ -717,7 +754,7 @@ export async function handleTastytradeMcpCallback(
   if (error || !ttCode) {
     return redirectWithParams(
       state.cr,
-      { error: error === 'access_denied' ? 'access_denied' : 'server_error', state: state.cs },
+      { error: error === 'access_denied' ? 'access_denied' : 'server_error', state: cookieState.cs },
       true,
     )
   }
@@ -730,7 +767,7 @@ export async function handleTastytradeMcpCallback(
     sc: state.sc,
     tc: ttCode,
   })
-  return redirectWithParams(state.cr, { code: mcpCode, state: state.cs }, true)
+  return redirectWithParams(state.cr, { code: mcpCode, state: cookieState.cs }, true)
 }
 
 type BasicCredentials = { clientId: string; clientSecret: string }

@@ -506,6 +506,40 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
       token_endpoint_auth_method: z.literal('client_secret_basic'),
     }).parse(await geminiReg!.json())
 
+    // 1c. Gemini-length (1,200-char) OAuth `state` stays sealed inside the browser cookie so
+    // tastytrade's redirect URL stays compact while Gemini gets its full state back on callback.
+    const geminiState = 'G'.repeat(1_200)
+    const geminiVerifier = 'gemini-pkce-verifier-that-is-at-least-43-characters-long'
+    const geminiAuthzUrl = new URL(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`)
+    geminiAuthzUrl.searchParams.set('client_id', geminiClient.client_id)
+    geminiAuthzUrl.searchParams.set('redirect_uri', geminiRedirects[0]!)
+    geminiAuthzUrl.searchParams.set('response_type', 'code')
+    geminiAuthzUrl.searchParams.set('code_challenge', pkceChallenge(geminiVerifier))
+    geminiAuthzUrl.searchParams.set('code_challenge_method', 'S256')
+    geminiAuthzUrl.searchParams.set('state', geminiState)
+    geminiAuthzUrl.searchParams.set('resource', TASTYTRADE_URL)
+    const geminiConsent = await handleTastytradeOAuthRequest(new Request(geminiAuthzUrl), env, now)
+    expect(geminiConsent?.status).toBe(200)
+    const geminiCookie = cookiePairFrom(geminiConsent!)
+    expect(geminiCookie.length).toBeLessThan(3_000)
+    const geminiApproved = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
+      body: new URLSearchParams({ decision: 'approve', tx: hiddenInputValue(await geminiConsent!.text(), 'tx') }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: geminiCookie },
+      method: 'POST',
+    }), env, now)
+    expect(geminiApproved?.status).toBe(302)
+    const geminiTastyState = new URL(geminiApproved!.headers.get('location')!).searchParams.get('state') ?? ''
+    expect(geminiTastyState.length).toBeLessThan(512)
+    const geminiCb = await tastytradeCallback(
+      new Request(`${BASE_URL}/api/brokers/tastytrade/callback?code=tt-gemini-code&state=${encodeURIComponent(geminiTastyState)}`, {
+        headers: { cookie: geminiCookie },
+      }),
+      env,
+      now,
+    )
+    expect(geminiCb.status).toBe(302)
+    expect(new URL(geminiCb.headers.get('location')!).searchParams.get('state')).toBe(geminiState)
+
     // 2. GET /oauth/tastytrade/authorize shows destination-verified HTML + tight CSP + HttpOnly CSRF cookie.
     const verifier = 'claude-pkce-verifier-that-is-at-least-43-characters-long'
     const authzUrl = new URL(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`)
