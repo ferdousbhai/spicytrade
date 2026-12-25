@@ -613,13 +613,8 @@ describe('MCP tool annotations', () => {
           destructiveHint: false, idempotentHint: true, readOnlyHint: false,
         })
       }
-      // The anonymous search admits names to the shared watchlist, and both tiers share the
-      // name, so it must not be advertised as read-only.
-      expect(byName.get('search_symbols')).toMatchObject({
-        destructiveHint: false, idempotentHint: true, openWorldHint: true, readOnlyHint: false,
-      })
       // Reads must never be advertised as writes, and carry explicit false destructive hints.
-      for (const readOnly of ['read_market', 'research_symbol', 'read_brief', 'read_options', 'read_account', 'preview_order']) {
+      for (const readOnly of ['read_market', 'research_symbol', 'read_brief', 'search_symbols', 'read_options', 'read_account', 'preview_order']) {
         expect(byName.get(readOnly)).toMatchObject({
           destructiveHint: false, idempotentHint: true, readOnlyHint: true,
         })

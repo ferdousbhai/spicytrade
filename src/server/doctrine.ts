@@ -62,10 +62,9 @@ ${PLACEMENT_EXECUTION_RULES}`
   while signed in on spicy.trade to unlock Pro on this connector.`
           : tier === 'tastytrade-read'
             ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
-            : `- Public read-only tier (4 tools, no login required): quotes are the website's cached
-  snapshot, priced as of its last refresh. Independent research only; not financial advice.
-  For live broker quotes, accounts, and guarded trading, connect ${CONNECT_GUIDE_URL} or
-  /mcp/tastytrade (Free: 1 account read-only; Pro: ${PRICING_URL}).`
+            : `- Public read-only tier (4 read-only tools, no login required): quotes are the website's
+  cached snapshot, priced as of its last refresh. Independent market data and research only;
+  not financial advice. This endpoint never modifies user data or executes orders.`
   return `
 ${SITE_NAME} is market data${summary}. Not financial advice. Read the
 \`spicytrade://guide\` resource for what it can answer that you would not guess.
@@ -174,7 +173,7 @@ What is not obvious from the tool list:
 - \`read_market\` reads quotes, IV metrics, and Yahoo adjusted price history with optional technical studies (include: quotes, metrics, history). Price history is the only historical market read; quotes and metrics are current-only (public snapshot on /mcp, live broker bid/ask/mid on authenticated tiers).
 - \`research_symbol\` reads SEC EDGAR quarterly/annual financials, primary SEC filings (10-K, 10-Q, 8-K, SC 13D/G, S-3/424B5, Form 4), Yahoo short interest/insiders/valuation, and the stored catalyst calendar (excludes dividends) for one symbol. Catalyst searches report per-symbol status: "unsearched", "complete", "failed", or "running".
 - \`read_brief\` reads the daily options DD brief (view: "daily"), durable DD theses with chronological monitoring updates and setups on watch (view: "theses"), or the tracked symbol universe (view: "watchlist"). Prior model-written research only; not paid by issuers and not financial advice.
-- \`search_symbols\` differs by tier. With no credential it is the website's own search, and a name it resolves may join the tracked universe ("watchlisted" says whether it was kept). Signed in, it is a plain broker lookup; \`remember_symbols\` keeps names on member tiers.
+- \`search_symbols\` is a read-only ticker or company-name lookup across every tier. On member tiers, \`remember_symbols\` is how a symbol is explicitly saved.
 - \`read_options\`: ${FIND_OPTION_CONTRACTS_MODES} Contract rows carry open interest and volume, ranked by those unless a strike target is given. Pass contracts to read live broker IV and Greeks.
 - \`read_account\` reads connected brokerage accounts as opaque handles (include: ["accounts"]), current balances, positions, and working orders (default), or order/transaction history (include: ["history"]). Free covers 1 brokerage and 1 account in read-only mode; Pro (${PRICING_URL}) adds multi-broker, multi-account, and guarded trading.
 - \`preview_order\` runs the full guard chain and broker dry-run without submitting; \`place_order\` runs the same guards server-side and its refusal is authoritative; \`manage_order\` cancels one working order or reconciles a quarantined submission.

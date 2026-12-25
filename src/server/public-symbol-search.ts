@@ -63,6 +63,7 @@ async function lookupHoldingClaim(
   query: string,
   leaseId: string,
   claimedAt: Date,
+  readOnly: boolean,
 ): Promise<Response> {
   return withMarketRefreshLease(env, claimedAt, leaseId, async (release) => {
     let lookup
@@ -71,7 +72,9 @@ async function lookupHoldingClaim(
         await release()
         return jsonNoStore({ error: 'Search allowance is busy; try again shortly' }, { status: 429, headers: { 'Retry-After': '60' } })
       }
-      lookup = await brokerApi().lookupPublicMarketSymbol(env, query)
+      lookup = readOnly
+        ? await brokerApi().lookupPublicMarketSymbol(env, query, false)
+        : await brokerApi().lookupPublicMarketSymbol(env, query)
     } catch (error) {
       await release()
       throw error
@@ -115,6 +118,7 @@ async function awaitClaimWinner(
   cacheKey: Request,
   query: string,
   leaseId: string,
+  readOnly: boolean,
 ): Promise<Response | undefined> {
   for (const delay of COLD_STORE_RETRY_DELAYS_MS) {
     await new Promise((resolve) => setTimeout(resolve, delay))
@@ -123,7 +127,7 @@ async function awaitClaimWinner(
     const stored = await readStored(env, query)
     if (stored) return await store(edgeCache, cacheKey, jsonPublic(stored), FOUND_RETENTION_SECONDS)
     const claimedAt = await claimLookup(env, leaseId)
-    if (claimedAt) return await lookupHoldingClaim(env, edgeCache, cacheKey, query, leaseId, claimedAt)
+    if (claimedAt) return await lookupHoldingClaim(env, edgeCache, cacheKey, query, leaseId, claimedAt, readOnly)
   }
   return undefined
 }
@@ -132,7 +136,9 @@ export async function servePublicSymbolSearch(
   request: Request,
   env: AppEnv,
   edgeCache: PublicSnapshotCache,
+  options?: { readOnly?: boolean },
 ): Promise<Response> {
+  const readOnly = options?.readOnly === true
   const query = searchableQuery(new URL(request.url).searchParams.get('q') ?? '')
   if (!query) return jsonNoStore({ error: 'Search for a symbol or a company name' }, { status: 400 })
   const cacheKey = cacheKeyFor(request, query)
@@ -145,11 +151,11 @@ export async function servePublicSymbolSearch(
   const leaseId = `${SYMBOL_REFRESH_LEASE_PREFIX}${query}`
   try {
     const claimedAt = await claimLookup(env, leaseId)
-    if (claimedAt) return await lookupHoldingClaim(env, edgeCache, cacheKey, query, leaseId, claimedAt)
+    if (claimedAt) return await lookupHoldingClaim(env, edgeCache, cacheKey, query, leaseId, claimedAt, readOnly)
     if (stored) return await store(edgeCache, cacheKey, jsonPublic(stored), FOUND_RETENTION_SECONDS)
     // A first-time search whose claim another caller holds waits for that caller's answer
     // rather than making its own provider call, which is the fan-out the claim exists to stop.
-    const awaited = await awaitClaimWinner(env, edgeCache, cacheKey, query, leaseId)
+    const awaited = await awaitClaimWinner(env, edgeCache, cacheKey, query, leaseId, readOnly)
     if (awaited) return awaited
     return jsonNoStore({ error: 'Symbol search is busy; try again' }, { status: 503 })
   } catch (error) {

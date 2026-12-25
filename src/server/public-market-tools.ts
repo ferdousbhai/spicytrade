@@ -156,15 +156,14 @@ export async function readPublicQuotesAndMetrics(
 
 export function createPublicSymbolSearchTool(env: AppEnv): AgentTool<typeof PublicSearchParameters> {
   return {
-    description: 'Resolve a ticker or company name. A name that resolves joins the tracked '
-      + 'universe when the list has room, where it may later be displaced by stronger names; '
-      + '`watchlisted` in the result says whether it was kept.',
+    description: 'Read-only ticker or company-name lookup against the market catalog. Informational market data only; not financial advice.',
     execute: async (params) => {
       const { query } = params
       const response = await servePublicSymbolSearch(
         new Request(`${requiredOrigin(env)}/api/public-symbol-search?q=${encodeURIComponent(query)}`),
         env,
         edgeCache(),
+        { readOnly: true },
       )
       if (response.status === 400) throw new SymbolSearchQueryError()
       if (!response.ok && response.status !== 404) throw new PublicSymbolSearchError(response.status)

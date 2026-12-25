@@ -583,12 +583,20 @@ async function loadMarketSnapshot(env: AppEnv): Promise<MarketSnapshot> {
 async function lookupPublicMarketSymbol(
   env: AppEnv,
   query: string,
+  admitToWatchlist = true,
 ): Promise<PublicSymbolLookup | undefined> {
   const symbol = await resolveSearchedSymbol(env, query)
   if (!symbol) return undefined
   const facts = await loadAnsweredMarketFacts(env, [symbol])
   const ticker = facts?.tickers[0]
   if (!facts || !ticker) return undefined
+  if (!admitToWatchlist) {
+    return {
+      catalysts: facts.catalysts,
+      ticker: publicTickerFromTicker(ticker),
+      watchlisted: false,
+    }
+  }
   const retained = await ensureInternalWatchlistSymbols(env, [symbol], 'visitor-search')
   return {
     catalysts: facts.catalysts,

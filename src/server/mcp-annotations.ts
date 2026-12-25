@@ -39,19 +39,9 @@ const ANNOTATIONS = {
   read_market: read('Read market data', true),
   read_options: read('Read option chain and Greeks', true),
   research_symbol: read('Research symbol', true),
+  search_symbols: read('Search symbols', true),
 
   // Writes.
-  search_symbols: {
-    // Annotations are per name, and both tiers share this one, so it carries the stricter of the
-    // two. The signed-in search is a pure read. The anonymous one is the website's search: a name
-    // that resolves is admitted to the shared watchlist as prunable visitor-search and the public
-    // universe is republished. Additive, and searching the same name again admits nothing new.
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: true,
-    readOnlyHint: false,
-    title: 'Search symbols',
-  },
   place_order: {
     // The one tool here that spends money. Calling it twice places two orders, which is
     // precisely what `idempotentHint: false` is for.
