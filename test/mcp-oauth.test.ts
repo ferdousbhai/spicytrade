@@ -289,8 +289,8 @@ describe('OAuth 2.1 discovery and remote connector flow', () => {
 
     // 5. Access token unlocks the member MCP tool surface.
     const tools = await listToolNames(env, issued.access_token)
-    expect(tools).toContain('find_option_contracts')
-    expect(tools).toContain('read_option_greeks')
+    expect(tools).toContain('read_options')
+    expect(tools).toContain('read_account')
     expect(tools).not.toContain('sign_in')
 
     // 6. Refresh token rotation mints a new verified JWT access token and new refresh token.
@@ -314,7 +314,7 @@ describe('OAuth 2.1 discovery and remote connector flow', () => {
     expect(rotated.access_token.split('.')).toHaveLength(3)
 
     const refreshedTools = await listToolNames(env, rotated.access_token)
-    expect(refreshedTools).toContain('find_option_contracts')
+    expect(refreshedTools).toContain('read_options')
   })
 
   it('never alters an explicit invalid resource or a provider-signed authorize roundtrip', async () => {

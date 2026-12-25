@@ -46,9 +46,9 @@ server's own guards decide what is admissible.
 
 ## MCP server
 
-- [MCP endpoint (Streamable HTTP)](${MCP_ENDPOINT}): Connect directly with no credential for the public tier: the site's cached snapshot quotes, catalysts, research reads and the daily brief. Its \`sign_in\` tool asks the client to start OAuth sign-in for the member tier.
-- [Member MCP endpoint (OAuth 2.1 required)](${MCP_MEMBER_ENDPOINT}): Always challenges unauthenticated callers with HTTP 401 so remote MCP connectors (Gemini web/mobile, Claude web/desktop/mobile) launch OAuth 2.1 sign-in immediately for live quotes, chains, Greeks, and research writes.
-- [Direct tastytrade MCP endpoint (1-click broker OAuth 2.1)](${MCP_TASTYTRADE_ENDPOINT}): Exposes a stateless OAuth 2.1 + DCR + PKCE S256 bridge backed by spicytrade's trusted tastytrade app so remote connectors (Claude, Gemini web/mobile) connect in one click with zero D1 token storage, presenting a 15-minute tastytrade JWT access token per request for account reads and guarded order placement.
+- [Public Read-Only MCP endpoint (Free, 4 tools)](${MCP_ENDPOINT}): Connect directly with no credential for public snapshot quotes, IV metrics, price history, SEC filings, fundamentals, short interest, catalysts, and the daily brief (\`read_market\`, \`research_symbol\`, \`read_brief\`, \`search_symbols\`). Zero order tools; not financial advice.
+- [Member MCP endpoint (OAuth 2.1 required)](${MCP_MEMBER_ENDPOINT}): Launches OAuth 2.1 sign-in for live broker quotes, option chains, Greeks, and research writes.
+- [Direct tastytrade MCP endpoint (1-click broker OAuth 2.1)](${MCP_TASTYTRADE_ENDPOINT}): Stateless OAuth 2.1 + DCR + PKCE S256 bridge with zero D1 token storage. Free tier includes 1-account read-only brokerage access (6 tools); Pro ($10/mo or $99/yr, 14-day free trial) adds multi-broker, multi-account, and guarded order execution (9 tools).
 - [Connect in the current agent](${CONNECT_GUIDE_URL}): Follow this guide to install the local \`spicytrade\` command and approve browser authorization without launching a new agent. The agent then calls tools from its own shell. The command keeps credentials in the OS keyring; no agent configuration holds a credential.
 - [Local command installer](${INSTALL_SCRIPT_URL}): Use \`--connector-only\` for agent-driven onboarding. Manual terminal setup remains available.
 - [OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_PATH}`)}): How an HTTP MCP client discovers sign-in for \`${MCP_PATH}\`.

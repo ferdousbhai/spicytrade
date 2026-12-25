@@ -434,7 +434,7 @@ describe('the skill that tells an agent about spicytrade', () => {
     expect(firstOut.endsWith(AGENTS_CAN_USE_IT)).toBe(true)
     // The connection was verified by reading the account the way an agent will: one tool call
     // straight to the Worker, carrying a freshly minted broker token.
-    expect(toolCalls(worker.calls)).toEqual([{ brokerToken: MINTED_ACCESS_TOKEN, name: 'read_account_snapshot' }])
+    expect(toolCalls(worker.calls)).toEqual([{ brokerToken: MINTED_ACCESS_TOKEN, name: 'read_account' }])
 
     const skill = await readFile(skillFile(machine, 'claude'), 'utf8')
     expect(skill).toMatch(/^---\nname: spicytrade\ndescription: \S.*\n---\n/)
@@ -1024,7 +1024,7 @@ describe('connecting from the current agent without a terminal', () => {
     }
     expect(createHash('sha256').update(signIn.codeVerifier).digest('base64url')).toBe(approval.searchParams.get('challenge'))
     // The snapshot is the last thing asked of the Worker, by the new sign-in and a minted token.
-    expect(toolCalls(worker.calls)).toEqual([{ brokerToken: MINTED_ACCESS_TOKEN, name: 'read_account_snapshot' }])
+    expect(toolCalls(worker.calls)).toEqual([{ brokerToken: MINTED_ACCESS_TOKEN, name: 'read_account' }])
     expect(worker.calls.at(-1)?.headers.authorization).toBe(`Bearer ${NEW_TOKEN}`)
     for (const secret of [NEW_TOKEN, APP_REFRESH_TOKEN, MINTED_ACCESS_TOKEN, signIn.codeVerifier]) expect(JSON.stringify(cli.output())).not.toContain(secret)
     expect(await readFile(join(machine.bin, 'store', 'tastytrade_app-refresh-token'), 'utf8')).toBe(APP_REFRESH_TOKEN)

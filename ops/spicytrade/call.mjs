@@ -40,10 +40,10 @@ import { tokenRetiresAt, UPSTREAM_TIMEOUT_MS } from './token-refresh.mjs'
  */
 const MAYBE_DONE = 'spicytrade did not finish answering, so this request may or may not have gone through. Check whether'
   + ' it took effect before trying again.'
-/** In place of that for the brokerage tools -- the only ones that can place, replace or cancel an order. */
+/** In place of that for the order tools -- the only ones that can place, replace or cancel an order. */
 const MAYBE_ORDERED = 'spicytrade did not finish answering, so this order may already have been placed, replaced or cancelled.'
-  + ` Check working orders and positions with \`${cliCommand('call read_account_snapshot')}\` before trying again.`
-const BROKERAGE_TOOL = /brokerage/
+  + ` Check working orders and positions with \`${cliCommand('call read_account')}\` before trying again.`
+const ORDER_TOOL = /order/
 
 /**
  * Transport failures that happen before a request leaves this computer: nothing reached the
@@ -384,7 +384,7 @@ export async function callTool(name, args = {}, { broker: selectedBroker } = {})
     // Only a tool the Worker declares read-only is safe to try again; when that cannot be asked
     // either, the cautious answer stands.
     if (mayHaveHappened && !await listTools(bearer).then((tools) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint === true, () => false)) {
-      throw new CliFailure(BROKERAGE_TOOL.test(name) ? MAYBE_ORDERED : MAYBE_DONE)
+      throw new CliFailure(ORDER_TOOL.test(name) ? MAYBE_ORDERED : MAYBE_DONE)
     }
     throw new CliFailure(describeFailure(error, soleBroker?.credential.kind, soleBroker?.broker))
   }

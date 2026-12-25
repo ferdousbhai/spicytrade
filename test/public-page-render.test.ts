@@ -67,7 +67,7 @@ describe('symbol page', () => {
     expect(text).toContain('IV percentile81')
     expect(text).toContain('Price$191.68')
     expect(text).toContain('Payoff calculator')
-    expect(text).toContain('preview_brokerage_order')
+    expect(text).toContain('preview_order')
     expect(text).toContain('Sep 22, 2026 · investor day · estimated · Pre-market')
     expect(text).toContain('Not financial advice.')
     expect(hrefs(container)).toEqual(expect.arrayContaining([

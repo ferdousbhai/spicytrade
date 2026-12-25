@@ -63,8 +63,8 @@ describe('brief Atom feed and MCP discovery metadata', () => {
     expect(manifest.name).toBe(card.name)
     expect(manifest.description.length).toBeLessThanOrEqual(100)
     expect(manifest.remotes).toEqual([
-      { type: 'streamable-http', url: 'https://spicy.trade/mcp/tastytrade' },
       { type: 'streamable-http', url: 'https://spicy.trade/mcp' },
+      { type: 'streamable-http', url: 'https://spicy.trade/mcp/tastytrade' },
     ])
   })
 })

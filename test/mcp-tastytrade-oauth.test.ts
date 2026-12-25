@@ -306,17 +306,16 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     setTastytradeJwksFetcher(async () => ({ keys: [edKey1.jwk] }))
     setBrokerApi(stubBroker())
 
-    // 1. Unlinked direct tastytrade caller gets Free read-only (1 account, no order tools) + /pricing CTA even with `read trade` scope.
+    // 1. Unlinked direct tastytrade caller gets Free read-only (6 tools, 1 account, no order tools) + /pricing CTA even with `read trade` scope.
     const unlinkedTradeToken = await signTastytradeToken(edKey1, { scope: 'read trade accounts:5WW00001:owner', sub: 'tt-free-unlinked' })
     const freeToolsPayload = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, unlinkedTradeToken), env, executionContext))
     const freeNames: string[] = freeToolsPayload.result.tools.map((tool: { name: string }) => tool.name)
-    expect(freeNames).toContain('read_account_snapshot')
-    expect(freeNames).toContain('read_account_history')
-    expect(freeNames).toContain('read_instrument_quotes')
+    expect([...freeNames].sort()).toEqual([
+      'read_account', 'read_brief', 'read_market', 'read_options', 'research_symbol', 'search_symbols',
+    ])
     for (const withheld of [
-      'preview_brokerage_order', 'place_brokerage_order', 'cancel_brokerage_order',
-      'reconcile_brokerage_action', 'remember_symbols', 'record_catalysts', 'record_evidence',
-      'manage_watchlist', 'sign_in',
+      'preview_order', 'place_order', 'manage_order',
+      'remember_symbols', 'record_catalysts', 'record_evidence', 'manage_watchlist',
     ]) {
       expect(freeNames).not.toContain(withheld)
     }
@@ -330,7 +329,7 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     expect(initFree.result.instructions).toContain('https://spicy.trade/pricing')
     expect(initFree.result.instructions.length).toBeLessThanOrEqual(1_500)
 
-    // 2. Linked Pro member with `read trade` scope gets all 20 tools including guarded order execution.
+    // 2. Linked Pro member with `read trade` scope gets all 9 tools including guarded order execution.
     seedMember(store, 'pro-tt-member', 'pro-tt@example.com')
     await store.database.prepare(
       `INSERT INTO member_subscriptions (user_id, plan, interval, status, trial_used, created_at, updated_at)
@@ -341,21 +340,16 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     const tradeToken = await signTastytradeToken(edKey1, { scope: 'read trade accounts:5WW00001:owner', sub: 'tt-pro-linked' })
     const tradeToolsPayload = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, tradeToken), env, executionContext))
     const tradeNames: string[] = tradeToolsPayload.result.tools.map((tool: { name: string }) => tool.name)
-    for (const expected of [
-      'read_account_snapshot', 'read_account_history', 'read_instrument_quotes',
-      'read_market_metrics', 'find_option_contracts', 'read_option_greeks', 'search_symbols',
-      'read_price_history', 'read_catalysts', 'read_daily_brief', 'read_watchlist',
-      'preview_brokerage_order', 'place_brokerage_order', 'cancel_brokerage_order',
-      'reconcile_brokerage_action',
-    ]) {
-      expect(tradeNames).toContain(expected)
-    }
-    for (const withheld of ['sign_in', 'remember_symbols', 'record_catalysts', 'record_evidence', 'manage_watchlist']) {
+    expect([...tradeNames].sort()).toEqual([
+      'manage_order', 'place_order', 'preview_order',
+      'read_account', 'read_brief', 'read_market', 'read_options', 'research_symbol', 'search_symbols',
+    ])
+    for (const withheld of ['remember_symbols', 'record_catalysts', 'record_evidence', 'manage_watchlist']) {
       expect(tradeNames).not.toContain(withheld)
     }
     // Watchlist remains the public source-neutral index, never the owner provenance tool.
-    const watchlistTool = tradeToolsPayload.result.tools.find((tool: { name: string }) => tool.name === 'read_watchlist')
-    expect(JSON.stringify(watchlistTool?.inputSchema)).not.toContain('symbol')
+    const briefTool = tradeToolsPayload.result.tools.find((tool: { name: string }) => tool.name === 'read_brief')
+    expect(JSON.stringify(briefTool?.description)).not.toContain('provenance')
 
     const initTrade = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest({
       id: 2,
@@ -370,13 +364,12 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     const readOnlyToken = await signTastytradeToken(edKey1, { scope: 'read accounts:5WW00001:owner', sub: 'tt-pro-linked' })
     const readToolsPayload = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, readOnlyToken), env, executionContext))
     const readNames: string[] = readToolsPayload.result.tools.map((tool: { name: string }) => tool.name)
-    expect(readNames).toContain('read_account_snapshot')
-    expect(readNames).toContain('read_account_history')
-    expect(readNames).toContain('read_instrument_quotes')
+    expect([...readNames].sort()).toEqual([
+      'read_account', 'read_brief', 'read_market', 'read_options', 'research_symbol', 'search_symbols',
+    ])
     for (const withheld of [
-      'preview_brokerage_order', 'place_brokerage_order', 'cancel_brokerage_order',
-      'reconcile_brokerage_action', 'remember_symbols', 'record_catalysts', 'record_evidence',
-      'manage_watchlist', 'sign_in',
+      'preview_order', 'place_order', 'manage_order',
+      'remember_symbols', 'record_catalysts', 'record_evidence', 'manage_watchlist',
     ]) {
       expect(readNames).not.toContain(withheld)
     }
@@ -409,7 +402,7 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
 
     const verifiedToken = await signTastytradeToken(edKey1)
     const snapshotResponse = await handleMcpRequest(tastytradeMcpRequest(
-      { id: 10, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['balances'] }, name: 'read_account_snapshot' } },
+      { id: 10, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['balances'] }, name: 'read_account' } },
       verifiedToken,
       {
         'X-Spicy-Trade-Broker': 'tastytrade',
@@ -665,7 +658,7 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
     ))
     setBrokerApi(broker)
     const snapshot = await handleMcpRequest(tastytradeMcpRequest(
-      { id: 20, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['balances'] }, name: 'read_account_snapshot' } },
+      { id: 20, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['balances'] }, name: 'read_account' } },
       tokenBody.access_token,
     ), env, executionContext)
     expect(snapshot.status).toBe(200)

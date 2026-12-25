@@ -95,26 +95,18 @@ describe('MCP bearer authentication', () => {
     }
   })
 
-  it('serves a caller who presented nothing, from the public tier', async () => {
+  it('serves a caller who presented nothing, from the 4-tool public read-only tier', async () => {
     const { env, store } = await ownerHarness()
     try {
       const names = await listToolNames(env)
-
-      // The reads that cost nothing per call, plus quotes from the website's cached snapshot.
-      for (const offered of ['read_instrument_quotes', 'read_price_history', 'read_catalysts', 'read_watchlist']) {
-        expect(names).toContain(offered)
-      }
-      // Search is offered: the website already resolves names anonymously, and a name that
-      // resolves joins the tracked universe for every later visitor.
-      expect(names).toContain('search_symbols')
+      expect([...names].sort()).toEqual([
+        'read_brief', 'read_market', 'research_symbol', 'search_symbols',
+      ])
       // Nothing that spends a per-call broker request, writes to shared state, mutates an
-      // account, or is owner-only. A destructive tool that could only ever refuse is worse than
-      // absent, so placement is withheld rather than advertised and rejected.
+      // account, or is owner-only.
       for (const withheld of [
-        'find_option_contracts', 'read_option_greeks', 'remember_symbols',
-        'list_brokerage_accounts', 'read_account_history', 'read_account_snapshot',
-        'place_brokerage_order', 'cancel_brokerage_order',
-        'record_catalysts', 'record_evidence',
+        'read_options', 'read_account', 'preview_order', 'place_order', 'manage_order',
+        'remember_symbols', 'record_catalysts', 'record_evidence', 'manage_watchlist', 'sign_in',
       ]) {
         expect(names).not.toContain(withheld)
       }
@@ -123,46 +115,14 @@ describe('MCP bearer authentication', () => {
     }
   })
 
-  it('offers sign_in to a caller who presented nothing, and only to them', async () => {
+  it('never challenges anonymous public-tier /mcp calls and omits sign_in', async () => {
     const { env, store, token } = await harness('member@example.com')
     try {
-      expect(await listToolNames(env)).toContain('sign_in')
-      // Signed in, there is nothing left for it to start.
+      expect(await listToolNames(env)).not.toContain('sign_in')
       expect(await listToolNames(env, token)).not.toContain('sign_in')
-    } finally {
-      store.close()
-    }
-  })
-
-  it('answers sign_in with the challenge that starts a client\'s OAuth flow', async () => {
-    const { env, store } = await ownerHarness()
-    try {
-      const call = { id: 7, jsonrpc: '2.0' as const, method: 'tools/call', params: { arguments: {}, name: 'sign_in' } }
-      for (const body of [call, [call]]) {
-        // SAFETY: `mcpRequest` serialises whatever it is given; a batch is a valid JSON-RPC body.
-        const response = await handleMcpRequest(mcpRequest(body as typeof call), env, executionContext)
-        expect(response.status).toBe(401)
-        // The discovery document is what lets a client begin without any other configuration.
-        expect(response.headers.get('WWW-Authenticate')).toContain('resource_metadata="https://spicy.trade/.well-known/oauth-protected-resource/mcp"')
-      }
-      // Every other public-tier call is still served, unchallenged.
-      const other = await handleMcpRequest(mcpRequest({
-        id: 8, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'sign_in_later' },
-      }), env, executionContext)
-      expect(other.status).toBe(200)
-      expect(other.headers.get('WWW-Authenticate')).toBeNull()
-    } finally {
-      store.close()
-    }
-  })
-
-  it('never challenges a signed-in caller who names sign_in', async () => {
-    const { env, store, token } = await harness('member@example.com')
-    try {
       const response = await handleMcpRequest(mcpRequest({
         id: 9, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'sign_in' },
       }, token), env, executionContext)
-      // Not registered for them, so it is an unknown tool -- not a reason to sign in again.
       expect(response.status).toBe(200)
       expect(response.headers.get('WWW-Authenticate')).toBeNull()
     } finally {
@@ -208,23 +168,21 @@ describe('MCP tool surface', () => {
 
       const names = await listToolNames(env, token)
 
-      // The market reads are enumerated by hand here and in `mcp.ts`, and twice now a factory
-      // has been added to the research run's bundle and forgotten on this surface -- most
-      // recently `read_price_history`, which left a connected agent with no historical read at
-      // all while every "right now" tool worked. Naming them is what makes that omission fail.
-      for (const expected of [
-        'read_market_metrics', 'read_instrument_quotes', 'search_symbols',
-        'find_option_contracts', 'read_catalysts', 'read_daily_brief', 'read_watchlist',
-        'read_price_history', 'read_option_greeks', 'remember_symbols',
-        'list_brokerage_accounts',
-        'place_brokerage_order',
-        'cancel_brokerage_order',
-        'reconcile_brokerage_action',
+      expect([...names].sort()).toEqual([
+        'manage_order',
+        'manage_watchlist',
+        'place_order',
+        'preview_order',
+        'read_account',
+        'read_brief',
+        'read_market',
+        'read_options',
         'record_catalysts',
         'record_evidence',
-      ]) {
-        expect(names).toContain(expected)
-      }
+        'remember_symbols',
+        'research_symbol',
+        'search_symbols',
+      ])
       // The draft/confirm ceremony is gone: placement is one guarded tool and there is no
       // pending-action surface left to confirm or resolve against.
       expect(names.join(' ')).not.toMatch(/confirm|prepare_brokerage/)
@@ -253,10 +211,9 @@ describe('MCP tool tiers', () => {
 
   const OWNER_ONLY = ['manage_watchlist']
   const TRADE_TOOLS = [
-    'preview_brokerage_order',
-    'place_brokerage_order',
-    'cancel_brokerage_order',
-    'reconcile_brokerage_action',
+    'preview_order',
+    'place_order',
+    'manage_order',
   ]
 
   function seedProMember(store: SqliteD1Store, userId = 'member-1', status: 'active' | 'trialing' = 'active') {
@@ -315,8 +272,8 @@ describe('MCP tool tiers', () => {
     const keyedEnv = { ...env, BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-32' }
     const names = await toolNames(token, store.database)
     for (const expected of [
-      'read_market_metrics', 'find_option_contracts', 'read_watchlist',
-      'list_brokerage_accounts', 'read_account_snapshot', 'read_account_history',
+      'read_market', 'research_symbol', 'read_brief', 'search_symbols',
+      'read_options', 'read_account',
       'remember_symbols', 'record_catalysts', 'record_evidence',
     ]) {
       expect(names).toContain(expected)
@@ -333,16 +290,16 @@ describe('MCP tool tiers', () => {
     try {
       // >1 attached broker on Free tier refuses with /pricing upgrade message
       const multiBrokerReq = mcpRequest({
-        id: 70, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'list_brokerage_accounts' },
+        id: 70, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['accounts'] }, name: 'read_account' },
       }, token)
       multiBrokerReq.headers.set('X-Spicy-Trade-Brokers', JSON.stringify({ alpaca: 'tok-a', tastytrade: 'tok-t' }))
       const multiRes = await mcpPayload(await handleMcpRequest(multiBrokerReq, keyedEnv, executionContext))
       expect(multiRes.result.isError).toBe(true)
       expect(multiRes.result.content[0].text).toContain('/pricing')
 
-      // 1 broker attached: list_brokerage_accounts returns both open handles
+      // 1 broker attached: read_account (include: ['accounts']) returns both open handles
       const listReq = mcpRequest({
-        id: 71, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'list_brokerage_accounts' },
+        id: 71, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['accounts'] }, name: 'read_account' },
       }, token)
       listReq.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
       listReq.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
@@ -353,7 +310,7 @@ describe('MCP tool tiers', () => {
 
       // Omitting account when >1 open accounts exist explains /pricing on Free
       const snapOmittedReq = mcpRequest({
-        id: 72, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'read_account_snapshot' },
+        id: 72, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'read_account' },
       }, token)
       snapOmittedReq.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
       snapOmittedReq.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
@@ -363,7 +320,7 @@ describe('MCP tool tiers', () => {
 
       // Targeting the 1st account works on Free
       const snapFirstReq = mcpRequest({
-        id: 73, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { account: listed.accounts[0].account }, name: 'read_account_snapshot' },
+        id: 73, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { account: listed.accounts[0].account }, name: 'read_account' },
       }, token)
       snapFirstReq.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
       snapFirstReq.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
@@ -373,7 +330,7 @@ describe('MCP tool tiers', () => {
 
       // Targeting the 2nd account refuses with /pricing on Free
       const snapSecondReq = mcpRequest({
-        id: 74, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { account: listed.accounts[1].account }, name: 'read_account_snapshot' },
+        id: 74, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { account: listed.accounts[1].account }, name: 'read_account' },
       }, token)
       snapSecondReq.headers.set('X-Spicy-Trade-Broker', 'tastytrade')
       snapSecondReq.headers.set('X-Spicy-Trade-Broker-Token', 'tok-t')
@@ -392,7 +349,8 @@ describe('MCP tool tiers', () => {
     const keyedEnv = { ...env, BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-32' }
     const names = await toolNames(token, store.database)
     for (const expected of [
-      'read_market_metrics', 'find_option_contracts', 'read_watchlist',
+      'read_market', 'research_symbol', 'read_brief', 'search_symbols',
+      'read_options', 'read_account',
       'remember_symbols', 'record_catalysts', 'record_evidence',
       ...TRADE_TOOLS,
     ]) {
@@ -409,9 +367,9 @@ describe('MCP tool tiers', () => {
     })
     try {
       const multiHeader = JSON.stringify({ alpaca: 'tok-a', tastytrade: 'tok-t' })
-      // Unified multi-broker list_brokerage_accounts merges both brokers
+      // Unified multi-broker read_account (include: ['accounts']) merges both brokers
       const listReq = mcpRequest({
-        id: 80, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'list_brokerage_accounts' },
+        id: 80, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['accounts'] }, name: 'read_account' },
       }, token)
       listReq.headers.set('X-Spicy-Trade-Brokers', multiHeader)
       const listRes = await mcpPayload(await handleMcpRequest(listReq, keyedEnv, executionContext))
@@ -422,7 +380,7 @@ describe('MCP tool tiers', () => {
 
       // Ambiguous snapshot without broker names connected brokers cleanly
       const ambiguousReq = mcpRequest({
-        id: 81, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'read_account_snapshot' },
+        id: 81, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'read_account' },
       }, token)
       ambiguousReq.headers.set('X-Spicy-Trade-Brokers', multiHeader)
       const ambiguous = await mcpPayload(await handleMcpRequest(ambiguousReq, keyedEnv, executionContext))
@@ -431,7 +389,7 @@ describe('MCP tool tiers', () => {
 
       // Targeting Alpaca via `broker` succeeds
       const alpacaReq = mcpRequest({
-        id: 82, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { broker: 'alpaca' }, name: 'read_account_snapshot' },
+        id: 82, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { broker: 'alpaca' }, name: 'read_account' },
       }, token)
       alpacaReq.headers.set('X-Spicy-Trade-Brokers', multiHeader)
       const alpacaSnap = await mcpPayload(await handleMcpRequest(alpacaReq, keyedEnv, executionContext))
@@ -447,7 +405,7 @@ describe('MCP tool tiers', () => {
         id: 83,
         jsonrpc: '2.0',
         method: 'tools/call',
-        params: { arguments: { account: secondTt.account, broker: 'tastytrade' }, name: 'read_account_snapshot' },
+        params: { arguments: { account: secondTt.account, broker: 'tastytrade' }, name: 'read_account' },
       }, token)
       ttSecondReq.headers.set('X-Spicy-Trade-Brokers', multiHeader)
       const ttSecond = await mcpPayload(await handleMcpRequest(ttSecondReq, keyedEnv, executionContext))
@@ -501,14 +459,14 @@ describe('MCP tool tiers', () => {
 })
 
 describe('watchlist provenance', () => {
-  async function readWatchlistSchema(token: string | undefined, env: { DB: D1Database }) {
+  async function readBriefTool(token: string | undefined, env: { DB: D1Database }) {
     const tools = await listTools(env, token)
-    return tools.find((tool) => tool.name === 'read_watchlist')?.inputSchema
+    return tools.find((tool) => tool.name === 'read_brief')
   }
 
   async function askForProvenance(token: string | undefined, env: { DB: D1Database }) {
     const called = await handleMcpRequest(mcpRequest({
-      id: 41, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { symbol: 'NVDA' }, name: 'read_watchlist' },
+      id: 41, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { symbol: 'NVDA', view: 'watchlist' }, name: 'read_brief' },
     }, token), env, executionContext)
     return z.object({
       result: z.object({ content: z.array(z.object({ text: z.string() })), isError: z.boolean().optional() }),
@@ -520,12 +478,10 @@ describe('watchlist provenance', () => {
     setBrokerApi(stubBroker())
     try {
       for (const caller of [token, undefined]) {
-        // Absent from the schema rather than present and refused...
-        expect(JSON.stringify(await readWatchlistSchema(caller, env))).not.toContain('symbol')
-        // ...and a call that names one anyway is rejected before it reaches the store.
+        expect(JSON.stringify(await readBriefTool(caller, env))).not.toContain('provenance')
         const result = await askForProvenance(caller, env)
         expect(result.isError).toBe(true)
-        expect(result.content[0]?.text).toContain('must NOT have additional properties')
+        expect(result.content[0]?.text).toContain('Watchlist provenance is unavailable.')
         expect(JSON.stringify(result)).not.toMatch(/seedMemberships|seedSourceIds|origin/)
       }
     } finally {
@@ -538,7 +494,7 @@ describe('watchlist provenance', () => {
     const { env, store, token } = await ownerHarness()
     setBrokerApi(stubBroker())
     try {
-      expect(JSON.stringify(await readWatchlistSchema(token, env))).toContain('symbol')
+      expect(JSON.stringify(await readBriefTool(token, env))).toContain('provenance')
     } finally {
       resetBrokerApi()
       store.close()
@@ -642,12 +598,11 @@ describe('MCP tool annotations', () => {
 
       const byName = new Map(tools.map((tool) => [tool.name, tool.annotations]))
       // Placing twice places two orders. This is the annotation that matters most.
-      expect(byName.get('place_brokerage_order')).toMatchObject({
+      expect(byName.get('place_order')).toMatchObject({
         destructiveHint: true, idempotentHint: false, readOnlyHint: false,
       })
-      // Cancelling is destructive but safe to repeat, which is what a client needs to know
-      // after an ambiguous result.
-      expect(byName.get('cancel_brokerage_order')).toMatchObject({
+      // Cancelling or reconciling is idempotent; carries the stricter destructive hint.
+      expect(byName.get('manage_order')).toMatchObject({
         destructiveHint: true, idempotentHint: true, readOnlyHint: false,
       })
       // Additive, and that distinction is the reason it is a member tool at all.
@@ -663,9 +618,11 @@ describe('MCP tool annotations', () => {
       expect(byName.get('search_symbols')).toMatchObject({
         destructiveHint: false, idempotentHint: true, openWorldHint: true, readOnlyHint: false,
       })
-      // Reads must never be advertised as writes.
-      for (const readOnly of ['read_market_metrics', 'find_option_contracts', 'read_watchlist']) {
-        expect(byName.get(readOnly)).toMatchObject({ readOnlyHint: true })
+      // Reads must never be advertised as writes, and carry explicit false destructive hints.
+      for (const readOnly of ['read_market', 'research_symbol', 'read_brief', 'read_options', 'read_account', 'preview_order']) {
+        expect(byName.get(readOnly)).toMatchObject({
+          destructiveHint: false, idempotentHint: true, readOnlyHint: true,
+        })
       }
     } finally {
       resetBrokerApi()
@@ -853,15 +810,14 @@ describe('MCP surface budget', () => {
 
       // A closed set of strings is an `enum`. The `anyOf` of `const` branches a union of literals
       // emits means the same thing at three times the characters, on every model call.
-      const history = tools.find((tool) => tool.name === 'read_account_history')
-      expect(JSON.stringify(history)).toContain('"enum":["transactions","orders"]')
-      const snapshot = tools.find((tool) => tool.name === 'read_account_snapshot')
-      expect(JSON.stringify(snapshot)).toContain('"enum":["balances","positions","orders"]')
-      // The `const`s that remain are discriminators of object unions -- an order kind, a
-      // watchlist action -- where the branches differ by more than one value.
+      const account = tools.find((tool) => tool.name === 'read_account')
+      expect(JSON.stringify(account)).toContain('"enum":["transactions","orders"]')
+      expect(JSON.stringify(account)).toContain('"enum":["accounts","balances","positions","orders","history"]')
+      // The `const`s that remain are discriminators of object unions -- an order kind, order
+      // management action, or watchlist action -- where branches differ by more than one value.
       const constTools = tools.filter((tool) => JSON.stringify(tool).includes('"const"')).map((tool) => tool.name)
       expect([...constTools].sort()).toEqual([
-        'manage_watchlist', 'place_brokerage_order', 'preview_brokerage_order',
+        'manage_order', 'manage_watchlist', 'place_order', 'preview_order',
       ])
     } finally {
       resetBrokerApi()
@@ -878,14 +834,14 @@ describe('tool error redaction boundary', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       const called = await mcpPayload(await handleMcpRequest(mcpRequest({
-        id: 50, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'read_daily_brief' },
+        id: 50, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'read_brief' },
       }), { DB: store.database }, executionContext))
       expect(called.error).toBeUndefined()
       expect(called.result).toEqual({
-        content: [{ text: 'spicytrade could not complete read_daily_brief: TypeError', type: 'text' }],
+        content: [{ text: 'spicytrade could not complete read_brief: TypeError', type: 'text' }],
         isError: true,
       })
-      expect(logged.mock.calls).toEqual([['McpToolFailed', 'read_daily_brief', 'TypeError']])
+      expect(logged.mock.calls).toEqual([['McpToolFailed', 'read_brief', 'TypeError']])
       expect(JSON.stringify(logged.mock.calls)).not.toContain(secret)
     } finally {
       store.close()

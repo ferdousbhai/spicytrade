@@ -183,13 +183,13 @@ describe('request-scoped broker credential', () => {
     const { env, store, token } = await ownerHarness()
 
     const names = await listToolNames(env, token)
-    expect(names).toContain('read_account_history')
-    expect(names).toContain('read_account_snapshot')
-    expect(names).toContain('place_brokerage_order')
+    expect(names).toContain('read_account')
+    expect(names).toContain('read_options')
+    expect(names).toContain('place_order')
 
     const called = await mcpPayload(await handleMcpRequest(
       mcpRequest({
-        id: 2, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { type: 'orders' }, name: 'read_account_history' },
+        id: 2, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { history: { type: 'orders' } }, name: 'read_account' },
       }, token),
       env,
       executionContext,

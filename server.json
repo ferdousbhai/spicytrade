@@ -2,21 +2,21 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "trade.spicy/mcp",
   "title": "SpicyTrade",
-  "description": "Options research, live Greeks, and guarded brokerage MCP for tastytrade and Alpaca.",
+  "description": "Options research, SEC filings, IV metrics (/mcp) and direct brokerage OAuth. Not financial advice.",
   "websiteUrl": "https://spicy.trade",
   "repository": {
     "url": "https://github.com/ferdousbhai/spicytrade",
     "source": "github"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://spicy.trade/mcp/tastytrade"
+      "url": "https://spicy.trade/mcp"
     },
     {
       "type": "streamable-http",
-      "url": "https://spicy.trade/mcp"
+      "url": "https://spicy.trade/mcp/tastytrade"
     }
   ]
 }

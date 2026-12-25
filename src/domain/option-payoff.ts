@@ -179,5 +179,5 @@ export function agentEvaluationPrompt(
         : kind === 'long_call'
           ? `a ${longStrike} long call`
           : `a ${longStrike} long put`
-  return `Using spicytrade, check live quotes, IV metrics, option chains, and catalysts for ${symbol}, evaluate ${structure}, and run preview_brokerage_order before placing anything.`
+  return `Using spicytrade, check live quotes, IV metrics, option chains, and catalysts for ${symbol}, evaluate ${structure}, and run preview_order before placing anything.`
 }

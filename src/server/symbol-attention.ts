@@ -32,23 +32,17 @@ const AttentionParametersSchema = z.object({
 /**
  * The tools whose calls count as attention on a symbol, named rather than inferred.
  *
- * `read_watchlist` is deliberately absent: it answers with the whole universe, and treating that
- * as attention on each name would turn one call into a sweep. So is `search_symbols`: its `query`
- * is free text -- a prefix or a company name as often as a ticker -- and reading "APPLE" or "NV"
- * as a symbol would buy a search for a name nobody looked at. Everything here names a symbol the
- * caller chose to look at.
+ * `read_brief` is deliberately absent: `view: "watchlist"` answers with the whole universe, and
+ * treating that as attention on each name would turn one call into a sweep. So is `search_symbols`:
+ * its `query` is free text -- a prefix or a company name as often as a ticker -- and reading
+ * "APPLE" or "NV" as a symbol would buy a search for a name nobody looked at. Everything here names
+ * a symbol the caller chose to look at.
  */
 const ATTENTION_TOOLS = new Set([
-  'find_option_contracts',
-  'read_catalysts',
-  'read_fundamentals',
-  'read_instrument_quotes',
-  'read_market_metrics',
-  'read_option_greeks',
-  'read_positioning',
-  'read_price_history',
-  'read_sec_filings',
+  'read_market',
+  'read_options',
   'record_evidence',
+  'research_symbol',
 ])
 
 /*
@@ -83,9 +77,9 @@ export const MAX_ATTENTION_SEARCHES = 5
 
 /**
  * The slice of a tool call this reads. A tool in `ATTENTION_TOOLS` names an equity with `symbol`
- * or `symbols`, or names an option's underlying with `underlying` (`find_option_contracts`) or
- * `contracts[].underlying` (`read_option_greeks`). Every value is read as a ticker or dropped, and
- * a call carrying none of them is simply not attention on a symbol.
+ * or `symbols`, or names an option's underlying with `underlying` or `contracts[].underlying`
+ * (`read_options` / `read_market`). Every value is read as a ticker or dropped, and a call carrying
+ * none of them is simply not attention on a symbol.
  */
 export type SymbolNamingCall = z.infer<typeof AttentionParametersSchema>
 

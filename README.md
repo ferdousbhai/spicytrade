@@ -11,7 +11,9 @@ Live at [spicy.trade](https://spicy.trade/watch).
 - [Watch](https://spicy.trade/watch) is a public market table for tracked US equities and ETFs with quotes, implied-volatility metrics (IV rank, percentile, and term structure), liquidity, a catalyst calendar, and per-symbol detail. No account required.
 - Signed-in members can pin and sync their own favorite symbols.
 - [Daily brief](https://spicy.trade/brief) (with an [archive](https://spicy.trade/briefs)) publishes an options brief written automatically by an AI model in a separate private workflow. Most days it opens nothing and explains which names it reviewed and passed on. It is not personal advice.
-- MCP tools at `https://spicy.trade/mcp` work without credentials on the public tier (snapshot quotes, price history, catalysts, research reads, and the brief). Signing in adds live broker quotes, option chains, Greeks, and research writes; presenting a tastytrade credential adds account reads and guarded order placement.
+- **Two MCP versions:**
+  - **Read-Only Free (`https://spicy.trade/mcp`, 4 tools, no login):** public snapshot quotes, IV metrics, Yahoo price history + technical studies, SEC EDGAR financials & filings, short interest/insiders, catalysts, and the daily brief (`read_market`, `research_symbol`, `read_brief`, `search_symbols`). Zero order tools; built for public AI directories.
+  - **Brokerage & Guarded Trading (`https://spicy.trade/mcp/tastytrade` + local CLI):** direct OAuth 2.1 to your brokerage(s) with zero token custody. Free covers 1 broker / 1 account read-only (6 tools: adds `read_options` and `read_account`); Pro (`$10/mo` or `$99/yr`, 14-day free trial at [spicy.trade/pricing](https://spicy.trade/pricing)) adds multi-broker, multi-account, and guarded defined-risk order execution (9 tools: adds `preview_order`, `place_order`, `manage_order`).
 - The local `spicytrade` CLI (`spicytrade tools`, `spicytrade call`, `spicytrade guide`) runs in your agent's shell. It keeps your broker credential in the OS keyring, mints a short-lived access token (cached in the keyring until near expiry), and attaches it per request. Nothing is registered with the agent; a workspace skill file tells Claude Code, Codex, or Antigravity the command is available.
 
 ## How orders stay safe
@@ -62,7 +64,7 @@ npm test && npm run lint && npm run build
 
 ## Disclaimer
 
-spicytrade is software run by an individual. It is not a broker-dealer or registered investment adviser, and nothing it shows, including the daily brief, is investment advice. Options are risky and can expire worthless. Data and AI output can be wrong. Read the [risk disclosures](https://spicy.trade/disclosures). Not affiliated with or endorsed by tastytrade.
+**Not financial advice.** spicytrade is independent software and research tooling run by SummonGhost, Inc. It is not a broker-dealer or registered investment adviser, is not paid by issuers, and nothing it shows, including the daily brief or MCP tool outputs, is investment advice or a recommendation to buy or sell any security. Options are risky and can expire worthless. Data and AI output can be wrong. Read the [risk disclosures](https://spicy.trade/disclosures). Not affiliated with or endorsed by tastytrade.
 
 ## License
 

@@ -102,7 +102,7 @@ const ThesesReadParameters = z.strictObject({
   symbol: ModelTextEquitySymbolType.describe('Filter theses and watching setups to one equity ticker.').optional(),
 })
 
-async function readThesesState(
+export async function readThesesState(
   env: AppEnv,
   params: z.infer<typeof ThesesReadParameters>,
 ) {
@@ -123,7 +123,7 @@ async function readThesesState(
 }
 
 /** The standing brief, or with `before` the archive neighbour the site's previous-brief link opens. */
-async function readDailyBriefState(env: AppEnv, before?: string): Promise<DailyBriefReadResult> {
+export async function readDailyBriefState(env: AppEnv, before?: string): Promise<DailyBriefReadResult> {
   if (!env.DB) throw new CallerVisibleError('Daily brief is unavailable.')
   // The pattern admits 2026-02-30; the archive route refuses it, and so does this.
   if (before !== undefined && !isValidIsoDate(before)) throw new CallerVisibleError('Brief date is invalid.')

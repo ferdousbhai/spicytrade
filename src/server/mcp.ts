@@ -11,21 +11,25 @@ import { type AgentTool } from '../domain/agent-tool'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { z } from 'zod'
 
-import { CancelOrderSchema, OrderPlacementSchema } from './agent-contracts'
+import { OrderPlacementSchema } from './agent-contracts'
 import { textResult, toolErrorResult } from './agent-tool-result'
-import { cancelBrokerageOrder, placeBrokerageOrder, previewBrokerageOrder } from './order-placement'
-import { createBrokerageReconciliationTool } from './brokerage-reconciliation'
+import { placeBrokerageOrder, previewBrokerageOrder } from './order-placement'
 import { createCatalystRecordTool } from './catalyst-record-tool'
 import { createSymbolEvidenceTool } from './symbol-evidence-tool'
-import { createBrokerageReadTools } from './brokerage-read-tools'
-import { createDdResearchTools } from './dd-research-tools'
+import { createSymbolSearchTool } from './brokerage-read-tools'
 import { type AppEnv } from './env'
-import { createMarketResearchTools } from './market-research-tools'
-import { createPublicMarketReadTools } from './public-market-tools'
+import { createPublicSymbolSearchTool } from './public-market-tools'
 import { noteSymbolAttention, readsSymbols, type SymbolNamingCall } from './symbol-attention'
-import { createExactOptionGreeksReadTool } from './option-greeks-tool'
-import { createResearchReadTools } from './research-read-tools'
-import { SIGN_IN_CHALLENGE_DESCRIPTION, callsSignIn, createSignInTool } from './sign-in-tool'
+import {
+  createAccountReadTool,
+  createBriefReadTool,
+  createLiveMarketTool,
+  createManageOrderTool,
+  createOptionsReadTool,
+  createPublicMarketTool,
+  createResearchSymbolTool,
+} from './mcp-tools'
+import { SIGN_IN_CHALLENGE_DESCRIPTION } from './sign-in-tool'
 import {
   PLACE_BROKERAGE_ORDER_DESCRIPTION,
   PORTFOLIO_REVIEW_PROMPT,
@@ -46,9 +50,7 @@ import {
 } from './tastytrade-oauth-verify'
 import {
   createRememberSymbolsTool,
-  createWatchlistIndexTool,
   createWatchlistManageTool,
-  createWatchlistReadTool,
 } from './watchlist-tool'
 import { type AccountAccessLimits } from './brokerage-context'
 import { readBrokerSubjectEntitlement } from './broker-subject-links'
@@ -109,30 +111,24 @@ function createSpiceMcpServer(
   )
 
   const tools: AgentTool[] = [
-    // Price history is the only historical read there is: quotes, metrics, chains and Greeks
-    // are all "right now". Without it a connected agent cannot answer how a name has moved,
-    // where it sits against its own range, or anything a study describes -- so it was left
-    // guessing on exactly the questions a trader asks first. Yahoo, not this Worker's broker
-    // quota, so it costs an anonymous caller nothing the website does not already spend.
-    ...createMarketResearchTools(),
-    // D1 reads. Already public through the website, and free of any per-call provider cost.
-    ...createResearchReadTools(env),
-    // Attention-funded fundamental, SEC filing, and positioning reads cached in D1.
-    ...createDdResearchTools(env),
-    // One name at every tier. Only the owner may ask for a symbol's provenance: it names the
-    // provider watchlists that seeded it, which are the owner's brokerage data and never public.
-    isOwner ? createWatchlistReadTool(env) : createWatchlistIndexTool(env),
-    // Quotes and metrics exist at both tiers and mean different things: an authenticated caller
-    // (member or direct tastytrade OAuth) asks the broker on every call, an anonymous one reads
-    // the website's cached snapshot. They share a name, so the tier chooses which is registered.
+    // Public read-only core (4 tools on `/mcp`): market quotes/IV/history, per-symbol DD
+    // (SEC financials, filings, positioning, catalysts), daily brief/theses/watchlist, and search.
+    hasLiveBrokerMarket
+      ? createLiveMarketTool(env)
+      : createPublicMarketTool(env, waitUntil),
+    createResearchSymbolTool(env),
+    createBriefReadTool(env, isOwner),
+    hasLiveBrokerMarket
+      ? createSymbolSearchTool(env)
+      : createPublicSymbolSearchTool(env),
+    // Authenticated brokerage reads (+2 tools = 6 tools on Free `/mcp/tastytrade`): option chains
+    // & live Greeks, and brokerage accounts/balances/positions/orders/history.
     ...(hasLiveBrokerMarket
       ? [
-        ...createBrokerageReadTools(env, credentials, accountLimits),
-        createExactOptionGreeksReadTool(env),
+        createOptionsReadTool(env),
+        createAccountReadTool(env, credentials, accountLimits),
       ]
-      // `sign_in` is the public tier's way to ask for more, so it leaves the list once a caller
-      // has authenticated: there is nothing left for it to start.
-      : [...createPublicMarketReadTools(env, waitUntil), createSignInTool()]),
+      : []),
     // Member-only shared writes: require a spicytrade member row (`userId` for evidence, and a
     // member account behind watchlist/catalyst writes), so direct tastytrade-only callers do not
     // receive them.
@@ -143,14 +139,11 @@ function createSpiceMcpServer(
         createSymbolEvidenceTool(env, caller.userId),
       ]
       : []),
-    // Placement, cancellation, and reconciliation require a trade-capable path: Pro/owner members
-    // or direct tastytrade tokens carrying the `trade` scope. Free members and read-only grants
-    // omit them rather than advertising tools that would refuse on call.
+    // Guarded order execution (+3 tools = 9 tools on Pro `/mcp/tastytrade`): preview, place, and
+    // cancel/reconcile. Free callers and read-only grants omit them rather than advertising tools
+    // that would refuse on call.
     ...(canPlaceOrders
-      ? [
-        createBrokerageReconciliationTool(env, credentials),
-        ...createOrderTools(env, credentials, waitUntil),
-      ]
+      ? createOrderTools(env, credentials, waitUntil)
       : []),
     // Removing a name from the shared watchlist is an owner act. A member is not shown a surface
     // they cannot use, so it is absent from their tool list rather than present and refused.
@@ -254,7 +247,7 @@ function createOrderTools(
         // trust boundary regardless of what the transport already checked.
         return textResult(await previewBrokerageOrder(env, params as never, credentials))
       },
-      name: 'preview_brokerage_order',
+      name: 'preview_order',
       parameters: OrderPlacementSchema,
     },
     {
@@ -268,23 +261,12 @@ function createOrderTools(
         // trust boundary regardless of what the transport already checked.
         return textResult(await placeBrokerageOrder(env, params as never, credentials, waitUntil))
       },
-      name: 'place_brokerage_order',
+      name: 'place_order',
       // The model and security boundary share one order contract; Zod refinements run again
       // before storage.
       parameters: OrderPlacementSchema,
     },
-    {
-      description: 'Cancel one working order by broker order ID. Returns confirmed cancellation, broker refusal, or an ambiguous transport status.',
-      // Destructive but idempotent: cancelling an order already cancelled changes nothing
-      // further, which is the useful thing for a client to know after an ambiguous result.
-      execute: async (params) => {
-        // Re-parsed here at the trust boundary regardless of what the transport checked.
-        const { account, broker, orderId } = CancelOrderSchema.parse(params)
-        return textResult(await cancelBrokerageOrder(env, orderId, credentials, account, broker))
-      },
-      name: 'cancel_brokerage_order',
-      parameters: CancelOrderSchema,
-    },
+    createManageOrderTool(env, credentials),
   ]
 }
 
@@ -513,7 +495,7 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
 
   // `/mcp/member` always challenges an unauthenticated caller so remote connectors that only
   // trigger OAuth on HTTP 401 (Claude, Gemini) launch sign-in immediately. `/mcp` stays open on
-  // the public tier for anonymous reads and relies on `sign_in` for on-demand OAuth.
+  // the public read-only tier (4 tools, zero auth required).
   const requiresAuth = pathname === MCP_MEMBER_PATH
   let headerCredentials: BrokerCredentialSet
   try {
@@ -525,7 +507,7 @@ export async function handleMcpRequest(request: Request, env: AppEnv, ctx: McpEx
     throw error
   }
   if (!request.headers.get('Authorization')) {
-    if (requiresAuth || await callsSignIn(request)) return authChallenge(request, SIGN_IN_CHALLENGE_DESCRIPTION)
+    if (requiresAuth) return authChallenge(request, SIGN_IN_CHALLENGE_DESCRIPTION)
     return serveMcp(request, env, ctx, ANONYMOUS_CALLER, EMPTY_CREDENTIALS)
   }
 

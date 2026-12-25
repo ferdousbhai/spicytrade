@@ -38,7 +38,7 @@ describe('llms.txt', () => {
   it('carries the MCP guide in the full version, under the index rather than a second title', () => {
     const full = llmsFullTxt()
     expect(full.startsWith(llmsTxt())).toBe(true)
-    expect(full).toContain('read_price_history')
+    expect(full).toContain('read_market')
     expect(full.match(/^# /gm)).toHaveLength(1)
   })
 })

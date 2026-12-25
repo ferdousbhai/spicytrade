@@ -46,9 +46,9 @@ const CLI = realpathSync(resolve('ops/spicytrade/spicytrade.mjs'))
  */
 const fix = (subcommand: string) => `${CLI} ${subcommand}`
 
-const MARKET_TOOL = 'read_price_history'
-const ACCOUNT_TOOL = 'read_account_snapshot'
-const ORDER_TOOL = 'place_brokerage_order'
+const MARKET_TOOL = 'read_market'
+const ACCOUNT_TOOL = 'read_account'
+const ORDER_TOOL = 'place_order'
 /** Changes something, but is not a brokerage tool. */
 const SAVING_TOOL = 'save_favorite'
 /** Declares no annotations at all, so nothing says it is safe to repeat. */
@@ -78,7 +78,7 @@ const NOT_CONNECTED = `tastytrade is not connected on this computer. Connect it 
 const SIGNED_OUT = `this computer was signed out of spicytrade (revoked under Signed-in computers). Sign in again with: ${fix('connect')}\n`
 const NETWORK_FIX = `Check the network and try again; if it keeps failing, run: ${fix('doctor')}\n`
 const MAYBE_ORDERED = 'spicytrade call: spicytrade did not finish answering, so this order may already have been placed, replaced or'
-  + ` cancelled. Check working orders and positions with \`${fix('call read_account_snapshot')}\` before trying again.\n`
+  + ` cancelled. Check working orders and positions with \`${fix('call read_account')}\` before trying again.\n`
 const MAYBE_DONE = 'spicytrade call: spicytrade did not finish answering, so this request may or may not have gone through. Check'
   + ' whether it took effect before trying again.\n'
 const MAY_HAVE_HAPPENED = /may or may not have gone through|may already have been/

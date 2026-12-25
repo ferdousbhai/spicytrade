@@ -127,6 +127,54 @@ function unavailableNote(missing: readonly string[]): string | undefined {
   return `not in the tracked universe: ${missing.join(', ')}. A signed-in caller can quote any symbol live.`
 }
 
+export async function readPublicQuotesAndMetrics(
+  env: AppEnv,
+  schedule: BackgroundScheduler,
+  symbols: readonly string[],
+) {
+  const { missing, rows, syncedAt } = selectPublicQuoteRows(await readCachedSnapshot(env, schedule), symbols)
+  return {
+    asOf: syncedAt,
+    metrics: rows.map((row) => ({
+      expectedMove30DayPercent: expectedMovePercent(row.ivIndex, THIRTY_DAY_HORIZON),
+      ivIndex: row.ivIndex,
+      ivPercentile: row.ivPercentile,
+      ivRank: row.ivRank,
+      marketCap: row.marketCap,
+      symbol: row.symbol,
+    })),
+    note: unavailableNote(missing),
+    quotes: rows.map((row) => ({
+      change: row.change,
+      changePercent: row.changePercent,
+      price: row.price,
+      symbol: row.symbol,
+    })),
+    source: 'spice-public-snapshot' as const,
+  }
+}
+
+export function createPublicSymbolSearchTool(env: AppEnv): AgentTool<typeof PublicSearchParameters> {
+  return {
+    description: 'Resolve a ticker or company name. A name that resolves joins the tracked '
+      + 'universe when the list has room, where it may later be displaced by stronger names; '
+      + '`watchlisted` in the result says whether it was kept.',
+    execute: async (params) => {
+      const { query } = params
+      const response = await servePublicSymbolSearch(
+        new Request(`${requiredOrigin(env)}/api/public-symbol-search?q=${encodeURIComponent(query)}`),
+        env,
+        edgeCache(),
+      )
+      if (response.status === 400) throw new SymbolSearchQueryError()
+      if (!response.ok && response.status !== 404) throw new PublicSymbolSearchError(response.status)
+      return textResult(SearchResultSchema.parse(await response.json()))
+    },
+    name: 'search_symbols',
+    parameters: PublicSearchParameters,
+  }
+}
+
 /** `schedule` runs the snapshot refresh past the tool's answer, exactly as the website's route does. */
 export function createPublicMarketReadTools(env: AppEnv, schedule: BackgroundScheduler): AgentTool[] {
   return [

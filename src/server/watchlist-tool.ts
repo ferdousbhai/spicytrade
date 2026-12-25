@@ -51,6 +51,18 @@ function indexResult(symbols: string[]): WatchlistReadResult {
   return { fetchedAt: new Date().toISOString(), mode: 'index', source: 'spice', status: 'ok', symbols }
 }
 
+export function publicWatchlistIndexResult(symbols: string[]): WatchlistReadResult {
+  return indexResult(symbols)
+}
+
+export async function readOwnerWatchlist(env: AppEnv, symbol?: string): Promise<WatchlistReadResult> {
+  return readWatchlist(env, symbol)
+}
+
+export async function readPublicWatchlistIndex(env: AppEnv): Promise<WatchlistReadResult> {
+  return indexResult((await loadStoredPublicMarketUniverse(env)).symbols)
+}
+
 async function readWatchlist(env: AppEnv, symbol?: string): Promise<WatchlistReadResult> {
   // The owner's index: the maintained list itself, including names held back from readers.
   if (!symbol) return indexResult((await readInternalWatchlist(env)).map((item) => item.symbol))

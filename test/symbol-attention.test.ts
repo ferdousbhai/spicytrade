@@ -99,8 +99,8 @@ describe('symbol attention', () => {
   it('does not treat a free-text symbol search as attention on a symbol', () => {
     // A query is a prefix or a company name as often as a ticker; "APPLE" is not AAPL.
     expect(readsSymbols('search_symbols')).toBe(false)
-    expect(readsSymbols('find_option_contracts')).toBe(true)
-    expect(readsSymbols('read_option_greeks')).toBe(true)
+    expect(readsSymbols('read_options')).toBe(true)
+    expect(readsSymbols('research_symbol')).toBe(true)
   })
 
   it('visits every name while none of them buys a search', async () => {
@@ -161,10 +161,10 @@ describe('symbol attention', () => {
   })
 
   it('does not treat the whole-universe read as attention on every name in it', () => {
-    // `read_watchlist` answers with everything; counting that as attention would turn one call
+    // `read_brief` can return the whole watchlist; counting that as attention would turn one call
     // into a search per tracked symbol, which is the opposite of following a reader.
-    expect(readsSymbols('read_watchlist')).toBe(false)
-    expect(readsSymbols('read_catalysts')).toBe(true)
-    expect(readsSymbols('read_instrument_quotes')).toBe(true)
+    expect(readsSymbols('read_brief')).toBe(false)
+    expect(readsSymbols('research_symbol')).toBe(true)
+    expect(readsSymbols('read_market')).toBe(true)
   })
 })

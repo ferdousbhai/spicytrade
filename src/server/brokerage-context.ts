@@ -72,7 +72,7 @@ export async function resolveBrokerAccountForAccess(
   if (accountHandle === undefined) {
     if (openAccounts.length > limits.maxAccounts) {
       throw new CallerVisibleError(
-        `Your brokerage has ${openAccounts.length} open accounts. SpicyTrade Free covers ${limits.maxAccounts} account in read-only mode — pass your primary account handle from list_brokerage_accounts, or upgrade to SpicyTrade Pro at ${PRICING_URL} (14-day free trial) for multi-account access and guarded trade execution.`,
+        `Your brokerage has ${openAccounts.length} open accounts. SpicyTrade Free covers ${limits.maxAccounts} account in read-only mode — pass your primary account handle from read_account (include: ["accounts"]), or upgrade to SpicyTrade Pro at ${PRICING_URL} (14-day free trial) for multi-account access and guarded trade execution.`,
       )
     }
     return { accountNumber: openAccounts[0]!.accountNumber, broker: openAccounts[0]!.broker }

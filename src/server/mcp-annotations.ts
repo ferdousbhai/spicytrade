@@ -3,8 +3,8 @@
  *
  * The defaults matter and are the cautious reading: `destructiveHint` defaults to true and
  * `idempotentHint` to false, so saying nothing describes the most dangerous possible tool.
- * Stating them is how a client learns that remembering a symbol is additive while cancelling an
- * order is not, and that placing an order twice places two orders.
+ * Stating all four hints explicitly makes read-only, additive, and destructive boundaries
+ * unambiguous for every MCP client and directory reviewer.
  *
  * These are hints. The spec is explicit that a client must treat annotations from an untrusted
  * server as untrusted, and nothing here is a control: the server's own guards decide what is
@@ -20,33 +20,25 @@ type McpToolAnnotations = ToolAnnotations & { title: string }
 
 /** A read that leaves our stores and the broker untouched. `openWorld` is about where it reads from. */
 function read(title: string, openWorld: boolean): McpToolAnnotations {
-  return { openWorldHint: openWorld, readOnlyHint: true, title }
+  return {
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: openWorld,
+    readOnlyHint: true,
+    title,
+  }
 }
 
 // `satisfies` keeps the literal keys as evidence, so `ANNOTATED_TOOL_NAMES` is the real
 // list of declared tools rather than an open dictionary that could be anything.
 const ANNOTATIONS = {
-  // Reads that reach a provider or the open web.
-  find_option_contracts: read('Find option contracts', true),
-  list_brokerage_accounts: read('List brokerage accounts', true),
-  preview_brokerage_order: read('Preview a brokerage order', true),
-  read_account_history: read('Read account history', true),
-  read_account_snapshot: read('Read the account snapshot', true),
-  read_fundamentals: read('Read SEC fundamentals', true),
-  read_instrument_quotes: read('Read quotes', true),
-  read_market_metrics: read('Read market metrics', true),
-  read_option_greeks: read('Read option Greeks', true),
-  read_positioning: read('Read short interest and insiders', true),
-  read_price_history: read('Read price history', true),
-  read_sec_filings: read('Read SEC filings', true),
-  // Reads answered entirely from spicytrade's own stores.
-  read_catalysts: read('Read catalysts', false),
-  read_daily_brief: read('Read the daily brief', false),
-  read_theses: read('Read DD theses', false),
-  read_watchlist: read('Read the watchlist', false),
-  // Answered with an authorization challenge at the HTTP layer; it changes nothing here. Its
-  // effect is the client's sign-in, which happens in the user's browser.
-  sign_in: read('Sign in', false),
+  // Public & authenticated reads.
+  preview_order: read('Preview brokerage order', true),
+  read_account: read('Read brokerage account', true),
+  read_brief: read('Read research brief', false),
+  read_market: read('Read market data', true),
+  read_options: read('Read option chain and Greeks', true),
+  research_symbol: read('Research symbol', true),
 
   // Writes.
   search_symbols: {
@@ -60,32 +52,23 @@ const ANNOTATIONS = {
     readOnlyHint: false,
     title: 'Search symbols',
   },
-  place_brokerage_order: {
+  place_order: {
     // The one tool here that spends money. Calling it twice places two orders, which is
     // precisely what `idempotentHint: false` is for.
     destructiveHint: true,
     idempotentHint: false,
     openWorldHint: true,
     readOnlyHint: false,
-    title: 'Place a brokerage order',
+    title: 'Place brokerage order',
   },
-  cancel_brokerage_order: {
-    // Destructive in that it removes a working order, but cancelling an already-cancelled
-    // order changes nothing further.
+  manage_order: {
+    // Cancelling removes a working order (destructive, idempotent); reconciling settles a
+    // quarantine against broker history (idempotent). Carries the stricter destructive hint.
     destructiveHint: true,
     idempotentHint: true,
     openWorldHint: true,
     readOnlyHint: false,
-    title: 'Cancel a brokerage order',
-  },
-  reconcile_brokerage_action: {
-    // Only settles a quarantine against what the broker already did; it never places or
-    // cancels anything.
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: true,
-    readOnlyHint: false,
-    title: 'Reconcile an ambiguous submission',
+    title: 'Cancel or reconcile order',
   },
   remember_symbols: {
     // Additive by construction: it can admit a name to the shared watchlist, never remove one.

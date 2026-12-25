@@ -371,7 +371,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
         </p>
         {owner && (
           <p className="connect-owner-note">
-            Owner tools: <code>read_watchlist</code> (provenance) and <code>manage_watchlist</code>{' '}
+            Owner tools: <code>read_brief</code> (watchlist provenance) and <code>manage_watchlist</code>{' '}
             (add or remove).
           </p>
         )}

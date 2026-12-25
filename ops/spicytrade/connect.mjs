@@ -17,7 +17,7 @@ const SnapshotSchema = z.object({ asOf: z.iso.datetime(), balances: z.object({ n
  * will read it. Nothing of the account is printed.
  */
 async function verifyAccount() {
-  const { isError, text } = await callTool('read_account_snapshot', {}, { broker: TASTYTRADE })
+  const { isError, text } = await callTool('read_account', {}, { broker: TASTYTRADE })
   let snapshot
   try {
     snapshot = isError ? undefined : SnapshotSchema.safeParse(JSON.parse(text)).data
