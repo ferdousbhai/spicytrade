@@ -433,7 +433,8 @@ function hiddenInputValue(html: string, name: string): string {
 
 describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', () => {
   it('completes DCR (Claude confidential + Gemini 6-URI + public PKCE), consent, callback, PKCE token, refresh, revoke, and MCP call with zero D1 rows', async () => {
-    const now = new Date('2026-12-24T12:00:00Z')
+    // Use live wall-clock time because step 6 verifies the signed JWT inside handleMcpRequest against Date.now().
+    const now = new Date()
     const nowSec = Math.floor(now.getTime() / 1_000)
     const issuedAccessToken = await signTastytradeToken(
       edKey1,
