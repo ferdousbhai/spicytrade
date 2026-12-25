@@ -36,6 +36,8 @@ export const MCP_TASTYTRADE_PATH = `${MCP_PATH}/tastytrade`
 export const MCP_TASTYTRADE_ENDPOINT = `${SITE_ORIGIN}${MCP_TASTYTRADE_PATH}`
 /** The guide an agent follows to connect itself, served by `src/routes/connect.guide.ts`. */
 export const CONNECT_GUIDE_URL = `${SITE_ORIGIN}/connect/guide`
+/** Public Glama MCP connector listing for the remote endpoint. */
+export const GLAMA_CONNECTOR_URL = 'https://glama.ai/mcp/connectors/trade.spicy/mcp'
 /** The local agent's installer, served from `public/install.sh`. */
 export const INSTALL_SCRIPT_URL = `${SITE_ORIGIN}/install.sh`
 

@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { SitePage } from '../components/site-page'
-import { publicPageHead } from '../domain/site'
+import { GLAMA_CONNECTOR_URL, MCP_ENDPOINT, publicPageHead } from '../domain/site'
 
 export const Route = createFileRoute('/disclosures')({
   component: DisclosuresPage,
@@ -34,6 +34,10 @@ function DisclosuresPage() {
       <section>
         <h2>No affiliation</h2>
         <p>spicytrade connects to tastytrade through tastytrade’s OAuth app program. It is not affiliated with or endorsed by tastytrade or any data provider, and your broker alone executes, clears, and reports your trades.</p>
+      </section>
+      <section>
+        <h2>MCP connector</h2>
+        <p>spicytrade serves its remote MCP endpoint at <code>{MCP_ENDPOINT}</code> and is listed on <a href={GLAMA_CONNECTOR_URL} rel="noreferrer" target="_blank">Glama</a>.</p>
       </section>
     </SitePage>
   )

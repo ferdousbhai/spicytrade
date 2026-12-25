@@ -83,5 +83,7 @@ describe('Connect screen', () => {
     expect(text).toContain('Streamable HTTP server')
     expect(text).toContain('muse mcp login spicytrade')
     expect(text).not.toMatch(/(grok|codex) mcp add/)
+    const glamaLink = screen.getByRole('link', { name: 'Glama' })
+    expect(glamaLink.getAttribute('href')).toBe('https://glama.ai/mcp/connectors/trade.spicy/mcp')
   })
 })

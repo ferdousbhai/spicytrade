@@ -18,6 +18,7 @@ import { toError } from '../domain/failure'
 import { GoogleSignInButton } from './auth-gate'
 import { CopyBlock } from './copy-block'
 import {
+  GLAMA_CONNECTOR_URL,
   INSTALL_SCRIPT_URL,
   MCP_ENDPOINT,
   MCP_MEMBER_ENDPOINT,
@@ -166,7 +167,7 @@ function useAgentTokens() {
   const loading = tokens === undefined && listError === undefined
 
   // Reports whether the token was created, so the caller can keep what the member typed when
-  // it was not — a refusal at the token cap is the case where retyping the name is wasted.
+  // it was not: a refusal at the token cap is the case where retyping the name is wasted.
   const issue = async (label: string): Promise<boolean> => {
     setPending({ kind: 'issue' })
     try {
@@ -356,6 +357,13 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
             )}
           </p>
         )}
+        <p className="connect-note">
+          MCP connector listing:{' '}
+          <a href={GLAMA_CONNECTOR_URL} rel="noreferrer" target="_blank">
+            Glama
+          </a>
+          .
+        </p>
       </section>
 
       <section className="connect-card connect-guards">
