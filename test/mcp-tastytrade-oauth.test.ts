@@ -17,6 +17,7 @@ import {
   TASTYTRADE_OAUTH_TOKEN_PATH,
 } from '../src/server/auth-constants'
 import { tastytradeCallback } from '../src/server/broker-consents'
+import { linkBrokerSubject } from '../src/server/broker-subject-links'
 import { type BrokerCredential } from '../src/server/broker-credential'
 import { type AppEnv } from '../src/server/env'
 import { handleMcpRequest } from '../src/server/mcp'
@@ -33,7 +34,7 @@ import {
 } from '../src/server/tastytrade-oauth-verify'
 import { stubBroker, tastytradeBalances } from './broker-stub'
 import { executionContext, mcpPayload, TOOLS_LIST } from './mcp-harness'
-import { migrationStore, type SqliteD1Store } from './sqlite-d1'
+import { migrationStore, seedMember, type SqliteD1Store } from './sqlite-d1'
 
 const BASE_URL = 'https://spicy.trade'
 const TASTYTRADE_URL = `${BASE_URL}/mcp/tastytrade`
@@ -228,12 +229,12 @@ describe('Tastytrade at+jwt verification and JWKS caching', () => {
     const nowSec = Math.floor(t0 / 1_000)
 
     const edToken = await signTastytradeToken(edKey1, {}, nowSec)
-    await expect(verifyTastytradeAccessToken(edToken, t0)).resolves.toEqual({ canTrade: true })
+    await expect(verifyTastytradeAccessToken(edToken, t0)).resolves.toEqual({ canTrade: true, subject: 'tt-user-42' })
     expect(fetcher).toHaveBeenCalledTimes(1)
 
     // Second call uses the isolate cache; RS256 works against the same cached key set.
     const rsaReadOnly = await signTastytradeToken(rsaKey, { scope: 'read' }, nowSec)
-    await expect(verifyTastytradeAccessToken(rsaReadOnly, t0 + 1_000)).resolves.toEqual({ canTrade: false })
+    await expect(verifyTastytradeAccessToken(rsaReadOnly, t0 + 1_000)).resolves.toEqual({ canTrade: false, subject: 'tt-user-42' })
     expect(fetcher).toHaveBeenCalledTimes(1)
 
     // Unknown kid inside the 60s rotation cooldown is refused without fetching JWKS again.
@@ -243,7 +244,7 @@ describe('Tastytrade at+jwt verification and JWKS caching', () => {
 
     // After the 60s cooldown, key rotation refreshes JWKS once and verifies the new kid.
     activeKeys = { keys: [edKey1.jwk, edKey2.jwk, rsaKey.jwk] }
-    await expect(verifyTastytradeAccessToken(rotatedToken, t0 + 61_000)).resolves.toEqual({ canTrade: true })
+    await expect(verifyTastytradeAccessToken(rotatedToken, t0 + 61_000)).resolves.toEqual({ canTrade: true, subject: 'tt-user-42' })
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
@@ -301,11 +302,43 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     expect(JSON.stringify(logged.mock.calls)).not.toContain(accessToken)
   })
 
-  it('exposes full account + guarded order tools for read+trade tokens and omits order tools for read-only tokens', async () => {
+  it('gates unlinked /mcp/tastytrade callers to Free read-only + /pricing CTA and unlocks full trade tools for linked Pro members', async () => {
     setTastytradeJwksFetcher(async () => ({ keys: [edKey1.jwk] }))
     setBrokerApi(stubBroker())
 
-    const tradeToken = await signTastytradeToken(edKey1, { scope: 'read trade accounts:5WW00001:owner' })
+    // 1. Unlinked direct tastytrade caller gets Free read-only (1 account, no order tools) + /pricing CTA even with `read trade` scope.
+    const unlinkedTradeToken = await signTastytradeToken(edKey1, { scope: 'read trade accounts:5WW00001:owner', sub: 'tt-free-unlinked' })
+    const freeToolsPayload = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, unlinkedTradeToken), env, executionContext))
+    const freeNames: string[] = freeToolsPayload.result.tools.map((tool: { name: string }) => tool.name)
+    expect(freeNames).toContain('read_account_snapshot')
+    expect(freeNames).toContain('read_account_history')
+    expect(freeNames).toContain('read_instrument_quotes')
+    for (const withheld of [
+      'preview_brokerage_order', 'place_brokerage_order', 'cancel_brokerage_order',
+      'reconcile_brokerage_action', 'remember_symbols', 'record_catalysts', 'record_evidence',
+      'manage_watchlist', 'sign_in',
+    ]) {
+      expect(freeNames).not.toContain(withheld)
+    }
+
+    const initFree = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest({
+      id: 1,
+      jsonrpc: '2.0',
+      method: 'initialize',
+      params: { capabilities: {}, clientInfo: { name: 'claude-mobile', version: '1' }, protocolVersion: '2025-06-18' },
+    }, unlinkedTradeToken), env, executionContext))
+    expect(initFree.result.instructions).toContain('https://spicy.trade/pricing')
+    expect(initFree.result.instructions.length).toBeLessThanOrEqual(1_500)
+
+    // 2. Linked Pro member with `read trade` scope gets all 20 tools including guarded order execution.
+    seedMember(store, 'pro-tt-member', 'pro-tt@example.com')
+    await store.database.prepare(
+      `INSERT INTO member_subscriptions (user_id, plan, interval, status, trial_used, created_at, updated_at)
+       VALUES ('pro-tt-member', 'pro', 'month', 'active', 1, '2026-12-25T00:00:00Z', '2026-12-25T00:00:00Z')`,
+    ).run()
+    expect(await linkBrokerSubject(env, 'tastytrade', 'tt-pro-linked', 'pro-tt-member')).toBe(true)
+
+    const tradeToken = await signTastytradeToken(edKey1, { scope: 'read trade accounts:5WW00001:owner', sub: 'tt-pro-linked' })
     const tradeToolsPayload = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, tradeToken), env, executionContext))
     const tradeNames: string[] = tradeToolsPayload.result.tools.map((tool: { name: string }) => tool.name)
     for (const expected of [
@@ -333,7 +366,8 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     expect(initTrade.result.instructions).toContain('connected directly via OAuth')
     expect(initTrade.result.instructions.length).toBeLessThanOrEqual(1_500)
 
-    const readOnlyToken = await signTastytradeToken(edKey1, { scope: 'read accounts:5WW00001:owner' })
+    // 3. Even on Pro, a read-only tastytrade grant (`scope: 'read'`) withholds order placement tools.
+    const readOnlyToken = await signTastytradeToken(edKey1, { scope: 'read accounts:5WW00001:owner', sub: 'tt-pro-linked' })
     const readToolsPayload = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, readOnlyToken), env, executionContext))
     const readNames: string[] = readToolsPayload.result.tools.map((tool: { name: string }) => tool.name)
     expect(readNames).toContain('read_account_snapshot')

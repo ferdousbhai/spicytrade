@@ -29,7 +29,7 @@ export function mcpServerCard() {
     description: SITE_DESCRIPTION,
     documentation: `${SITE_ORIGIN}/llms.txt`,
     homepage: SITE_ORIGIN,
-    name: 'io.github.ferdousbhai/spicytrade',
+    name: 'trade.spicy/mcp',
     onboarding: CONNECT_GUIDE_URL,
     repository: 'https://github.com/ferdousbhai/spicytrade',
     serverInfo: {

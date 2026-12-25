@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { BROKER_CONSENT_TTL_MS } from '../domain/broker-consent'
 import { readConsentDestination, type ConsentDestination } from '../domain/consent-destination'
 import { errorName, toError } from '../domain/failure'
-import { SITE_NAME } from '../domain/site'
+import { PRICING_URL, SITE_NAME } from '../domain/site'
+import { getAuthenticatedIdentity } from './auth'
 import {
   mcpTastytradeResourceIdentifier,
   requireProductionOrigin,
@@ -13,11 +14,13 @@ import {
   TASTYTRADE_OAUTH_TOKEN_PATH,
 } from './auth-constants'
 import { readBoundedText } from './bounded-response'
+import { extractJwtSubjectUnverified, linkBrokerSubject } from './broker-subject-links'
 import { randomBase64Url, sha256Base64Url } from './digest'
 import { type AppEnv } from './env'
 import { MAX_OAUTH_REGISTRATION_BYTES, oauthPreflightResponse } from './oauth-registration'
 import { readBoundSecret, readStoredSecret } from './secrets'
 import { createNonce, secureDocument } from './security-headers'
+import { readMemberEntitlement } from './stripe-billing'
 import {
   exchangeTastytradeAuthorizationCodeGrant,
   refreshTastytradeMemberAccess,
@@ -119,6 +122,7 @@ const PendingAuthPayloadSchema = z.strictObject({
   exp: z.number().int().positive(),
   nd: z.string().min(1),
   sc: z.enum(['read', 'read trade']),
+  uid: z.string().min(1).optional(),
 })
 
 const AuthCodePayloadSchema = z.strictObject({
@@ -128,6 +132,7 @@ const AuthCodePayloadSchema = z.strictObject({
   exp: z.number().int().positive(),
   sc: z.enum(['read', 'read trade']),
   tc: z.string().min(1),
+  uid: z.string().min(1).optional(),
 })
 
 const RefreshPayloadSchema = z.strictObject({
@@ -401,6 +406,7 @@ function htmlPage(
   main { width: 100%; max-width: 440px; background: #141418; border: 1px solid #27272a; border-radius: 14px; padding: 28px; box-sizing: border-box; }
   h1 { margin: 0 0 12px; font-size: 20px; line-height: 1.3; }
   p { margin: 0 0 14px; font-size: 14px; line-height: 1.55; color: #d4d4d8; }
+  a { color: #f87171; }
   strong { color: #fafafa; }
   .warn { background: #1f1712; border: 1px solid #52301a; border-radius: 8px; padding: 12px; color: #fed7aa; }
   .actions { display: flex; gap: 10px; margin-top: 20px; }
@@ -602,6 +608,21 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
       return htmlPage('Invalid request', '<h1>Invalid destination</h1><p>This request does not name a valid redirect destination.</p>', 400)
     }
 
+    let signedInUserId: string | undefined
+    let signedInPro = false
+    if (env.DB) {
+      try {
+        const identity = await getAuthenticatedIdentity(request, env)
+        if (identity) {
+          signedInUserId = identity.id
+          const entitlement = await readMemberEntitlement(env, { email: identity.email, userId: identity.id })
+          signedInPro = entitlement.canTrade
+        }
+      } catch {
+        // Optional session lookup: unauthenticated 1-click connect still proceeds on Free tier.
+      }
+    }
+
     const exp = now.getTime() + CONSENT_TTL_MS
     const csrfNonce = randomBase64Url(CSRF_NONCE_BYTES)
     const sealedCookie = await sealArtifact(config.masterSecret, 'cookie', COOKIE_PREFIX, {
@@ -616,16 +637,23 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
       exp,
       nd: await shortDigest(csrfNonce),
       sc: scope,
+      uid: signedInUserId,
     })
 
     const scopeCopy = scope === 'read trade'
       ? 'This grants live quotes, account balances, positions, history, and defined-risk order placement through spicytrade\'s server-side guards.'
       : 'This grants read-only live quotes, account balances, positions, and history (no order placement).'
+    const planNoticeHtml = signedInPro
+      ? '<p>Signed in to spicytrade Pro: multi-account reads and guarded order execution will activate automatically.</p>'
+      : signedInUserId
+        ? `<p>Free plan: 1 account in read-only mode. <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Upgrade to Pro</a> ($10/mo, 14-day free trial) any time for multi-account access and guarded order execution.</p>`
+        : `<p>Free includes 1 account in read-only mode. Have SpicyTrade Pro? <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Sign in on spicy.trade</a> first, then continue to unlock multi-account and guarded order execution.</p>`
 
     return htmlPage(
       'Connect tastytrade',
       `<h1>Connect tastytrade</h1>
        <p>${escapeHtml(scopeCopy)}</p>
+       ${planNoticeHtml}
        ${destinationNoticeHtml(destination)}
        <p>spicytrade never stores your tastytrade credentials. You can revoke access any time on my.tastytrade.com.</p>
        <form method="POST" action="${TASTYTRADE_OAUTH_AUTHORIZE_PATH}">
@@ -682,6 +710,7 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
     exp: tx.exp,
     nd: tx.nd,
     sc: tx.sc,
+    uid: tx.uid,
   })
   const tastytradeUrl = new URL(TASTYTRADE_AUTHORIZATION_ENDPOINT)
   tastytradeUrl.search = new URLSearchParams({
@@ -759,6 +788,7 @@ export async function handleTastytradeMcpCallback(
     exp: now.getTime() + AUTH_CODE_TTL_MS,
     sc: state.sc,
     tc: ttCode,
+    uid: state.uid,
   })
   return redirectWithParams(state.cr, { code: mcpCode, state: cookieState.cs }, true)
 }
@@ -877,6 +907,10 @@ async function handleToken(request: Request, env: AppEnv, now: Date): Promise<Re
         code: code.tc,
         redirectUri: config.tastytradeRedirectUri,
       })
+      if (code.uid) {
+        const subject = extractJwtSubjectUnverified(issued.accessToken)
+        if (subject) await linkBrokerSubject(env, 'tastytrade', subject, code.uid, now)
+      }
       const encryptedRefresh = await sealArtifact(config.masterSecret, 'refresh', REFRESH_PREFIX, {
         cid: clientDigest,
         iat: Math.floor(now.getTime() / 1_000),

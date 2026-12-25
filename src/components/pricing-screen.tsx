@@ -192,7 +192,7 @@ export function PricingScreen({
           <AlertTitle>Subscription started</AlertTitle>
           <AlertDescription>
             {isPro
-              ? 'SpicyTrade Pro is active on your account.'
+              ? 'SpicyTrade Pro is active on your account. Using Claude or Gemini mobile (/mcp/tastytrade)? Reconnect once while signed in here to unlock order execution on that connector.'
               : 'Confirming with Stripe. Reload in a moment if your plan has not updated.'}
           </AlertDescription>
         </Alert>

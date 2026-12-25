@@ -52,7 +52,7 @@ describe('brief Atom feed and MCP discovery metadata', () => {
       name: z.string(),
       transport: z.object({ endpoint: z.string(), type: z.string() }),
     }).parse(await response.json())
-    expect(card.name).toBe('io.github.ferdousbhai/spicytrade')
+    expect(card.name).toBe('trade.spicy/mcp')
     expect(card.transport).toEqual({ endpoint: 'https://spicy.trade/mcp', type: 'streamable-http' })
 
     const manifest = z.object({
@@ -62,6 +62,9 @@ describe('brief Atom feed and MCP discovery metadata', () => {
     }).parse(JSON.parse(readFileSync('server.json', 'utf8')))
     expect(manifest.name).toBe(card.name)
     expect(manifest.description.length).toBeLessThanOrEqual(100)
-    expect(manifest.remotes).toEqual([{ type: 'streamable-http', url: 'https://spicy.trade/mcp' }])
+    expect(manifest.remotes).toEqual([
+      { type: 'streamable-http', url: 'https://spicy.trade/mcp/tastytrade' },
+      { type: 'streamable-http', url: 'https://spicy.trade/mcp' },
+    ])
   })
 })

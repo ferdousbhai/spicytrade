@@ -77,6 +77,8 @@ const TastytradeClaimsSchema = z.looseObject({
 export type VerifiedTastytradeAccess = {
   /** Whether the verified token carries the `trade` scope; read-only grants omit order tools. */
   canTrade: boolean
+  /** Verified tastytrade OAuth subject (`sub`); only hashed via HMAC to resolve Pro standing. */
+  subject: string
 }
 
 export class TastytradeJwksUnavailableError extends Error {
@@ -224,7 +226,7 @@ export async function verifyTastytradeAccessToken(
   if (!parsed.success) throw new TastytradeTokenVerificationError('invalid-claims')
   const scopes = new Set(parsed.data.scope.trim().split(/\s+/).filter(Boolean))
   if (!scopes.has('read')) throw new TastytradeTokenVerificationError('missing-read-scope')
-  return { canTrade: scopes.has('trade') }
+  return { canTrade: scopes.has('trade'), subject: parsed.data.sub }
 }
 
 /** RFC 9728 Protected Resource Metadata document for `/mcp/tastytrade`. */

@@ -51,6 +51,7 @@ import {
   createWatchlistReadTool,
 } from './watchlist-tool'
 import { type AccountAccessLimits } from './brokerage-context'
+import { readBrokerSubjectEntitlement } from './broker-subject-links'
 import { jsonNoStore } from './http'
 import {
   brokerCredentialsFromHeaders,
@@ -79,7 +80,8 @@ import { errorName, toError } from '../domain/failure'
 function instructionTier(caller: McpCaller): SpiceInstructionTier {
   if (caller.kind === 'anonymous') return 'anonymous'
   if (caller.kind === 'member') return caller.entitlement.canTrade ? 'member' : 'member-free'
-  return caller.canTrade ? 'tastytrade-trade' : 'tastytrade-read'
+  if (caller.canTrade) return 'tastytrade-trade'
+  return caller.entitlement.tier === 'free' ? 'tastytrade-free' : 'tastytrade-read'
 }
 
 function createSpiceMcpServer(
@@ -92,7 +94,8 @@ function createSpiceMcpServer(
   const hasLiveBrokerMarket = caller.kind !== 'anonymous'
   const canPlaceOrders = (caller.kind === 'member' && caller.entitlement.canTrade)
     || (caller.kind === 'tastytrade' && caller.canTrade)
-  const accountLimits: AccountAccessLimits | undefined = caller.kind === 'member' && caller.entitlement.tier === 'free'
+  const accountLimits: AccountAccessLimits | undefined = (caller.kind === 'member' || caller.kind === 'tastytrade')
+    && caller.entitlement.tier === 'free'
     ? { maxAccounts: caller.entitlement.maxAccounts, multiBroker: caller.entitlement.multiBroker }
     : undefined
 
@@ -307,7 +310,7 @@ type MemberMcpCaller = {
 type McpCaller =
   | { kind: 'anonymous' }
   | MemberMcpCaller
-  | { canTrade: boolean; kind: 'tastytrade' }
+  | { canTrade: boolean; entitlement: MemberEntitlement; kind: 'tastytrade' }
 
 /**
  * The caller who presented nothing.
@@ -482,11 +485,12 @@ async function handleTastytradeMcpRequest(
     console.error('McpTastytradeTokenRejected', errorName(cause))
     return authChallenge(request, 'spicytrade could not verify this tastytrade token.')
   }
+  const entitlement = await readBrokerSubjectEntitlement(env, 'tastytrade', verified.subject)
   return serveMcp(
     request,
     env,
     ctx,
-    { canTrade: verified.canTrade, kind: 'tastytrade' },
+    { canTrade: verified.canTrade && entitlement.canTrade, entitlement, kind: 'tastytrade' },
     new Map([['tastytrade', { accessToken: presented, broker: 'tastytrade' }]]),
   )
 }

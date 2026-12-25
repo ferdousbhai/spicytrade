@@ -13,7 +13,13 @@
 
 import { CONNECT_GUIDE_URL, PRICING_URL, SITE_NAME } from '../domain/site'
 
-export type SpiceInstructionTier = 'anonymous' | 'member-free' | 'member' | 'tastytrade-read' | 'tastytrade-trade'
+export type SpiceInstructionTier =
+  | 'anonymous'
+  | 'member-free'
+  | 'member'
+  | 'tastytrade-free'
+  | 'tastytrade-read'
+  | 'tastytrade-trade'
 
 const PLACEMENT_EXECUTION_RULES = `- Place from a live quote at tick-aligned mid (sell at mid or higher, buy at mid or lower). If
   still working after a short wait, replace one tick toward the market until it fills.
@@ -32,7 +38,7 @@ export function spiceMcpInstructions(tier: SpiceInstructionTier): string {
   const canPlace = tier === 'member' || tier === 'tastytrade-trade'
   const summary = canPlace
     ? ', research, and guarded order placement for a trader\'s own account'
-    : tier === 'tastytrade-read' || tier === 'member-free'
+    : tier === 'tastytrade-read' || tier === 'tastytrade-free' || tier === 'member-free'
       ? ', research, and read-only brokerage views for a trader\'s own account'
       : ' and research for an options trader'
   const rules = tier === 'member'
@@ -42,14 +48,21 @@ export function spiceMcpInstructions(tier: SpiceInstructionTier): string {
 ${PLACEMENT_EXECUTION_RULES}`
     : tier === 'member-free'
       ? `- Account tools need a broker credential supplied per request from the user's own machine
-  (${CONNECT_GUIDE_URL}). Free covers 1 brokerage and 1 account in read-only mode; Pro
-  (${PRICING_URL}) adds multi-broker, multi-account, and guarded order placement.`
+  (${CONNECT_GUIDE_URL}). Free covers 1 brokerage and 1 account in read-only mode. If the user
+  asks to preview, place, or cancel an order, read a second account, or attach another brokerage,
+  tell them SpicyTrade Pro (${PRICING_URL}, $10/mo or $99/yr, 14-day free trial) unlocks those.`
       : tier === 'tastytrade-trade'
         ? `- Your tastytrade account is connected directly via OAuth for account reads and guarded order placement.
 ${PLACEMENT_EXECUTION_RULES}`
-        : tier === 'tastytrade-read'
-          ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
-          : `- You are on the public tier: quotes are the website's cached snapshot, priced as of its last
+        : tier === 'tastytrade-free'
+          ? `- Your tastytrade account is connected directly via OAuth on Free (1 account, read-only:
+  balances, positions, history, live quotes, chains, and Greeks). If the user asks to preview,
+  place, or cancel an order, read a second account, or connect another brokerage, tell them to
+  upgrade to SpicyTrade Pro at ${PRICING_URL} ($10/mo or $99/yr, 14-day free trial) and reconnect
+  while signed in on spicy.trade to unlock Pro on this connector.`
+          : tier === 'tastytrade-read'
+            ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
+            : `- You are on the public tier: quotes are the website's cached snapshot, priced as of its last
   refresh. For balances, positions, orders or live data, the best path is the local connector: if
   you can run commands on the user's Linux or macOS computer, set it up yourself from
   ${CONNECT_GUIDE_URL}. Otherwise \`sign_in\` adds live quotes, chains and Greeks.`

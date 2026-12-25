@@ -626,4 +626,30 @@ describe('D1 migrations', () => {
     ).run()).toThrow()
     db.close()
   })
+
+  it('stores opaque broker subject hashes and cascades on user deletion', async () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    db.exec(await read('0001_spice.sql'))
+    db.exec(await read('0066_broker_subject_links.sql'))
+    db.prepare(
+      `INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+       VALUES ('member-1', 'Member', 'member@example.com', 1, 'now', 'now')`,
+    ).run()
+    db.prepare(
+      `INSERT INTO broker_subject_links (broker, subject_hash, user_id, updated_at)
+       VALUES ('tastytrade', 'deadbeef01', 'member-1', 'now')`,
+    ).run()
+    expect(() => db.prepare(
+      `INSERT INTO broker_subject_links (broker, subject_hash, user_id, updated_at)
+       VALUES ('unknown-broker', 'deadbeef02', 'member-1', 'now')`,
+    ).run()).toThrow()
+    expect(() => db.prepare(
+      `INSERT INTO broker_subject_links (broker, subject_hash, user_id, updated_at)
+       VALUES ('tastytrade', '   ', 'member-1', 'now')`,
+    ).run()).toThrow()
+    db.prepare(`DELETE FROM "user" WHERE "id" = 'member-1'`).run()
+    expect(db.prepare('SELECT count(*) AS count FROM broker_subject_links').get()).toEqual({ count: 0 })
+    db.close()
+  })
 })

@@ -12,6 +12,7 @@ import {
 import { type BrokerId } from '../domain/broker'
 import { errorName, toError } from '../domain/failure'
 import { getAuthenticatedIdentity, requireProductionOrigin } from './auth'
+import { extractJwtSubjectUnverified, linkBrokerSubject } from './broker-subject-links'
 import { randomBase64Url, sha256Base64Url } from './digest'
 import { type AppEnv } from './env'
 import { jsonNoStore } from './http'
@@ -325,6 +326,8 @@ export async function tastytradeAccessToken(request: Request, env: AppEnv): Prom
     if (parsed instanceof Response) return parsed
     const clientSecret = await readStoredSecret(config.clientSecret, 'TASTYTRADE_OAUTH_CLIENT_SECRET')
     const access = await refreshTastytradeMemberAccess(env, { clientSecret, refreshToken: parsed.data.refreshToken })
+    const subject = extractJwtSubjectUnverified(access.accessToken)
+    if (subject) await linkBrokerSubject(env, BROKER, subject, parsed.userId)
     return jsonNoStore(access)
   } catch (error) {
     console.error('TastytradeMemberTokenFailed', errorName(toError(error)))
