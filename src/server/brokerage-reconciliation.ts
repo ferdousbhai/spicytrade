@@ -419,8 +419,8 @@ export function createBrokerageReconciliationTool(
   credentials: BrokerCredentialSource,
 ): AgentTool<typeof ReconcileParameters> {
   return {
-    description: 'Resolve one quarantined submission against broker order history. Use this after '
-      + 'an ambiguous submission; never automatically retry an ambiguous broker mutation.',
+    description: 'Reconcile a quarantined order submission against live broker order history to '
+      + 'determine whether the order was accepted or rejected.',
     execute: async (params) => textResult(await reconcileUnknownBrokerageAction(env, credentials, params.account, params.broker)),
     name: 'reconcile_brokerage_action',
     parameters: ReconcileParameters,

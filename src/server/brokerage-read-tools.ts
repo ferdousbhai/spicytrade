@@ -694,10 +694,9 @@ export function createOptionContractFindTool(
   env: AppEnv,
 ): AgentTool<typeof OptionContractFindParameters> {
   return {
-    description: `${FIND_OPTION_CONTRACTS_MODES} Contracts carry open interest and volume. `
-      + 'Within an expiration, default order is open interest then volume; nearStrike is nearest '
-      + 'listed, strike is exact. Only contracts this tool returns exist; never name one it did '
-      + 'not list.',
+    description: `${FIND_OPTION_CONTRACTS_MODES} Contracts carry open interest and volume, `
+      + 'ordered by open interest then volume within an expiration; nearStrike returns nearest '
+      + 'listed contracts and strike matches an exact strike.',
     execute: async (params) => {
       const underlying = tickerSymbolArgument(params.underlying, 'underlying')
       return textResult(await findOptionContracts(env, { ...params, underlying }))

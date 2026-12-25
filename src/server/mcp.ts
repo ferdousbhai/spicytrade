@@ -274,7 +274,7 @@ function createOrderTools(
       parameters: OrderPlacementSchema,
     },
     {
-      description: 'Cancel one working order. Never retry an ambiguous result; read account history first to check its status.',
+      description: 'Cancel one working order by broker order ID. Returns confirmed cancellation, broker refusal, or an ambiguous transport status.',
       // Destructive but idempotent: cancelling an order already cancelled changes nothing
       // further, which is the useful thing for a client to know after an ambiguous result.
       execute: async (params) => {
