@@ -1,0 +1,3 @@
+{
+  "include": ["src/routes/**", "src/components/**", "README.md"]
+}
