@@ -81,6 +81,12 @@ export default defineConfig({
         storeId: SECRETS_STORE_ID,
         secretName: 'tastytrade-oauth-client-secret',
       }),
+      // spicytrade's Alpaca Connect OAuth app (`ferdous@summonghost.com`), paired with the public
+      // `ALPACA_OAUTH_CLIENT_ID` var below. Client secret stays in Cloudflare Secrets Store.
+      ALPACA_OAUTH_CLIENT_SECRET: bindings.secretsStoreSecret({
+        storeId: SECRETS_STORE_ID,
+        secretName: 'alpaca-oauth-client-secret',
+      }),
       // Keeps the pre-rebrand name because D1 cannot rename a database, and the binding
       // resolves by id regardless. Renaming it here would point at a database that does not
       // exist. `migrations/0001_spice.sql` stays for the same shape of reason: D1 records
@@ -97,10 +103,10 @@ export default defineConfig({
       // Live Alpaca Trading API v2 base URL; override with paper-api.alpaca.markets in paper
       // environments. Stripe Price IDs below are public Stripe catalog identifiers for SpicyTrade
       // Pro ($10/mo and $99/yr). Per-Worker secrets set via `cf workers secrets update`
-      // (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, OWNER_EMAIL, ALPACA_OAUTH_CLIENT_ID,
-      // ALPACA_OAUTH_CLIENT_SECRET) stay outside this file just like BETTER_AUTH_SECRET, and
-      // missing billing secrets fail closed with 503.
+      // (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, OWNER_EMAIL) stay outside this file just like
+      // BETTER_AUTH_SECRET, and missing billing secrets fail closed with 503.
       ALPACA_API_BASE: bindings.text('https://api.alpaca.markets'),
+      ALPACA_OAUTH_CLIENT_ID: bindings.text('2e502b99ffb83a22fe484b8e962ed150'),
       STRIPE_PRO_MONTHLY_PRICE_ID: bindings.text('price_1Uq2NOCz3TLXJEZ4L6f0Tkok'),
       STRIPE_PRO_YEARLY_PRICE_ID: bindings.text('price_1Uq2P3Cz3TLXJEZ4liTdKv60'),
       // A var, not a secret: the client id is public, in every consent URL this Worker issues, and
