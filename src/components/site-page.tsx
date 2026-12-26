@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { type ReactNode } from 'react'
-import { SUPPORT_EMAIL } from '../domain/site'
+import { GLAMA_CONNECTOR_URL, SUPPORT_EMAIL } from '../domain/site'
 import { Gauge, Newspaper, Plug } from './icons'
 import { BrandMark, HOME_LINK_LABEL } from './wordmark'
 
-/** Support and the legal pages, shared by the legal pages' header and the Connect view's footer. */
+/** Support, legal pages, and directory listing shared by `SitePage` and the app shell footer. */
 export function LegalLinks() {
   return (
     <>
@@ -12,6 +12,7 @@ export function LegalLinks() {
       <Link to="/terms">Terms</Link>
       <Link to="/privacy">Privacy</Link>
       <Link to="/disclosures">Disclosures</Link>
+      <a href={GLAMA_CONNECTOR_URL} rel="noreferrer" target="_blank">Glama</a>
     </>
   )
 }

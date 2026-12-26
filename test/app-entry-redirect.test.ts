@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -9,6 +11,7 @@ import {
 } from '@tanstack/react-router'
 import { expect, it } from 'vitest'
 
+import { GLAMA_CONNECTOR_URL } from '../src/domain/site'
 import { Route as AppRoute } from '../src/routes/_app'
 import { Route as BriefRedirectRoute } from '../src/routes/brief'
 import { Route as EntryRoute } from '../src/routes/index'
@@ -106,4 +109,15 @@ it('forwards legacy /brief and /recommendations addresses permanently to /dd, ke
     expect(isRedirect(caught)).toBe(true)
     expect(isRedirect(caught) && caught.status).toBe(301)
   }
+})
+
+it('renders the support, legal, and Glama connector links in the server-rendered app shell', () => {
+  const Placeholder = AppRoute.options.pendingComponent
+  expect(Placeholder).toBeTypeOf('function')
+  const html = renderToStaticMarkup(createElement(Placeholder!))
+  expect(html).toContain('href="/terms"')
+  expect(html).toContain('href="/privacy"')
+  expect(html).toContain('href="/disclosures"')
+  expect(html).toContain(`href="${GLAMA_CONNECTOR_URL}"`)
+  expect(html).toContain('>Glama</a>')
 })

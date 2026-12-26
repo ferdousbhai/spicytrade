@@ -16,6 +16,7 @@ import { useAudienceMarket } from '../data/use-audience-market'
 import { useWorkspaceFavorites } from '../data/use-workspace-favorites'
 import { hasWebMcpRegistry } from '../lib/webmcp'
 import { type Viewer, useViewer } from './auth-gate'
+import { LegalLinks } from './site-page'
 import { TopBar } from './top-bar'
 import type { AppView, WebMcpWorkspace } from './webmcp-tools'
 
@@ -213,6 +214,9 @@ export function SpiceApp() {
             </WorkspaceContext.Provider>
           </main>
         </div>
+        <nav aria-label="Legal and support" className="connect-footer app-footer">
+          <LegalLinks />
+        </nav>
         <nav aria-label="Primary navigation" className="bottom-nav items-center text-muted-foreground">
           <PrimaryLink icon={<Newspaper />} label="DD" to="/dd" />
           <PrimaryLink icon={<Gauge />} label="Watch" to={WATCH_PATH} />

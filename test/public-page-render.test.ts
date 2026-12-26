@@ -71,7 +71,7 @@ describe('symbol page', () => {
     expect(text).toContain('Sep 22, 2026 · investor day · estimated · Pre-market')
     expect(text).toContain('Not financial advice.')
     expect(hrefs(container)).toEqual(expect.arrayContaining([
-      '/watch', '/briefs', '/disclosures', 'https://investor.nvidia.com/events/default.aspx',
+      '/watch', '/briefs', '/disclosures', 'https://glama.ai/mcp/connectors/trade.spicy/mcp', 'https://investor.nvidia.com/events/default.aspx',
     ]))
   })
 

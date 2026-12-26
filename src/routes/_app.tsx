@@ -3,7 +3,13 @@ import { createFileRoute } from '@tanstack/react-router'
 import { SpiceApp } from '../components/spice-app'
 import { BrandMark } from '../components/wordmark'
 import { PUBLIC_SNAPSHOT_URL } from '../deployment'
-import { appViewHead, isAppViewPath, WATCH_SUMMARY_ID } from '../domain/site'
+import {
+  appViewHead,
+  GLAMA_CONNECTOR_URL,
+  isAppViewPath,
+  SUPPORT_EMAIL,
+  WATCH_SUMMARY_ID,
+} from '../domain/site'
 
 /**
  * The application shell: a pathless layout over Watch, Brief and Connect. It owns the
@@ -43,10 +49,11 @@ export const Route = createFileRoute('/_app')({
 })
 
 /**
- * What the server renders in place of the client-only shell. Matching the top bar's geometry lets
- * every app view paint its header immediately without layout shift when the live shell hydrates;
- * on `/watch` the Worker also fills `#watch-summary` with a plain reading of the public snapshot
- * (`server/watch-summary.ts`) so the document is readable without JavaScript.
+ * What the server renders in place of the client-only shell. Matching the top bar and footer
+ * geometry lets every app view paint its frame immediately without layout shift when the live
+ * shell hydrates, and keeps support, legal, and directory links readable without JavaScript. On
+ * `/watch` the Worker also fills `#watch-summary` with a plain reading of the public snapshot
+ * (`server/watch-summary.ts`).
  */
 function AppShellPlaceholder() {
   return (
@@ -62,6 +69,13 @@ function AppShellPlaceholder() {
             <div dangerouslySetInnerHTML={{ __html: '' }} id={WATCH_SUMMARY_ID} suppressHydrationWarning />
           </main>
         </div>
+        <nav aria-label="Legal and support" className="connect-footer app-footer">
+          <a href={`mailto:${SUPPORT_EMAIL}`}>Support</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/disclosures">Disclosures</a>
+          <a href={GLAMA_CONNECTOR_URL} rel="noreferrer" target="_blank">Glama</a>
+        </nav>
       </div>
     </div>
   )
