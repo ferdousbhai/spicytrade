@@ -4,7 +4,12 @@ import { z } from 'zod'
 
 import { publishDailyBrief } from '../src/server/daily-brief-store'
 import { briefFeedResponse, renderBriefFeed } from '../src/server/brief-feed'
-import { MCP_SERVER_CARD_PATH, mcpServerCardResponse } from '../src/server/mcp-server-card'
+import {
+  MCP_SERVER_CARD_PATH,
+  OPENAI_APPS_CHALLENGE_PATH,
+  mcpServerCardResponse,
+  openaiAppsChallengeResponse,
+} from '../src/server/mcp-server-card'
 import { migrationStore } from './sqlite-d1'
 
 describe('brief Atom feed and MCP discovery metadata', () => {
@@ -66,5 +71,12 @@ describe('brief Atom feed and MCP discovery metadata', () => {
       { type: 'streamable-http', url: 'https://spicy.trade/mcp' },
       { type: 'streamable-http', url: 'https://spicy.trade/mcp/tastytrade' },
     ])
+
+    const challengeUrl = `https://spicy.trade${OPENAI_APPS_CHALLENGE_PATH}`
+    expect(openaiAppsChallengeResponse(new Request(challengeUrl)).status).toBe(404)
+    const verified = openaiAppsChallengeResponse(new Request(challengeUrl), 'tok-123')
+    expect(verified.status).toBe(200)
+    expect(verified.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(await verified.text()).toBe('tok-123')
   })
 })

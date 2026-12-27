@@ -13,6 +13,26 @@ import {
 
 /** Well-known discovery document for remote MCP directories and clients. */
 export const MCP_SERVER_CARD_PATH = '/.well-known/mcp/server-card.json'
+/** OpenAI Apps / Plugins domain-ownership verification challenge path. */
+export const OPENAI_APPS_CHALLENGE_PATH = '/.well-known/openai-apps-challenge'
+
+export function openaiAppsChallengeResponse(request: Request, rawToken?: string): Response {
+  const token = (rawToken ?? '').trim()
+  if (!token) return new Response('Not Found', { headers: { 'Cache-Control': 'no-store' }, status: 404 })
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', {
+      headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' },
+      status: 405,
+    })
+  }
+  return new Response(request.method === 'HEAD' ? null : token, {
+    headers: {
+      'Cache-Control': 'no-store',
+      'Content-Type': 'text/plain; charset=utf-8',
+    },
+    status: 200,
+  })
+}
 
 const CARD_MAX_AGE_SECONDS = 60 * 60
 

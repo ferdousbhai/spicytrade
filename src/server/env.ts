@@ -43,6 +43,7 @@ export interface AppEnv {
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: SecretsStoreSecret
   MARKET_FEED?: MarketFeedNamespace
+  OPENAI_APPS_CHALLENGE?: string
   OWNER_EMAIL?: string
   STRIPE_PRO_MONTHLY_PRICE_ID?: string
   STRIPE_PRO_YEARLY_PRICE_ID?: string
