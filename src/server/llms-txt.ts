@@ -68,7 +68,7 @@ server's own guards decide what is admissible.
 ## Pages
 
 - [Watch](${at('/watch')}): The market table and one symbol's detail.
-- [DD](${at('/dd')}): The living DD hub: active high-conviction theses tracked over time, setups on watch with entry triggers, closed track record, and latest daily digest.
+- [DD](${at('/dd')}): The living DD hub: active options theses tracked over time, setups on watch with entry triggers, closed track record, and latest daily digest.
 - [Thesis dossiers](${at('/sitemap.xml')}): One permanent server-rendered page per DD thesis at \`${thesisPagePath('symbol-YYYY-MM-DD')}\` -- variant view, kill switch, live scoreboard, monitoring timeline, payoff calculator, and evidence.
 - [DD & brief archive](${at(BRIEF_ARCHIVE_PATH)}): Every published daily issue by market date, server-rendered, linking to one page per issue at \`${briefPagePath('YYYY-MM-DD')}\`.
 - [Brief Atom feed](${at(BRIEF_FEED_PATH)}): Atom 1.0 feed of published daily options briefs.

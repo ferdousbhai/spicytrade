@@ -11,8 +11,8 @@ export function CopyBlock({ label, value }: { label: string; value: string }) {
         <Button
           onClick={() => {
             // One of these blocks holds a token the server never shows again, so a clipboard
-            // that refuses — a denied permission, an unfocused document, a webview, or no
-            // clipboard API at all outside a secure context — says so and sends the reader to
+            // that refuses (a denied permission, an unfocused document, a webview, or no
+            // clipboard API at all outside a secure context) says so and sends the reader to
             // the block below rather than leaving a button that reads "Copy" and did nothing.
             const clipboard = navigator.clipboard
             if (!clipboard) {

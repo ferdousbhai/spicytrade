@@ -278,11 +278,6 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
           <h1>Connect your agent</h1>
           <p>Quotes, option chains, and research over MCP; add the local CLI for tastytrade positions and guarded orders.</p>
         </div>
-        <ol className="connect-flow-strip" aria-label="Setup steps">
-          <li><span>01</span><strong>Paste prompt</strong></li>
-          <li><span>02</span><strong>Approve link</strong></li>
-          <li><span>03</span><strong>Keyring-backed trading</strong></li>
-        </ol>
       </header>
 
       <section className="connect-card connect-card-featured">

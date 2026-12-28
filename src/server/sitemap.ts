@@ -1,5 +1,5 @@
 import { errorName, toError } from '../domain/failure'
-import { BRIEF_ARCHIVE_PATH, briefPagePath, PRICING_PATH, SITE_ORIGIN, symbolPagePath, thesisPagePath } from '../domain/site'
+import { BRIEF_ARCHIVE_PATH, briefPagePath, DD_PATH, PRICING_PATH, SITE_ORIGIN, symbolPagePath, thesisPagePath } from '../domain/site'
 import { type AppEnv } from './env'
 import { readBriefArchive, readSymbolPageSymbols, readThesisPageSlugs } from './public-pages'
 
@@ -8,7 +8,7 @@ import { readBriefArchive, readSymbolPageSymbols, readThesisPageSlugs } from './
  * `/brief` is left out on purpose: it is the client-rendered view of the latest brief,
  * and each brief's own server-rendered page under `/briefs` is the address to index.
  */
-const STATIC_PUBLIC_PAGES = ['/watch', BRIEF_ARCHIVE_PATH, PRICING_PATH, '/disclosures', '/terms', '/privacy'] as const
+const STATIC_PUBLIC_PAGES = [DD_PATH, '/watch', '/connect', BRIEF_ARCHIVE_PATH, PRICING_PATH, '/disclosures', '/terms', '/privacy'] as const
 
 /**
  * How long a client may reuse the sitemap. Building it reads the whole stored snapshot and every
@@ -51,6 +51,7 @@ export async function sitemapResponse(env: AppEnv): Promise<Response> {
       headers: {
         'Cache-Control': `public, max-age=${SITEMAP_MAX_AGE_SECONDS}`,
         'Content-Type': 'application/xml; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
       },
     })
   } catch (error) {

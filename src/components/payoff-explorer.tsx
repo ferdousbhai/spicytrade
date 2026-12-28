@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 
-import { formatMarketMetric, formatMarketPrice } from '../domain/display-format'
+import { formatMarketMetric, formatMarketPrice, formatSignedMarketMetric } from '../domain/display-format'
 import {
   agentEvaluationPrompt,
   computeOptionPayoff,
@@ -11,8 +11,6 @@ import {
 import { CopyBlock } from './copy-block'
 
 const STRUCTURE_KINDS: readonly OptionStructureKind[] = ['call_spread', 'put_spread', 'leaps_call', 'long_call', 'long_put']
-
-const signed = (value: number, format: (magnitude: number) => string) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${format(Math.abs(value))}`
 
 function parsePositiveInput(raw: string): number {
   const parsed = Number(raw)
@@ -116,8 +114,11 @@ function PayoffDiagram({
     const lastX = pts[pts.length - 1]!.split(',')[0]
     return `${firstX},${zeroY.toFixed(1)} ${pts.join(' ')} ${lastX},${zeroY.toFixed(1)}`
   }
-  const profitArea = buildArea(kind === 'long_put' || kind === 'put_spread' ? [...profitFill, bePt] : [bePt, ...profitFill])
-  const lossArea = buildArea(kind === 'long_put' || kind === 'put_spread' ? [bePt, ...lossFill] : [...lossFill, bePt])
+  const isPut = kind === 'long_put' || kind === 'put_spread'
+  const profitStroke = profitPath.length > 0 ? (isPut ? [...profitPath, bePt] : [bePt, ...profitPath]) : []
+  const lossStroke = lossPath.length > 0 ? (isPut ? [bePt, ...lossPath] : [...lossPath, bePt]) : []
+  const profitArea = buildArea(isPut ? [...profitFill, bePt] : [bePt, ...profitFill])
+  const lossArea = buildArea(isPut ? [bePt, ...lossFill] : [...lossFill, bePt])
 
   return (
     <div className="payoff-diagram">
@@ -147,8 +148,8 @@ function PayoffDiagram({
         {profitArea && <polygon fill={`url(#${profitGrad})`} points={profitArea} />}
         {lossArea && <polygon fill={`url(#${lossGrad})`} points={lossArea} />}
         <polyline className="payoff-curve-base" points={fullLine} />
-        {profitPath.length > 1 && <polyline className="payoff-curve-profit" points={profitPath.join(' ')} />}
-        {lossPath.length > 1 && <polyline className="payoff-curve-loss" points={lossPath.join(' ')} />}
+        {profitStroke.length > 1 && <polyline className="payoff-curve-profit" points={profitStroke.join(' ')} />}
+        {lossStroke.length > 1 && <polyline className="payoff-curve-loss" points={lossStroke.join(' ')} />}
         <circle className="payoff-be-dot" cx={beX} cy={zeroY} r="3.5" />
       </svg>
       <div className="payoff-axis">
@@ -260,7 +261,7 @@ export function StructureExplorer({
             <div>
               <dt>Breakeven</dt>
               <dd>
-                {`${formatMarketPrice(payoff.breakevenPrice)} (${signed(payoff.breakevenMovePercent, (value) => `${formatMarketMetric(value)}%`)})`}
+                {`${formatMarketPrice(payoff.breakevenPrice)} (${formatSignedMarketMetric(payoff.breakevenMovePercent, '%')})`}
                 {expectedMovePct === undefined ? '' : ` · implied move ±${formatMarketMetric(expectedMovePct)}%`}
               </dd>
             </div>

@@ -9,7 +9,7 @@ import { appEnv } from '../server/worker-env'
 // The browser deduplicates these reads on the shared public-read cadence. HTTP caching would
 // survive its explicit post-search invalidation and could restore rows the search just retired.
 /**
- * Full catalyst rows for one symbol — description and source — for the focused runway.
+ * Full catalyst rows for one symbol (description and source) for the focused runway.
  * The snapshot only carries the calendar, the same split as year closes vs the year chart.
  */
 export const Route = createFileRoute('/api/public-catalysts')({

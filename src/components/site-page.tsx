@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { type ReactNode } from 'react'
 import { GLAMA_CONNECTOR_URL, SUPPORT_EMAIL } from '../domain/site'
-import { Gauge, Newspaper, Plug } from './icons'
+import { Gauge, Newspaper, Plug, Tag } from './icons'
 import { BrandMark, HOME_LINK_LABEL } from './wordmark'
 
 /** Support, legal pages, and directory listing shared by `SitePage` and the app shell footer. */
@@ -52,14 +52,10 @@ export function SitePage({
             <Plug aria-hidden="true" />
             <span>Connect</span>
           </a>
-        </nav>
-        <nav aria-label="Site" className="site-meta-nav top-actions">
-          <span className="status-pill" data-tone="closed">
-            <span aria-hidden="true" className="market-status" data-tone="closed" />
-            <span className="quote-source">Snapshot</span>
-          </span>
-          <a className="top-link" href={`mailto:${SUPPORT_EMAIL}`}>Support</a>
-          <a className="owner-sign-in" href="/connect">Sign in</a>
+          <a href="/pricing">
+            <Tag aria-hidden="true" />
+            <span>Pricing</span>
+          </a>
         </nav>
       </header>
       <main className="site-content" id="page-content">

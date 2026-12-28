@@ -122,11 +122,20 @@ scripts and custom lint rules.
   to define). A migration that drops or renames a table the live deployment still reads goes in
   its own later push, after the code that stopped reading it is deployed.
 
+## Audit, UI & Ship Rules
+
+- **Scales & comparisons**: never mix incomparable units or time windows on one chart, table, or ranking; anchor P/L and signed visuals on true zero (diverging +/- curves or bars, never arbitrary bar floors), round before attaching signs/tones so zero never prints as `+0%` or `−0%`, and place minus signs before currency symbols (`−$5`, never `$-5`).
+- **Subtractive UI & clean copy**: cut redundant sections, step strips, controls, and restating subtitles; never repeat a CTA, link, or logo already visible on the same screen; merge overlapping views; keep `npm run lint:prose` at zero warnings.
+- **Security & SEO**: never trust raw `X-Forwarded-Host`/`Proto` on cached or canonical responses; ship `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`, and nonce `CSP` (`frame-ancestors 'none'`); keep `no-store` on authenticated/private APIs, protect static/OG `Cache-Control`, mark transient auth/approval pages `noindex`, and maintain explicit per-page `canonical`/OG/Twitter tags plus a complete `/sitemap.xml`.
+- **Verify locally**: pass `git diff --check`, `npm run lint`, `npm run lint:prose`, `npm test`, `npm run build` (includes `tsc --noEmit`), and headless desktop (`1440x900`) + mobile (`390x844`) visual checks with an isolated `agent-browser --session spicytrade` and `trap` cleanup.
+- **Ship means live**: push `main`, verify Cloudflare Workers Builds (or run `npm run deploy` via `cf` CLI if no auto-build triggers), and verify `https://spicy.trade` live (HTTP 200, security headers, redirects, spoofed `X-Forwarded-Host` ignored, `/sitemap.xml`, `/og-card.png`, and public/auth APIs).
+
 ## Commands
 
 ```sh
 git diff --check
 npm run lint
+npm run lint:prose
 npm test
 npm run build
 ```

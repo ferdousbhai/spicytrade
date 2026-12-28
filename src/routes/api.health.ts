@@ -1,9 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { jsonNoStore } from '../server/http'
+
 export const Route = createFileRoute('/api/health')({
   server: {
     handlers: {
-      GET: () => Response.json({ service: 'spice', status: 'ok' }),
+      GET: () => jsonNoStore({ service: 'spice', status: 'ok' }),
     },
   },
 })

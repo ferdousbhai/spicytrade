@@ -26,7 +26,7 @@ import { toError } from '../domain/failure'
  */
 export const Route = createFileRoute('/authorize/consent')({
   component: ConsentPage,
-  head: () => ({ meta: [{ title: pageTitle('Approve access') }] }),
+  head: () => ({ meta: [{ title: pageTitle('Approve access') }, { content: 'noindex', name: 'robots' }] }),
 })
 
 /**

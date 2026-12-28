@@ -156,10 +156,7 @@ export function PricingScreen({
   return (
     <section className="pricing-screen">
       <header className="pricing-hero">
-        <div>
-          <h1>Pricing</h1>
-          <p>Read-only single-broker MCP is free. Pro unlocks multi-broker accounts and guarded order execution.</p>
-        </div>
+        <h1>Pricing</h1>
         <fieldset className="pricing-toggle">
           <legend>Billing interval</legend>
           <div>

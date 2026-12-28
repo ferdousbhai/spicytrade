@@ -1,4 +1,4 @@
-import { secureDocument } from './security-headers'
+import { secureDocument, secureRedirect } from './security-headers'
 import { type JsonValue } from '../domain/json-payload'
 import { SPICE_DEPLOYMENT_ID } from '../deployment'
 import { SPICE_DEPLOYMENT_ID_HEADER, PUBLIC_RESPONSE_MAX_AGE_SECONDS } from '../domain/deployment'
@@ -35,6 +35,7 @@ export function jsonPrivateRevalidate(request: Request, value: JsonValue, etag: 
   const headers = new Headers()
   headers.set('Cache-Control', 'private, no-cache')
   headers.set('ETag', etag)
+  headers.set('X-Content-Type-Options', 'nosniff')
   headers.set(SPICE_DEPLOYMENT_ID_HEADER, SPICE_DEPLOYMENT_ID)
   if (matchesIfNoneMatch(request, etag)) return new Response(null, { headers, status: 304 })
   return Response.json(value, { headers })
@@ -72,6 +73,7 @@ const STORAGE_PURGE_COOKIE_MAX_AGE_S = 365 * 24 * 60 * 60
  * policy runs nothing inline without it.
  */
 export function finalizeDocumentResponse(request: Request, response: Response, nonce: string): Response {
+  if (response.status >= 300 && response.status < 400) return secureRedirect(response)
   if (!response.headers.get('content-type')?.includes('text/html')) return response
   response = secureDocument(response, nonce)
   const headers = new Headers(response.headers)
@@ -94,6 +96,7 @@ export function finalizeDocumentResponse(request: Request, response: Response, n
 export function jsonPublic(value: JsonValue, init: ResponseInit = {}, cacheControl = PUBLIC_RESPONSE_CACHE_CONTROL): Response {
   const headers = new Headers(init.headers)
   headers.set('Cache-Control', cacheControl)
+  headers.set('X-Content-Type-Options', 'nosniff')
   headers.set(SPICE_DEPLOYMENT_ID_HEADER, SPICE_DEPLOYMENT_ID)
   return Response.json(value, { ...init, headers })
 }

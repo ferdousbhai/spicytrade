@@ -16,9 +16,34 @@ export const MARKET_STATE_LABELS = {
 } as const satisfies Record<MarketState, string>
 
 const marketMetricFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+const compactNumberFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, notation: 'compact' })
 
 export function formatMarketMetric(value: number): string {
-  return marketMetricFormatter.format(value)
+  const rounded = Math.round(value * 10) / 10
+  return marketMetricFormatter.format(rounded === 0 ? 0 : rounded)
+}
+
+/**
+ * Signed metric rounded at the displayed 1-decimal precision first so tiny values never print
+ * as `+0%` or `−0%` in green/red.
+ */
+export function formatSignedMarketMetric(value: number, suffix: string, minus = '−'): string {
+  const rounded = Math.round(value * 10) / 10
+  if (rounded === 0) return `0${suffix}`
+  return `${rounded > 0 ? '+' : minus}${marketMetricFormatter.format(Math.abs(rounded))}${suffix}`
+}
+
+export function signedMetricTone(value: number): 'up' | 'down' | 'flat' {
+  const rounded = Math.round(value * 10) / 10
+  return rounded > 0 ? 'up' : rounded < 0 ? 'down' : 'flat'
+}
+
+/** Compact USD with sign before `$` (`−$5M`, never `$-5M`) and unsigned `$0` at zero. */
+export function formatSignedCompactUsd(value: number, showPlus = false): string {
+  const formatted = compactNumberFormatter.format(Math.abs(value))
+  if (formatted === '0') return '$0'
+  if (value < 0) return `−$${formatted}`
+  return `${showPlus ? '+' : ''}$${formatted}`
 }
 
 const marketPriceFormatter = new Intl.NumberFormat('en-US', {
@@ -29,7 +54,8 @@ const marketPriceFormatter = new Intl.NumberFormat('en-US', {
 })
 
 export function formatMarketPrice(value: number): string {
-  return marketPriceFormatter.format(value)
+  const rounded = Math.round(value * 100) / 100
+  return marketPriceFormatter.format(rounded === 0 ? 0 : rounded)
 }
 
 const CATALYST_KIND_DISPLAY_NAMES = {

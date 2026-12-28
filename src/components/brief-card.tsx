@@ -2,7 +2,7 @@ import { BRIEF_DIRECTION_LABELS, type BriefRecommendation } from '../domain/brie
 import { ThesisMarkdown } from './thesis-markdown'
 
 /**
- * One high-conviction play as the published DD carries it: the trade line, optional direction and
+ * One options play as the published DD carries it: the trade line, optional direction and
  * horizon pills, optional Variant View and Kill Switch strips, and the Markdown thesis.
  */
 export function RecommendationCard({ onSymbol, recommendation }: { onSymbol?: ((symbol: string) => void) | undefined; recommendation: BriefRecommendation }) {

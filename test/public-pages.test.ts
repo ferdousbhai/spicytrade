@@ -185,7 +185,9 @@ describe('sitemap', () => {
     expect(response.headers.get('Cache-Control')).toBe('public, max-age=3600')
     const locations = [...(await response.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
     expect(locations).toEqual([
+      'https://spicy.trade/dd',
       'https://spicy.trade/watch',
+      'https://spicy.trade/connect',
       'https://spicy.trade/briefs',
       'https://spicy.trade/pricing',
       'https://spicy.trade/disclosures',

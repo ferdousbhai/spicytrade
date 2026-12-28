@@ -19,7 +19,7 @@ import { pageTitle } from '../domain/site'
  */
 export const Route = createFileRoute('/authorize/')({
   component: AuthorizePage,
-  head: () => ({ meta: [{ title: pageTitle('Connect your agent') }] }),
+  head: () => ({ meta: [{ title: pageTitle('Connect your agent') }, { content: 'noindex', name: 'robots' }] }),
 })
 
 function AuthorizePage() {

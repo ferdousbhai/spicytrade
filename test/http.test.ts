@@ -47,6 +47,18 @@ describe('document response', () => {
     expect(response.headers.get('set-cookie')).toBe(`${STORAGE_PURGE_COOKIE}=1; Max-Age=31536000; Path=/; SameSite=Lax`)
   })
 
+  it('adds security headers to 3xx document redirects without setting purge cookies', () => {
+    const redirect = new Response(null, { headers: { location: '/dd' }, status: 301 })
+    const response = finalizeDocumentResponse(new Request('https://spicy.trade/'), redirect, nonce)
+    expect(response.status).toBe(301)
+    expect(response.headers.get('location')).toBe('/dd')
+    expect(response.headers.get('strict-transport-security')).toBe('max-age=31536000')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(response.headers.get('permissions-policy')).toBeTruthy()
+    expect(response.headers.has('clear-site-data')).toBe(false)
+    expect(response.headers.has('set-cookie')).toBe(false)
+  })
+
   it('touches nothing but documents', () => {
     const json = new Response('{}', { headers: { 'content-type': 'application/json' } })
     const response = finalizeDocumentResponse(new Request('https://spicy.trade/api/viewer'), json, nonce)
@@ -122,6 +134,7 @@ describe('public responses', () => {
   it('allows only a short shared cache window for account-free market data', () => {
     const response = jsonPublic({ status: 'ok' })
     expect(response.headers.get('cache-control')).toBe('public, max-age=30, s-maxage=60')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
     expect(response.headers.get(SPICE_DEPLOYMENT_ID_HEADER)).toBe('test')
   })
 })

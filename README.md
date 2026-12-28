@@ -64,7 +64,7 @@ npm test && npm run lint && npm run build
 
 ## Disclaimer
 
-**Not financial advice.** spicytrade is independent software and research tooling run by SummonGhost, Inc. It is not a broker-dealer or registered investment adviser, is not paid by issuers, and nothing it shows, including the daily brief or MCP tool outputs, is investment advice or a recommendation to buy or sell any security. Options are risky and can expire worthless. Data and AI output can be wrong. Read the [risk disclosures](https://spicy.trade/disclosures). Not affiliated with or endorsed by tastytrade.
+spicytrade is independent software and research tooling run by SummonGhost, Inc., and nothing it shows, including the daily brief or MCP tool outputs, is financial advice or a recommendation to buy or sell any security. It is not a broker-dealer or registered investment adviser, and it is not paid by issuers. Options are risky and can expire worthless. Data and AI output can be wrong. Read the [risk disclosures](https://spicy.trade/disclosures). Not affiliated with or endorsed by tastytrade.
 
 ## License
 

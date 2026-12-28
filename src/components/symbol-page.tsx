@@ -8,6 +8,7 @@ import {
   catalystTimingLabel,
   formatMarketMetric,
   formatMarketPrice,
+  formatSignedMarketMetric,
   MARKET_STATE_LABELS,
 } from '../domain/display-format'
 import { frontExpectedMove, thirtyDayExpectedMove } from '../domain/expected-move'
@@ -25,9 +26,13 @@ import { StructureExplorer } from './payoff-explorer'
 import { SitePage } from './site-page'
 
 const compact = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, notation: 'compact' })
-const signed = (value: number, format: (magnitude: number) => string) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${format(Math.abs(value))}`
+const signed = (value: number, format: (magnitude: number) => string, decimals = 2) => {
+  const scale = 10 ** decimals
+  const rounded = Math.round(value * scale) / scale
+  if (rounded === 0) return format(0)
+  return `${rounded > 0 ? '+' : '−'}${format(Math.abs(rounded))}`
+}
 const percent = (value: number) => `${formatMarketMetric(value)}%`
-const points = (value: number) => `${formatMarketMetric(value)} pts`
 
 /** A stored instant in New York time; omits the repeated calendar date when it matches `sameDay`. */
 function Instant({ at, sameDay }: { at: string; sameDay?: string }) {
@@ -58,7 +63,7 @@ function readings(
       : thirtyDayMove.realizedPercent === undefined
         ? `±${formatMarketMetric(thirtyDayMove.impliedPercent)}% implied${thirtyDayMove.impliedDollars === undefined ? '' : ` (±${formatMarketPrice(thirtyDayMove.impliedDollars)})`}`
         : `±${formatMarketMetric(thirtyDayMove.impliedPercent)}% implied vs ±${formatMarketMetric(thirtyDayMove.realizedPercent)}% realized`],
-    ['IV 5-day change', ticker.ivIndex5DayChange === undefined ? undefined : signed(ticker.ivIndex5DayChange, points)],
+    ['IV 5-day change', ticker.ivIndex5DayChange === undefined ? undefined : formatSignedMarketMetric(ticker.ivIndex5DayChange, ' pts')],
     ['30-day historical volatility', ticker.historicalVolatility30Day === undefined ? undefined : percent(ticker.historicalVolatility30Day)],
     ['IV term structure', ticker.ivTermStructure === undefined
       ? undefined
@@ -139,7 +144,8 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
     ?? thirtyDayExpectedMove(ticker)?.impliedPercent
   const verdict = volatilityVerdict(ticker)
   const rangePos = fiftyTwoWeekPosition(ticker)
-  const dayTone = ticker.changePercent > 0 ? 'up' : ticker.changePercent < 0 ? 'down' : 'flat'
+  const roundedChangePercent = Math.round(ticker.changePercent * 100) / 100
+  const dayTone = roundedChangePercent > 0 ? 'up' : roundedChangePercent < 0 ? 'down' : 'flat'
   const syncedInstant = new Date(page.syncedAt)
   const showHeroRange = rangePos !== undefined && ticker.yearLow !== undefined && ticker.yearHigh !== undefined
   const readingEntries = readings(ticker, syncedDay, !showHeroRange)

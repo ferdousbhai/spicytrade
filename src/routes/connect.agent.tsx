@@ -23,7 +23,7 @@ import { toError } from '../domain/failure'
  */
 export const Route = createFileRoute('/connect/agent')({
   component: ConnectAgentPage,
-  head: () => ({ meta: [{ title: pageTitle('Connect a computer') }] }),
+  head: () => ({ meta: [{ title: pageTitle('Connect a computer') }, { content: 'noindex', name: 'robots' }] }),
 })
 
 const ErrorResponseSchema = z.object({ error: z.string().min(1) })

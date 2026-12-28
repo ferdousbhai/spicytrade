@@ -45,6 +45,10 @@ import {
   thirtyDayExpectedMove,
 } from '../domain/expected-move'
 import {
+  formatSignedMarketMetric,
+  signedMetricTone,
+} from '../domain/display-format'
+import {
   fiftyTwoWeekPosition,
   formatMarketMetric,
   formatMarketPrice,
@@ -84,12 +88,15 @@ const compactFormatter = new Intl.NumberFormat('en-US', {
 })
 
 function compactMetric(value: number | undefined, prefix = ''): string {
-  return value === undefined ? '—' : `${prefix}${compactFormatter.format(value)}`
+  if (value === undefined) return '—'
+  const formatted = compactFormatter.format(Math.abs(value))
+  if (formatted === '0') return `${prefix}0`
+  return `${value < 0 ? '−' : ''}${prefix}${formatted}`
 }
 
 function formatSignedMetric(value: number | undefined, suffix: string): string {
   if (value === undefined) return '—'
-  return `${value > 0 ? '+' : ''}${formatMarketMetric(value)}${suffix}`
+  return formatSignedMarketMetric(value, suffix)
 }
 
 function assetLabel(ticker: Pick<Ticker, 'assetType'>): string | undefined {
@@ -113,8 +120,8 @@ function useMediaQuery(query: string): boolean {
   // Both callbacks are stable per query: React keys the subscription on the subscribe
   // identity, so a closure rebuilt on every render re-added the change listener on every
   // commit, and this screen commits on every live quote. The query list itself is still
-  // resolved inside them, so a renderer without matchMedia — jsdom, or a server pass, which
-  // reads the server snapshot instead — never touches `window` at all.
+  // resolved inside them, so a renderer without matchMedia (jsdom, or a server pass reading
+  // the server snapshot instead) never touches `window` at all.
   const subscribe = useCallback((onChange: () => void) => {
     const list = window.matchMedia?.(query)
     list?.addEventListener('change', onChange)
@@ -138,7 +145,7 @@ const LIST_METRIC_LABELS = {
 type ListPill = { tone: 'down' | 'flat' | 'up' | VolatilityVerdict; value: string }
 
 function changeTone(percent: number): 'up' | 'down' | 'flat' {
-  return percent > 0 ? 'up' : percent < 0 ? 'down' : 'flat'
+  return signedMetricTone(percent)
 }
 
 /**
@@ -703,7 +710,6 @@ function PersistentWatchFocusSection({ watch }: { watch: WatchingSetup }) {
         <h3 id="focus-watch-title">
           On watch since <time dateTime={watch.firstWatchedDate}>{formatCalendarDay(watch.firstWatchedDate)}</time>
         </h3>
-        <a className="focus-dd-link" href={symbolPagePath(watch.symbol)}>DD Workbench →</a>
       </header>
       <p className="brief-watch-thesis">{watch.thesis}</p>
       <p className="brief-watch-trigger">
@@ -1464,7 +1470,7 @@ export function MarketScreen({
         aria-labelledby={activeWatchlist.kind === 'private' ? 'watch-title' : undefined}
       >
         <header className="section-header">
-          <h2 className="watchlist-title" id="watch-title">{activeWatchlist.kind === 'public' ? 'Watchlist' : activeWatchlist.name}</h2>
+          <h1 className="watchlist-title" id="watch-title">{activeWatchlist.kind === 'public' ? 'Watchlist' : activeWatchlist.name}</h1>
           <div className="watch-search">
             <MagnifyingGlass aria-hidden="true" />
             <input

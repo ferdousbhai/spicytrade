@@ -190,8 +190,6 @@ body::after {
 .quote-source[data-live] { color: var(--ink-soft); }
 .status-pill[data-tone="open"] .quote-source[data-live] { color: var(--up); }
 .last-updated { color: var(--ink-faint); font: 11px/1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.top-link { padding: 6px 8px; color: var(--ink-muted); font-size: 12px; font-weight: 500; text-decoration: none; border-radius: 6px; }
-.top-link:hover { color: var(--text); background: var(--surface); }
 
 :where(a, button, summary, .story) { transition: color .2s var(--ease), background-color .2s var(--ease), border-color .2s var(--ease), translate .2s var(--ease); }
 :where(.story, .sort-button, .trade-link):active { translate: 0 1px; }
@@ -1260,7 +1258,6 @@ body::after {
 .site-app-nav a:hover { color: var(--text); }
 .site-app-nav a[data-active="true"] { background: var(--surface-2); color: var(--text); box-shadow: var(--edge-light); }
 .site-app-nav a[data-active="true"] svg { color: var(--brand); }
-.site-meta-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; }
 
 .site-content, .site-footer { width: min(100%, 1440px); margin-inline: auto; padding-inline: var(--page-gutter); }
 .site-content { flex: 1; padding-block: 24px 36px; }
@@ -1471,7 +1468,7 @@ body::after {
 
 /* ─── Responsive Breakpoints ─────────────────────────────────────────────────────────────── */
 @media (max-width: 959px) {
-  .top-link, .last-updated-word { display: none; }
+  .last-updated-word { display: none; }
   .watch-table { padding: 10px var(--page-gutter) calc(76px + env(safe-area-inset-bottom)); }
   .watch-table .section-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .watch-search { grid-column: 1 / -1; grid-row: 2; max-width: none; height: 36px; }
@@ -1497,7 +1494,8 @@ body::after {
 
 @media (max-width: 760px) {
   .site-header { display: flex; padding: 10px var(--page-gutter); flex-direction: column; align-items: flex-start; gap: 8px; }
-  .site-meta-nav { justify-content: flex-start; gap: 6px 14px; }
+  .site-app-nav { max-width: 100%; }
+  .site-app-nav a { padding: 0 10px; font-size: 12px; }
   .site-page[data-layout="editorial"] .site-content { display: block; padding-block: 24px 40px; }
   .site-page[data-layout="editorial"] .site-title { position: static; margin-bottom: 24px; }
   .symbol-hero-price { align-items: flex-start; }

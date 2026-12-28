@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import { BRIEF_DIRECTION_LABELS, type DailyBrief } from '../domain/brief'
 import { marketDate } from '../domain/catalyst'
+import { formatSignedMarketMetric, signedMetricTone } from '../domain/display-format'
 import {
   fiftyTwoWeekPosition,
   formatMarketMetric,
@@ -41,11 +42,11 @@ export function publishedLabel(brief: Pick<DailyBrief, 'marketDate' | 'published
 }
 
 function signedPercent(value: number): string {
-  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatMarketMetric(Math.abs(value))}%`
+  return formatSignedMarketMetric(value, '%')
 }
 
 function directionTone(value: number): 'up' | 'down' | 'flat' {
-  return value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
+  return signedMetricTone(value)
 }
 
 /**
@@ -336,7 +337,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
     return (
       <div className="brief-screen">
         <section className="brief-empty">
-          <h2>No DD yet</h2>
+          <h1>No DD yet</h1>
           <p>
             Publishes on the next trading morning.{' '}
             <a href={BRIEF_ARCHIVE_PATH}>Browse archived briefs</a>
@@ -408,9 +409,9 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
     <div className="brief-screen">
       <header className="brief-cover">
         <div className="brief-cover-main">
-          <h2 className="brief-date">
+          <h1 className="brief-date">
             {useDurableHub ? 'Active DD' : <time dateTime={latest!.marketDate}>{formatCalendarDay(latest!.marketDate)}</time>}
-          </h2>
+          </h1>
           <div className="brief-status-pills">
             <span className="brief-stat-pill" data-active={playCount > 0 ? 'true' : undefined}>
               {playCount} {useDurableHub ? 'active' : (playCount === 1 ? 'play' : 'plays')}
@@ -459,7 +460,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
                   <p>
                     {watchingCount > 0
                       ? `${watchingCount} asymmetric ${watchingCount === 1 ? 'setup' : 'setups'} on watch below.`
-                      : 'Waiting on a high-conviction mispricing.'}
+                      : 'Waiting on a clear mispricing.'}
                   </p>
                 </div>
               )}

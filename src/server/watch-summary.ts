@@ -29,7 +29,11 @@ const escapeHtml = (value: string) => value
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#39;')
 
-const percent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
+const percent = (value: number) => {
+  const rounded = Math.round(value * 100) / 100
+  if (rounded === 0) return '0.00%'
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(2)}%`
+}
 const rank = (value: number | undefined) => (value === undefined ? '—' : value.toFixed(1))
 
 /** Market state as the snapshot reports it; the summary never infers a session of its own. */

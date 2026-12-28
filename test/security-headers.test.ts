@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { createNonce, documentContentSecurityPolicy, secureDocument } from '../src/server/security-headers'
+import {
+  createNonce,
+  DOCUMENT_PERMISSIONS_POLICY,
+  documentContentSecurityPolicy,
+  secureDocument,
+  secureRedirect,
+} from '../src/server/security-headers'
 
 const html = () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8' } })
 
@@ -46,9 +52,25 @@ describe('document security headers', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
     expect(response.headers.get('x-frame-options')).toBe('DENY')
     expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(response.headers.get('permissions-policy')).toBe(DOCUMENT_PERMISSIONS_POLICY)
+    expect(response.headers.get('strict-transport-security')).toBe('max-age=31536000')
 
     const json = new Response('{}', { headers: { 'content-type': 'application/json' } })
     expect(secureDocument(json, 'abc123')).toBe(json)
+  })
+
+  it('sets baseline security headers on 3xx redirects without touching non-redirects', () => {
+    const redirect = new Response(null, { headers: { location: '/dd' }, status: 301 })
+    const secured = secureRedirect(redirect)
+    expect(secured.status).toBe(301)
+    expect(secured.headers.get('location')).toBe('/dd')
+    expect(secured.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(secured.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(secured.headers.get('permissions-policy')).toBe(DOCUMENT_PERMISSIONS_POLICY)
+    expect(secured.headers.get('strict-transport-security')).toBe('max-age=31536000')
+
+    const ok = new Response('{}', { headers: { 'content-type': 'application/json' } })
+    expect(secureRedirect(ok)).toBe(ok)
   })
 
   it('keeps a policy a route set for itself', () => {

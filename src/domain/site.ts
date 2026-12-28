@@ -135,7 +135,7 @@ const APP_VIEWS = {
     title: 'Connect',
   },
   '/dd': {
-    description: 'Fundamental options DD and live thesis monitoring: active high-conviction plays tracked over time, trigger-radar setups on watch, and closed track record.',
+    description: 'Fundamental options DD and live thesis monitoring: active options plays tracked over time, trigger-radar setups on watch, and closed track record.',
     title: 'DD',
   },
   '/pricing': {

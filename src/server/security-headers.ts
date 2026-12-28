@@ -58,6 +58,8 @@ export function documentContentSecurityPolicy(nonce: string): string {
   ].join('; ')
 }
 
+export const DOCUMENT_PERMISSIONS_POLICY = 'camera=(), geolocation=(), microphone=(), payment=()'
+
 /** Shared document defenses. Keep game asset sandbox policies and API responses intact. */
 export function secureDocument(response: Response, nonce: string): Response {
   if (!response.headers.get('content-type')?.includes('text/html')) return response
@@ -65,10 +67,22 @@ export function secureDocument(response: Response, nonce: string): Response {
   headers.set('X-Content-Type-Options', 'nosniff')
   headers.set('X-Frame-Options', 'DENY')
   headers.set('Referrer-Policy', 'no-referrer')
+  headers.set('Permissions-Policy', DOCUMENT_PERMISSIONS_POLICY)
   headers.set('Strict-Transport-Security', 'max-age=31536000')
   // A route that sets its own policy keeps it.
   if (!headers.has('Content-Security-Policy')) {
     headers.set('Content-Security-Policy', documentContentSecurityPolicy(nonce))
   }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
+/** Baseline transport and browser-boundary headers for document redirects (3xx). */
+export function secureRedirect(response: Response): Response {
+  if (response.status < 300 || response.status >= 400) return response
+  const headers = new Headers(response.headers)
+  headers.set('X-Content-Type-Options', 'nosniff')
+  headers.set('Referrer-Policy', 'no-referrer')
+  headers.set('Permissions-Policy', DOCUMENT_PERMISSIONS_POLICY)
+  headers.set('Strict-Transport-Security', 'max-age=31536000')
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }

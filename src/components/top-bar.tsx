@@ -17,7 +17,6 @@ import {
 } from '#/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip'
 import { GoogleSignInButton } from './auth-gate'
-import { SUPPORT_EMAIL } from '../domain/site'
 import { nyWeekdayTime } from './ny-time'
 import { BrandMark, HOME_LINK_LABEL } from './wordmark'
 
@@ -67,7 +66,7 @@ export function compactElapsedLabel(at: string, now: number): string | undefined
 /**
  * Elapsed time only stays true if it keeps counting, so the clock is read on a timer and held
  * in state. Rendering may not read it directly, so a label can trail the real instant by up to
- * one tick — immaterial at the minute granularity a reader is being told about.
+ * one tick, which is immaterial at the minute granularity a reader is being told about.
  */
 function useTick(enabled: boolean): number {
   const [now, setNow] = useState(() => Date.now())
@@ -86,7 +85,7 @@ export function useElapsedLabel(at: string | undefined): string | undefined {
 
 /**
  * The session as a traffic light: green open, yellow waiting, red closed. What the color
- * means, the New York clock, and the wait to the next bell live on hover — the bar itself
+ * means, the New York clock, and the wait to the next bell live on hover, since the bar itself
  * has no room for that sentence. A session the provider could not name is neither: it reads
  * as unknown in a muted tone and counts down to nothing, since a bell it cannot place is not
  * one to count toward.
@@ -211,7 +210,7 @@ export function TopBar({
   viewerName?: string
 }) {
   // One clock for both readings, on one timer. It also keeps ticking while another tab is
-  // open — the age used to stop with it, and resumed from the instant the reader left, so a
+  // open: the age used to stop with it, and resumed from the instant the reader left, so a
   // return to the market showed forty-minute-old quotes as "Updated just now".
   const now = useTick(Boolean(lastUpdatedAt) || Boolean(marketState))
   const updated = lastUpdatedAt ? elapsedLabel(lastUpdatedAt, now) : undefined
@@ -271,7 +270,6 @@ export function TopBar({
             <span className="last-updated-word">Updated </span>{updated}
           </span>
         )}
-        <a className="top-link" href={`mailto:${SUPPORT_EMAIL}`}>Support</a>
         {viewerName && <ViewerMenu viewerImage={viewerImage} viewerName={viewerName} />}
         {!viewerName && <GoogleSignInButton compact />}
       </div>

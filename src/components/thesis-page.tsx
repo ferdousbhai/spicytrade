@@ -8,6 +8,8 @@ import {
   catalystTimingLabel,
   formatMarketMetric,
   formatMarketPrice,
+  formatSignedMarketMetric,
+  signedMetricTone,
 } from '../domain/display-format'
 import { frontExpectedMove, thirtyDayExpectedMove } from '../domain/expected-move'
 import { fiftyTwoWeekPosition, volatilityVerdict, type VolatilityVerdict } from '../domain/market'
@@ -35,7 +37,7 @@ const VERDICT_NAMES = {
   unavailable: 'Unavailable',
 } satisfies Record<VolatilityVerdict, string>
 
-const signedPercent = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatMarketMetric(Math.abs(value))}%`
+const signedPercent = (value: number) => formatSignedMarketMetric(value, '%')
 
 function defaultKindForThesis(thesis: Pick<Thesis, 'direction' | 'horizon' | 'trade'>): OptionStructureKind {
   const tradeLower = thesis.trade.toLowerCase()
@@ -110,7 +112,7 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
         {scoreboard.excessVsSpyPercent !== undefined && (
           <div className="thesis-score-cell">
             <span>vs SPY</span>
-            <strong data-tone={scoreboard.excessVsSpyPercent > 0 ? 'up' : scoreboard.excessVsSpyPercent < 0 ? 'down' : 'flat'}>
+            <strong data-tone={signedMetricTone(scoreboard.excessVsSpyPercent)}>
               {signedPercent(scoreboard.excessVsSpyPercent)}
             </strong>
           </div>

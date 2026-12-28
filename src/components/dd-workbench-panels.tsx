@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 
-import { formatMarketMetric, formatMarketPrice } from '../domain/display-format'
+import {
+  formatMarketMetric,
+  formatMarketPrice,
+  formatSignedCompactUsd,
+  formatSignedMarketMetric,
+  signedMetricTone,
+} from '../domain/display-format'
 import {
   SymbolDdResearchResponseSchema,
   type FinancialPeriod,
@@ -11,24 +17,21 @@ import {
 import { ArrowUpRight } from './icons'
 import { formatCalendarDay } from './ny-time'
 
-const compactUsd = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, notation: 'compact' })
 const compactNum = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, notation: 'compact' })
 
 function formatSignedUsd(value: number | undefined): string {
   if (value === undefined) return '—'
-  const sign = value < 0 ? '−' : ''
-  return `${sign}$${compactUsd.format(Math.abs(value))}`
+  return formatSignedCompactUsd(value)
 }
 
 function formatNetCash(value: number | undefined): string {
   if (value === undefined) return '—'
-  const sign = value > 0 ? '+' : value < 0 ? '−' : ''
-  return `${sign}$${compactUsd.format(Math.abs(value))}`
+  return formatSignedCompactUsd(value, true)
 }
 
 function formatSignedPct(value: number | undefined): string {
   if (value === undefined) return '—'
-  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatMarketMetric(Math.abs(value))}%`
+  return formatSignedMarketMetric(value, '%')
 }
 
 function formatPct(value: number | undefined): string {
@@ -42,8 +45,8 @@ function formatMultiple(value: number | undefined): string {
 }
 
 function toneOf(value: number | undefined): 'up' | 'down' | 'flat' {
-  if (value === undefined || Math.abs(value) < 0.05) return 'flat'
-  return value > 0 ? 'up' : 'down'
+  if (value === undefined) return 'flat'
+  return signedMetricTone(value)
 }
 
 /** Share count drop (buybacks) is favorable (`up`); significant dilution (> 3%) is flagged (`down`). */
