@@ -35,7 +35,6 @@ const EMPTY_TICKERS: readonly PublicTicker[] = []
  */
 type Workspace = {
   authError?: string
-  bootstrapComplete: boolean
   brief?: DailyBrief
   catalysts: readonly Catalyst[]
   chooseSymbol: (symbol: string, lookup?: PublicSymbolLookup) => void
@@ -45,7 +44,10 @@ type Workspace = {
   quotesFailed: boolean
   selected?: Ticker
   selectionError?: string
+  /** The snapshot and the theses read have both settled, so a view paints once, in its final layout. */
   snapshotReady: boolean
+  /** The boot finished without a snapshot. */
+  snapshotUnavailable: boolean
   theses?: PublicThesesResponse
   tickers: readonly Ticker[]
   viewer: Viewer | null
@@ -92,7 +94,10 @@ export function SpiceApp() {
   const { chooseSymbol: saveSelectedSymbol, preference, snapshot } = market
   const { connected, failed: quotesFailed, tickers } = useMemberQuotes(snapshot?.tickers ?? EMPTY_TICKERS)
   const favorites = useWorkspaceFavorites(viewer?.id, preference)
-  const snapshotReady = Boolean(snapshot)
+  // A thesis outranks the brief on both views, so they wait for the theses read to settle (loaded
+  // or failed) rather than paint the brief layout and swap it for the DD hub a beat later.
+  const snapshotReady = Boolean(snapshot) && !thesesRead.loading
+  const snapshotUnavailable = market.bootstrapComplete && !snapshot
   const fallbackSymbol = snapshot && defaultMarketSymbol(snapshot)
   const selected = tickers.find((ticker) => ticker.symbol === preference?.selectedSymbol)
     ?? tickers.find((ticker) => ticker.symbol === fallbackSymbol)
@@ -133,7 +138,6 @@ export function SpiceApp() {
   const catalysts = snapshot?.catalysts ?? EMPTY_CATALYSTS
   const workspace = useMemo<Workspace>(() => ({
     authError,
-    bootstrapComplete: market.bootstrapComplete,
     brief: snapshot?.brief,
     catalysts,
     chooseSymbol,
@@ -143,6 +147,7 @@ export function SpiceApp() {
     selected,
     selectionError: market.selectionError,
     snapshotReady,
+    snapshotUnavailable,
     theses: thesesRead.data,
     tickers,
     viewer,
@@ -152,12 +157,12 @@ export function SpiceApp() {
     chooseSymbol,
     connected,
     favorites,
-    market.bootstrapComplete,
     market.selectionError,
     quotesFailed,
     selected,
     snapshot?.brief,
     snapshotReady,
+    snapshotUnavailable,
     thesesRead.data,
     tickers,
     viewer,
@@ -190,9 +195,9 @@ export function SpiceApp() {
           marketOpensAt={snapshot?.marketOpensAt}
           marketState={snapshot?.marketState}
           quotesConnected={connected}
-          // Pricing and Connect each carry their own Google sign-in where it does its job, so
-          // the top bar does not repeat it there.
-          signInOnPage={Boolean(matchRoute({ to: '/pricing' }) || matchRoute({ to: '/connect' }))}
+          // Pricing carries its own Google sign-in on the plan it unlocks, so the top bar does not
+          // repeat it there.
+          signInOnPage={Boolean(matchRoute({ to: '/pricing' }))}
           viewerChecking={auth.phase === 'checking'}
           viewerImage={viewer?.image}
           viewerName={viewer?.name}
@@ -257,7 +262,7 @@ function PrimaryLink({ icon, label, to }: { icon: ReactNode; label: string; to: 
 
 /** What a market-reading view shows until the snapshot arrives, and whether the session check failed. */
 export function SnapshotPending({ skeleton }: { skeleton: ReactNode }) {
-  const { authError, bootstrapComplete, snapshotReady } = useWorkspace()
+  const { authError, snapshotReady, snapshotUnavailable } = useWorkspace()
   return (
     <>
       {authError && (
@@ -267,7 +272,7 @@ export function SnapshotPending({ skeleton }: { skeleton: ReactNode }) {
           <Button onClick={() => window.location.reload()} size="sm" type="button" variant="outline">Try again</Button>
         </Alert>
       )}
-      {!snapshotReady && (bootstrapComplete
+      {!snapshotReady && (snapshotUnavailable
         ? <SnapshotUnavailable />
         : skeleton)}
     </>

@@ -131,12 +131,12 @@ body::after {
 
 .app-viewport { overflow: clip; }
 .app-shell { position: relative; min-height: 100dvh; display: flex; flex-direction: column; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-/* Use `backwards` (never `both`/`forwards`) so finished transform keyframes never leave a permanent
-   containing block on `.main-content` that traps fixed overlays or stacking contexts. */
-.main-content { flex: 1; animation: enter .35s var(--ease) backwards; }
-/* A skeleton holds still through hydration (placeholder → live shell); the content that replaces it enters. */
-.main-content:has(> .shell-pending, > .page-skeleton) { animation: none; }
-/* Without JavaScript nothing replaces the skeleton, so it never shows; `/watch` shows its summary instead. */
+/* Views swap in place with no entrance fade: each skeleton already sits where its content lands,
+   so a fade would only dim the page at the hand-off. */
+.main-content { flex: 1; }
+/* Until the app hydrates, the placeholder holds the footer below the fold, where the views keep it.
+   Without JavaScript nothing replaces the skeleton, so it never shows; `/watch` shows its summary. */
+.shell-pending { min-height: 100dvh; }
 @media (scripting: none) { .shell-pending { display: none; } }
 .market-state { min-height: 50dvh; padding: 24px var(--page-gutter); display: grid; place-items: center; color: var(--ink-muted); text-align: center; }
 .market-state p { font-size: 13px; }
@@ -778,7 +778,6 @@ body::after {
 
 /* ─── Loading Skeletons ──────────────────────────────────────────────────────────────────── */
 /* Each skeleton wears its loaded screen's layout classes; these only size the boxes inside. */
-.brief-screen.page-skeleton { animation: none; }
 .page-skeleton [data-slot="skeleton"] { background: var(--surface-2); }
 .page-skeleton .skeleton-card [data-slot="skeleton"] { background: rgba(255, 255, 255, .045); }
 .skeleton-card { padding: 16px 18px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface); box-shadow: var(--edge-light); }
@@ -925,6 +924,8 @@ body::after {
 @media (min-width: 1120px) {
   .premium-data-table .year-cell { display: table-cell; width: 92px; text-align: right; }
   .premium-data-table .year-cell strong { display: block; margin-top: 4px; font-size: 11px; }
+  /* Until the 1Y closes arrive the label keeps the sparkline's 22px above it, so it never drops. */
+  .premium-data-table .year-cell strong:first-child { margin-top: 26px; }
 }
 
 @media (min-width: 1380px) {
@@ -942,7 +943,6 @@ body::after {
   padding: 16px var(--page-gutter) 24px;
   display: grid;
   gap: 16px;
-  animation: enter .35s var(--ease) backwards;
 }
 .brief-cover {
   padding: 14px 18px;
@@ -1592,7 +1592,6 @@ body::after {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
-@keyframes enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 @keyframes ui-popover-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes ui-drawer-in { from { transform: translateY(100%); } to { transform: none; } }
 .ui-popover-enter { animation: ui-popover-in .15s var(--ease) backwards; }
