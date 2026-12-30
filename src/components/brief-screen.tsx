@@ -548,10 +548,10 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
                       <span className="brief-ticker-change" data-tone={changePct !== undefined ? directionTone(changePct) : undefined}>
                         {changePct !== undefined && signedPercent(changePct)}
                       </span>
-                      <span className={price !== undefined ? `brief-ticker-iv ${verdict}` : 'brief-ticker-muted'}>
-                        {price === undefined
-                          ? decision
-                          : ticker.ivRank !== undefined ? `${formatMarketMetric(ticker.ivRank)} · ${VERDICT_LABELS[verdict]}` : VERDICT_LABELS[verdict]}
+                      <span className={ticker.ivRank !== undefined ? `brief-ticker-iv ${verdict}` : 'brief-ticker-muted'}>
+                        {ticker.ivRank !== undefined
+                          ? `${formatMarketMetric(ticker.ivRank)} · ${VERDICT_LABELS[verdict]}`
+                          : decision}
                       </span>
                     </button>
                   </li>

@@ -251,10 +251,10 @@ export function PricingScreen({
             <strong>$0</strong>
           </div>
           <ul className="pricing-list">
-            <li>Public watchlist, catalysts, and Living DD briefs</li>
+            <li>Public watchlist, catalysts, Living DD briefs, and payoff calculator</li>
             <li>1 brokerage and 1 account over MCP</li>
             <li>Guarded trade execution: preview, place, cancel, reconcile</li>
-            <li>Live quotes, option chains, and Greeks from your own broker login (tastytrade or Alpaca)</li>
+            <li>Live quotes, option chains, and Greeks from your own broker login (tastytrade, Alpaca)</li>
             <li>Research writes</li>
           </ul>
         </section>
@@ -274,7 +274,7 @@ export function PricingScreen({
           </div>
           <ul className="pricing-list">
             <li>Everything in Free</li>
-            <li>Alerts on the positions you hold: new SEC filings, catalysts, lock-ups, expiry, and EOD price or move thresholds</li>
+            <li>Alerts on positions held at any broker: new SEC filings, catalysts, lock-ups, expiry, and EOD price or move thresholds</li>
             <li>Each alert comes with your reason for the trade and what would prove it wrong</li>
             <li>By email, and in your agent</li>
             <li>Multi-broker &amp; multi-account MCP (tastytrade, Alpaca)</li>

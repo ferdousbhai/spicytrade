@@ -277,7 +277,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
       <header className="connect-hero-head">
         <div>
           <h1>Connect your agent</h1>
-          <p>Research over MCP, with quotes, positions, and guarded orders on your own tastytrade login.</p>
+          <p>Research and position alerts over MCP for any broker, plus live quotes and guarded orders with tastytrade.</p>
         </div>
       </header>
 
@@ -307,15 +307,15 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
         {/* `/mcp` serves the public tier without a credential, `/mcp/member` challenges with 401
             for spicytrade Google OAuth (research and Pro alerts), and `/mcp/tastytrade` challenges with
             401 for 1-click tastytrade OAuth 2.1 + DCR (account reads and guarded orders). */}
-        <p>1-click remote OAuth for research or direct tastytrade account access on web and mobile.</p>
+        <p>Works with any broker for research and Pro position alerts, or direct tastytrade OAuth for account reads and guarded orders.</p>
         <ClientPicker client={client} onChange={chooseClient} />
         {publicCommand
           ? <CopyBlock label={AGENT_CLIENT_NAMES[client]} value={publicCommand} />
           : isRemoteConnector
             ? (
                 <>
-                  <CopyBlock label="tastytrade account & orders" value={MCP_TASTYTRADE_ENDPOINT} />
-                  <CopyBlock label="Research & Pro position alerts" value={MCP_MEMBER_ENDPOINT} />
+                  <CopyBlock label="Research & Pro position alerts (any broker)" value={MCP_MEMBER_ENDPOINT} />
+                  <CopyBlock label="Account reads & orders (tastytrade)" value={MCP_TASTYTRADE_ENDPOINT} />
                 </>
               )
             : <CopyBlock label="Streamable HTTP server" value={MCP_ENDPOINT} />}
@@ -325,8 +325,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
             <a href="https://gemini.google.com/customize/connectors" rel="noreferrer" target="_blank">
               Gemini Connectors
             </a>{' '}
-            → Create custom app, paste a URL above, and sign in. Works on Gemini web and mobile; spicytrade stores no
-            broker credentials.
+            → Create custom app, paste a URL above, and sign in.
           </p>
         )}
         {client === 'claude-app' && (
@@ -335,8 +334,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
             <a href="https://claude.ai/plugins/yours" rel="noreferrer" target="_blank">
               Claude Plugins
             </a>{' '}
-            → Add → Add custom connector, paste a URL above, and sign in. Works on Claude web, desktop, and mobile;
-            spicytrade stores no broker credentials.
+            → Add → Add custom connector, paste a URL above, and sign in.
           </p>
         )}
         {!isRemoteConnector && (
@@ -369,7 +367,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
           <li><strong>Defined risk</strong><span>Debit opens or verified closes only; no naked shorts.</span></li>
           <li><strong>Live chain</strong><span>Exact OCC contract resolution against current quotes.</span></li>
           <li><strong>Market guard</strong><span>Bounds fills against live bid/ask before routing.</span></li>
-          <li><strong>Broker dry run</strong><span>Clean tastytrade preflight check on every order.</span></li>
+          <li><strong>Broker dry run</strong><span>Clean broker preflight check on every order.</span></li>
         </ul>
         <p className="connect-note">
           spicytrade has no confirmation prompt; your agent handles confirmation.

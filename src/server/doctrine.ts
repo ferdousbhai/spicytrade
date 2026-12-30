@@ -43,7 +43,7 @@ export function spiceMcpInstructions(tier: SpiceInstructionTier): string {
       : ', research, and guarded order placement for a trader\'s own account'
   const access = tier === 'anonymous'
     ? `- Public read-only tier (4 read-only tools, no login required): research and price history,
-  with no live quotes or volatility, which need the user's own tastytrade login. Independent
+  with no live quotes or volatility, which need a connected broker login. Independent
   research only; not financial advice. This endpoint never modifies user data or executes orders.`
     : tier === 'tastytrade-read'
       ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
@@ -159,7 +159,8 @@ Options research, price history, and market data from your own brokerage login. 
 
 Two MCP versions:
 - Public read-only Free (/mcp, 4 tools, no login): \`read_market\`, \`research_symbol\`, \`read_brief\`, and \`search_symbols\`.
-- Brokerage and guarded trading (/mcp/tastytrade or local CLI): adds \`read_options\` and \`read_account\`, plus \`preview_order\`, \`place_order\`, and \`manage_order\`. Free covers 1 broker and 1 account; Pro (${PRICING_URL}) adds more, plus alerts on the positions you hold.
+- Member MCP (/mcp/member, Google OAuth, any broker): adds research writes plus Pro position alerts (\`read_alerts\`, \`manage_alerts\`) for positions held at any broker.
+- Brokerage and guarded trading (/mcp/tastytrade or local CLI): adds \`read_options\` and \`read_account\`, plus \`preview_order\`, \`place_order\`, and \`manage_order\`. Free covers 1 broker and 1 account; Pro (${PRICING_URL}) adds more, plus alerts on positions held at any broker.
 
 What is not obvious from the tool list:
 

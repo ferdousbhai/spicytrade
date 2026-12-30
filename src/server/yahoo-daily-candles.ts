@@ -23,9 +23,9 @@ const CANDLE_ROWS_PER_STATEMENT = rowsPerD1Statement(CANDLE_BOUND_PARAMETERS_PER
 /** Calendar days to pull for a full 1-year daily series (with a week of holiday slack). */
 const YEAR_LOOKBACK_CALENDAR_DAYS = 372
 /** Concurrency budget for batch Yahoo chart refreshes so a Worker tick stays responsive. */
-const YAHOO_REFRESH_CONCURRENCY = 5
-/** Maximum stale/missing watchlist symbols refreshed in one scheduled tick (within Worker subrequest budget). */
-export const MAX_YAHOO_CANDLES_PER_TICK = 40
+const YAHOO_REFRESH_CONCURRENCY = 8
+/** Maximum stale/missing watchlist symbols refreshed in one pass (within Worker subrequest budget). */
+export const MAX_YAHOO_CANDLES_PER_TICK = 50
 
 const StoredCandlePointSchema = z.object({
   close: z.number().finite().positive(),

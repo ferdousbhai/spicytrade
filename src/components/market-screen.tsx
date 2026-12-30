@@ -1152,7 +1152,11 @@ export function MarketScreen({
   const [detailOpen, setDetailOpen] = useState(false)
   const narrow = useMediaQuery(NARROW_VIEWPORT)
   const wide = useMediaQuery(WIDE_VIEWPORT)
-  const yearCandles = useYearCandles()
+  const expectedYearCandles = useMemo(
+    () => tickers.reduce((count, ticker) => count + (ticker.yearAgoClose === undefined ? 0 : 1), 0),
+    [tickers],
+  )
+  const yearCandles = useYearCandles(expectedYearCandles)
   const hasAnyPrice = useMemo(() => tickers.some((ticker) => ticker.price !== undefined), [tickers])
   const listed = narrow || (!connected && !hasAnyPrice)
   const visibleColumns = useMemo(() => (

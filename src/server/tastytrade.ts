@@ -64,7 +64,7 @@ import {
   readStoredMarketSession,
   releaseMarketRefresh,
 } from './tastytrade-market-store'
-import { readYahooDailySummaries, refreshYahooDailyCandles } from './yahoo-daily-candles'
+import { MAX_YAHOO_CANDLES_PER_TICK, readYahooDailySummaries, refreshYahooDailyCandles } from './yahoo-daily-candles'
 import { CallerVisibleError } from './caller-visible-error'
 import { type QuoteToken } from './market-feed-contracts'
 
@@ -558,10 +558,8 @@ async function resolveSearchedSymbol(env: AppEnv, query: string): Promise<string
 /** What a stored snapshot still needs from the provider before the next reader. */
 export type PublicMarketRefresh = { session: boolean }
 
-/** Minimum interval between background Yahoo EOD catch-up batches triggered by snapshot reads. */
-const YAHOO_CANDLE_CATCHUP_LEASE_MS = 5 * 60 * 1_000
-/** Small bounded batch per background snapshot refresh so cold tables populate promptly without bursting. */
-const YAHOO_CANDLE_CATCHUP_BATCH = 15
+/** Minimum interval between background Yahoo EOD catch-up batches (aligns with the 60s snapshot refresh). */
+const YAHOO_CANDLE_CATCHUP_LEASE_MS = 45 * 1_000
 
 /**
  * Bring the store behind the public snapshot up to date: resolve any symbol admitted without a
@@ -575,7 +573,7 @@ async function refreshPublicMarket(env: AppEnv, due: PublicMarketRefresh): Promi
   if (env.DB && symbols.length) {
     const now = new Date()
     if (await claimMarketRefresh(env, YAHOO_CANDLE_CATCHUP_LEASE_MS, now, 'yahoo-daily-candles')) {
-      await refreshYahooDailyCandles(env, symbols, now, undefined, { maxSymbols: YAHOO_CANDLE_CATCHUP_BATCH })
+      await refreshYahooDailyCandles(env, symbols, now, undefined, { maxSymbols: MAX_YAHOO_CANDLES_PER_TICK })
         .catch((cause: unknown) => console.error('YahooDailyCandlesCatchupFailed', errorName(toError(cause))))
     }
   }

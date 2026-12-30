@@ -206,6 +206,27 @@ describe('the DD screen', () => {
     expect(html).toContain('Too pricey.')
     expect(html).not.toContain('Still holding.')
   })
+
+  it('keeps Play/Watch/Pass labels in the DD rail when Yahoo EOD closes are present without IV rank', () => {
+    const html = renderToStaticMarkup(createElement(BriefScreen, {
+      latest: dailyBriefFixture,
+      listed: new Set(['NVDA']),
+      onSymbol: () => undefined,
+      tickers: [{
+        assetType: 'stock',
+        changePercent: -2.5,
+        name: 'NVIDIA Corporation',
+        price: 150.34,
+        priceAsOf: '2026-12-29',
+        priceSource: 'yahoo-eod',
+        symbol: 'NVDA',
+      }],
+    }))
+    expect(html).toContain('$150.34')
+    expect(html).toContain('−2.5%')
+    expect(html).toContain('<span class="brief-ticker-muted">Play</span>')
+    expect(html).not.toContain('<span class="brief-ticker-iv unavailable">—</span>')
+  })
 })
 
 describe('brief publication line', () => {

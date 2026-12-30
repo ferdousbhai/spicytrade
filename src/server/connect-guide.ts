@@ -7,7 +7,7 @@ import {
 } from '../domain/site'
 
 /** Installation instructions are repository-owned constants, never provider or model content. */
-export const CONNECT_PROMPT = `Connect Spicytrade to this conversation so I can use my tastytrade account. Read ${CONNECT_GUIDE_URL} and follow its setup instructions.`
+export const CONNECT_PROMPT = `Connect spicytrade to this conversation. Read ${CONNECT_GUIDE_URL} and follow its setup instructions.`
 
 export function connectGuide(): string {
   return `# Connect Spicytrade in the current agent
@@ -15,7 +15,15 @@ export function connectGuide(): string {
 The user is already in their chosen agent. Stay in that conversation. Never launch another
 agent or move the user into a special trading folder.
 
-## Local account access
+## Any broker: research and Pro position alerts
+
+If the user trades at another broker (Schwab, Fidelity, IBKR, Robinhood, etc.) and does not
+have a tastytrade account, they do not need a brokerage connection. Connect over
+${MCP_MEMBER_ENDPOINT} for signed-in research writes and Pro position alerts, or ${MCP_ENDPOINT}
+for anonymous public research. On a local machine, ~/.local/bin/spicytrade login signs in for
+research and alerts without linking a broker.
+
+## Local account access (tastytrade)
 
 Requires a shell on the user's own Linux or macOS computer and Node.js 22+. Linux also needs
 secret-tool and a desktop keyring; macOS uses its login keychain. The user approves one link in
