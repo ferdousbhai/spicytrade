@@ -257,7 +257,6 @@ export function PricingScreen({
           <ul className="pricing-list">
             <li>Everything in Free</li>
             <li>Multi-broker &amp; multi-account MCP (tastytrade, Alpaca)</li>
-            <li>Living DD and kill-switch alerts</li>
           </ul>
           {standingLine && <p className="pricing-status-meta">{standingLine}</p>}
           <div className="pricing-actions">
