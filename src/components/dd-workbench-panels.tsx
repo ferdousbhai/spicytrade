@@ -399,8 +399,10 @@ export function DdWorkbenchPanels({
                       </span>
                       <strong>{tx.filerName}</strong>
                       {tx.filerRelation && <span className="dd-insider-role">{tx.filerRelation}</span>}
-                      {!hasDetail && shares}
-                      {tx.startDate && <time dateTime={tx.startDate}>{formatCalendarDay(tx.startDate)}</time>}
+                      <span className="dd-insider-meta">
+                        {!hasDetail && shares}
+                        {tx.startDate && <time dateTime={tx.startDate}>{formatCalendarDay(tx.startDate)}</time>}
+                      </span>
                     </div>
                     {hasDetail && (
                       <div className="dd-insider-detail">

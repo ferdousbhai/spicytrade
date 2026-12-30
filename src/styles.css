@@ -1990,9 +1990,8 @@ body::after {
 }
 .dd-insider-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .dd-insider-head strong { color: var(--text); font-weight: 600; }
-.dd-insider-head small { margin-left: auto; color: var(--ink-muted); font: 500 11px/1 var(--mono); }
-.dd-insider-head small + time { margin-left: 0; }
-.dd-insider-head time { margin-left: auto; color: var(--ink-faint); font: 500 11px/1 var(--mono); }
+.dd-insider-meta { margin-left: auto; display: inline-flex; gap: 10px; white-space: nowrap; color: var(--ink-faint); font: 500 11px/1 var(--mono); }
+.dd-insider-meta small { color: var(--ink-muted); font-size: inherit; }
 .dd-insider-role { color: var(--ink-faint); font-size: 11px; }
 .dd-insider-kind {
   padding: 2px 6px;
