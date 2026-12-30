@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { MarketSnapshotSchema } from '../src/domain/market'
-import { isWatchDocument, readPublicSnapshotForDocument, renderWatchSummary, SUMMARY_TIMEOUT_MS } from '../src/server/watch-summary'
+import { injectWatchSummary, isWatchDocument, readPublicSnapshotForDocument, renderWatchSummary, SUMMARY_TIMEOUT_MS } from '../src/server/watch-summary'
 import { marketSnapshotFixture } from './fixtures/market'
 
 const fixture = marketSnapshotFixture()
@@ -24,6 +24,19 @@ describe('watch summary', () => {
   it('links a share-class symbol to its page with the slash percent-encoded', () => {
     const shareClass = MarketSnapshotSchema.parse({ ...snapshot, tickers: [{ ...snapshot.tickers[0], symbol: 'BRK/B' }] })
     expect(renderWatchSummary(shareClass)).toContain('<a href="/options/BRK%2FB">BRK/B</a>')
+  })
+
+  it.each([snapshot, undefined])('writes the reading inside noscript, so a hydrating browser never paints it', (reading) => {
+    const written: string[] = []
+    // The Workers runtime's streaming rewriter, reduced to the one element this module fills.
+    vi.stubGlobal('HTMLRewriter', class {
+      handler?: { element: (element: { setInnerContent: (html: string) => void }) => void }
+      on(_selector: string, handler: NonNullable<this['handler']>) { this.handler = handler; return this }
+      transform(response: Response) { this.handler?.element({ setInnerContent: (html) => written.push(html) }); return response }
+    })
+    injectWatchSummary(new Response('<main></main>', { headers: { 'content-type': 'text/html' } }), reading)
+    expect(written).toHaveLength(1)
+    expect(written[0]).toMatch(/^<noscript><section class="watch-summary"[\s\S]*<\/section><\/noscript>$/)
   })
 
   it('applies to the watch document only', () => {

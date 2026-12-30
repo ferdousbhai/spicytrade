@@ -277,7 +277,8 @@ function FocusYearChart({ closes, movePercent }: { closes: readonly number[]; mo
   const line = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
   const last = coords[coords.length - 1]!
   const area = `0,${height} ${line} ${width},${height}`
-  const tone = movePercent === undefined ? changeTone(closes[closes.length - 1]! - closes[0]!) : changeTone(movePercent)
+  // A partial-year listing has no 1Y move, so its line stays flat, as the table draws it.
+  const tone = changeTone(movePercent)
   return (
     <div className="focus-year-chart" data-tone={tone}>
       <div className="focus-year-head">
@@ -381,7 +382,7 @@ function expectedMoveLabel(ticker: Ticker, marketDay: string): string | undefine
  */
 const FOCUS_TAPE_ROWS = 1
 
-export function tapeColumnsStyle(count: number): CSSProperties {
+function tapeColumnsStyle(count: number): CSSProperties {
   // SAFETY: a custom property is a valid style key the CSSProperties type does not enumerate.
   return { '--tape-columns': Math.ceil(count / FOCUS_TAPE_ROWS) } as CSSProperties
 }
@@ -421,9 +422,6 @@ const FOCUS_TAPE: ReadonlyArray<[label: string, title: string, read: (ticker: Ti
     value: termStructureLabel(term),
   }))],
 ]
-
-/** The loading outline draws a full tape, so the loaded card can only be shorter, never jump. */
-export const FULL_TAPE_LENGTH = FOCUS_TAPE.length
 
 function focusTape(ticker: Ticker, marketDay: string): TapeCell[] {
   return FOCUS_TAPE.flatMap<TapeCell>(([label, title, read]) => {

@@ -209,6 +209,8 @@ export function TopBar({
   marketOpensAt,
   marketState,
   quotesConnected,
+  signInOnPage,
+  viewerChecking,
   viewerImage,
   viewerName,
 }: {
@@ -217,6 +219,8 @@ export function TopBar({
   marketOpensAt?: string
   marketState?: MarketState
   quotesConnected: boolean
+  signInOnPage: boolean
+  viewerChecking: boolean
   viewerImage?: string
   viewerName?: string
 }) {
@@ -282,7 +286,8 @@ export function TopBar({
           </span>
         )}
         {viewerName && <ViewerMenu viewerImage={viewerImage} viewerName={viewerName} />}
-        {!viewerName && <GoogleSignInButton compact />}
+        {/* Nothing until the session check answers, so a member never sees Sign in swap for their avatar. */}
+        {!viewerName && !viewerChecking && !signInOnPage && <GoogleSignInButton compact />}
       </div>
     </header>
   )

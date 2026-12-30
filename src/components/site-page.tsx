@@ -39,25 +39,27 @@ export function SitePage({
         <Link aria-label={HOME_LINK_LABEL} className="site-brand" to="/dd">
           <BrandMark />
         </Link>
-        <nav aria-label="Primary" className="site-app-nav">
-          <Link data-active={activeNav === 'dd' ? 'true' : undefined} to="/dd">
-            <Newspaper aria-hidden="true" />
-            <span>DD</span>
-          </Link>
-          <Link data-active={activeNav === 'watch' ? 'true' : undefined} to="/watch">
-            <Gauge aria-hidden="true" />
-            <span>Watch</span>
-          </Link>
-          <a href="/connect">
-            <Plug aria-hidden="true" />
-            <span>Connect</span>
-          </a>
-          <a href="/pricing">
-            <Tag aria-hidden="true" />
-            <span>Pricing</span>
-          </a>
-        </nav>
       </header>
+      {/* Outside the header: its backdrop blur would otherwise become the containing block of the
+          fixed tab bar, pinning it under the header instead of to the viewport. */}
+      <nav aria-label="Primary" className="site-app-nav">
+        <Link data-active={activeNav === 'dd' ? 'true' : undefined} to="/dd">
+          <Newspaper aria-hidden="true" />
+          <span>DD</span>
+        </Link>
+        <Link data-active={activeNav === 'watch' ? 'true' : undefined} to="/watch">
+          <Gauge aria-hidden="true" />
+          <span>Watch</span>
+        </Link>
+        <a href="/connect">
+          <Plug aria-hidden="true" />
+          <span>Connect</span>
+        </a>
+        <a href="/pricing">
+          <Tag aria-hidden="true" />
+          <span>Pricing</span>
+        </a>
+      </nav>
       <main className="site-content" id="page-content">
         <header className="site-title">
           <div className="site-title-copy">

@@ -190,9 +190,14 @@ export function SpiceApp() {
           marketOpensAt={snapshot?.marketOpensAt}
           marketState={snapshot?.marketState}
           quotesConnected={connected}
+          // Pricing and Connect each carry their own Google sign-in where it does its job, so
+          // the top bar does not repeat it there.
+          signInOnPage={Boolean(matchRoute({ to: '/pricing' }) || matchRoute({ to: '/connect' }))}
+          viewerChecking={auth.phase === 'checking'}
           viewerImage={viewer?.image}
           viewerName={viewer?.name}
         />
+        <PrimaryNav />
         <div className="text-sm">
           <main id="main-content" className="main-content">
             {visibleSnapshotWarning && (
@@ -206,17 +211,34 @@ export function SpiceApp() {
             </WorkspaceContext.Provider>
           </main>
         </div>
-        <nav aria-label="Legal and support" className="connect-footer app-footer">
-          <LegalLinks />
-        </nav>
-        <nav aria-label="Primary navigation" className="bottom-nav items-center text-muted-foreground">
-          <PrimaryLink icon={<Newspaper />} label="DD" to="/dd" />
-          <PrimaryLink icon={<Gauge />} label="Watch" to={WATCH_PATH} />
-          <PrimaryLink icon={<Plug />} label="Connect" to="/connect" />
-          <PrimaryLink icon={<Tag />} label="Pricing" to="/pricing" />
-        </nav>
+        <AppFooter />
       </div>
     </div>
+  )
+}
+
+/*
+ * The tabs and the footer are shared with the server-rendered shell placeholder (`routes/_app.tsx`),
+ * so the frame a reader sees before hydration is the frame they keep. The tabs are fixed to the top
+ * bar on desktop and to the bottom on a phone; in the document they follow the top bar, so the
+ * keyboard reaches them right after the brand rather than after the whole page.
+ */
+export function PrimaryNav() {
+  return (
+    <nav aria-label="Primary navigation" className="bottom-nav items-center text-muted-foreground">
+      <PrimaryLink icon={<Newspaper />} label="DD" to="/dd" />
+      <PrimaryLink icon={<Gauge />} label="Watch" to={WATCH_PATH} />
+      <PrimaryLink icon={<Plug />} label="Connect" to="/connect" />
+      <PrimaryLink icon={<Tag />} label="Pricing" to="/pricing" />
+    </nav>
+  )
+}
+
+export function AppFooter() {
+  return (
+    <nav aria-label="Legal and support" className="connect-footer app-footer">
+      <LegalLinks />
+    </nav>
   )
 }
 

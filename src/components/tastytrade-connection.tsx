@@ -5,7 +5,7 @@ import { connectTastytrade, useConnectionAction } from '../data/member-quotes'
 export function ConnectTastytrade({ signedIn }: { signedIn: boolean }) {
   const { phase, run } = useConnectionAction(connectTastytrade)
   if (!signedIn) {
-    return <p className="connect-quotes">End-of-day closes. Optional: sign in to connect tastytrade for live quotes and volatility.</p>
+    return <p className="connect-quotes">End-of-day closes. Sign in to connect tastytrade for live quotes and volatility.</p>
   }
   return (
     <div className="connect-quotes">
@@ -13,7 +13,7 @@ export function ConnectTastytrade({ signedIn }: { signedIn: boolean }) {
       <p role={phase === 'failed' ? 'alert' : undefined}>
         {phase === 'failed'
           ? 'tastytrade could not be reached. Try again.'
-          : 'Optional: live quotes and IV rank on your login.'}
+          : 'Live quotes and IV rank on your login.'}
       </p>
     </div>
   )

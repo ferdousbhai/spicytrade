@@ -134,6 +134,10 @@ body::after {
 /* Use `backwards` (never `both`/`forwards`) so finished transform keyframes never leave a permanent
    containing block on `.main-content` that traps fixed overlays or stacking contexts. */
 .main-content { flex: 1; animation: enter .35s var(--ease) backwards; }
+/* A skeleton holds still through hydration (placeholder → live shell); the content that replaces it enters. */
+.main-content:has(> .shell-pending, > .page-skeleton) { animation: none; }
+/* Without JavaScript nothing replaces the skeleton, so it never shows; `/watch` shows its summary instead. */
+@media (scripting: none) { .shell-pending { display: none; } }
 .market-state { min-height: 50dvh; padding: 24px var(--page-gutter); display: grid; place-items: center; color: var(--ink-muted); text-align: center; }
 .market-state p { font-size: 13px; }
 
@@ -773,21 +777,45 @@ body::after {
 .market-state [data-slot="empty"] button { margin-top: 14px; }
 
 /* ─── Loading Skeletons ──────────────────────────────────────────────────────────────────── */
-.page-skeleton { padding: 16px var(--page-gutter); }
+/* Each skeleton wears its loaded screen's layout classes; these only size the boxes inside. */
+.brief-screen.page-skeleton { animation: none; }
 .page-skeleton [data-slot="skeleton"] { background: var(--surface-2); }
-.skeleton-focus { display: grid; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); }
-.skeleton-rail, .skeleton-main, .skeleton-trade { display: grid; gap: 10px; }
-.skeleton-symbol { width: 92px; height: 24px; }
-.skeleton-name { width: 160px; height: 13px; }
-.skeleton-price { width: 160px; height: 26px; margin-top: 4px; }
-.skeleton-gauge { height: 40px; border-radius: 8px; }
+.page-skeleton .skeleton-card [data-slot="skeleton"] { background: rgba(255, 255, 255, .045); }
+.skeleton-card { padding: 16px 18px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface); box-shadow: var(--edge-light); }
+.skeleton-toolbar { display: grid; gap: 8px; margin-bottom: 10px; }
+.skeleton-title { width: 84px; height: 16px; margin-block: 9px; }
+.skeleton-chips { order: 1; width: min(100%, 300px); height: 28px; margin-bottom: 2px; border-radius: 999px; }
+.skeleton-search { height: 36px; border-radius: 7px; }
+.skeleton-caption { width: min(100%, 420px); height: 12px; margin: 0 0 36px; }
+.skeleton-rows { border-top: 1px solid var(--hairline); }
+.skeleton-row { height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-left: 32px; border-bottom: 1px solid rgba(255, 255, 255, .055); }
+.skeleton-ticker { width: 150px; height: 28px; }
+.skeleton-quote { width: 74px; height: 28px; }
+.skeleton-focus { display: none; }
+.skeleton-summary { min-height: 47px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.skeleton-stack { display: grid; gap: 9px; }
+.skeleton-symbol { width: 64px; height: 24px; }
+.skeleton-name { width: 150px; height: 13px; }
+.skeleton-price { width: 108px; height: 32px; }
+.skeleton-gauge { height: 63px; border-radius: 10px; }
+.skeleton-focus .skeleton-caption { width: 220px; height: 14px; margin: 8px 0 17px; }
+.skeleton-panel { height: 350px; border-radius: 10px; }
+.page-skeleton-brief .brief-cover { min-height: 156px; flex-direction: column; align-items: flex-start; justify-content: center; }
+.page-skeleton-brief .brief-main { gap: 12px; }
+.skeleton-heading { width: 140px; height: 24px; }
+.page-skeleton-brief .brief-cover .skeleton-caption { width: min(100%, 300px); margin: 0; }
+.skeleton-trade { display: grid; gap: 14px; min-height: 506px; align-content: start; }
+.skeleton-trade .skeleton-heading { width: 200px; height: 20px; }
+.skeleton-strip { height: 36px; border-radius: 7px; }
+.skeleton-block { height: 120px; border-radius: 7px; }
+.skeleton-list { display: grid; gap: 12px; }
 .skeleton-line { height: 12px; }
-.skeleton-line:last-child { width: 62%; }
-.skeleton-rows { display: grid; gap: 8px; margin-top: 16px; }
-.skeleton-row { height: 42px; border-radius: 6px; }
-.skeleton-brief { width: min(100%, 1040px); margin-inline: auto; display: grid; gap: 20px; }
-.skeleton-trade { padding-top: 16px; border-top: 1px solid var(--hairline); }
-@media (max-width: 959px) { .skeleton-main { display: none; } }
+.skeleton-line:nth-child(3n) { width: 62%; }
+@media (min-width: 1040px) {
+  .page-skeleton-brief .brief-cover { min-height: 54px; flex-direction: row; align-items: center; justify-content: space-between; }
+  .skeleton-trade { min-height: 316px; }
+  .skeleton-block { height: 63px; }
+}
 
 .viewer-avatar [data-slot="avatar-fallback"] { background: var(--brand); color: #160c03; font-weight: 700; font-size: 12px; }
 .auth-inline-error [data-slot="alert-description"] { color: inherit; }
@@ -857,12 +885,16 @@ body::after {
 
   .ticker-table-button[data-slot="button"] { max-width: 260px; }
 
-  /* Match split-pane geometry on loading skeleton so content never jumps. */
-  .page-skeleton-watch { display: grid; grid-template-columns: minmax(0, 1fr) var(--focus-rail); gap: 16px; }
-  .page-skeleton-watch .skeleton-rows { grid-column: 1; grid-row: 1; margin-top: 0; }
-  .page-skeleton-watch .skeleton-focus { grid-column: 2; grid-row: 1; border-bottom: 0; border-left: 1px solid var(--hairline); padding-left: 16px; }
-  .skeleton-main { grid-template-columns: repeat(var(--tape-columns, 3), minmax(0, 1fr)); }
-  .skeleton-metric { height: 44px; border-radius: 6px; }
+  /* The watch skeleton's desktop boxes: toolbar row, table card, and the focus rail. */
+  .skeleton-toolbar { display: flex; align-items: center; gap: 10px; height: 32px; }
+  .skeleton-title { width: 66px; margin: 0; }
+  .skeleton-chips { order: 0; width: 420px; margin: 0; }
+  .skeleton-search { width: 240px; height: 32px; margin-left: auto; }
+  .skeleton-caption { margin: 0 0 18px; }
+  .skeleton-rows { padding-top: 34px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface); box-shadow: var(--edge-light); overflow: hidden; }
+  .skeleton-row { height: 52px; padding: 0 16px 0 38px; border-bottom: 0; border-top: 1px solid var(--hairline); }
+  .skeleton-quote { width: 240px; }
+  .skeleton-focus { display: grid; gap: 12px; align-content: start; }
 }
 
 /* Progressive column disclosure for the split-pane Watchlist table (>= 960px).
@@ -1229,15 +1261,19 @@ body::after {
   width: 100%;
   min-height: var(--chrome-height);
   padding: 0 var(--page-gutter);
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
-  gap: 16px;
   background: rgba(7, 8, 11, .78);
   backdrop-filter: blur(22px) saturate(160%);
   border-bottom: 1px solid var(--hairline);
 }
+/* Centered over the sticky header, as the app shell's tabs are (`.bottom-nav`). */
 .site-app-nav {
+  position: fixed;
+  z-index: 30;
+  top: 9px;
+  left: 50%;
+  transform: translateX(-50%);
   height: 34px;
   padding: 3px;
   border: 1px solid var(--hairline);
@@ -1513,10 +1549,30 @@ body::after {
   .trade-link { min-height: 32px; }
 }
 
+/* Below the app shell's split-pane width the public pages move their navigation to the same bottom
+   tab bar the app views use, so the tabs never jump between the top and the bottom of the screen. */
+@media (max-width: 959px) {
+  .site-page { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .site-app-nav {
+    inset: auto 0 0;
+    transform: none;
+    height: calc(64px + env(safe-area-inset-bottom));
+    padding: 6px 12px env(safe-area-inset-bottom);
+    border: 0;
+    border-top: 1px solid var(--hairline);
+    border-radius: 0;
+    background: rgba(7, 8, 11, .86);
+    backdrop-filter: blur(26px) saturate(160%);
+    box-shadow: none;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .site-app-nav a { height: auto; min-height: 48px; padding: 0; flex-direction: column; justify-content: center; gap: 3px; border-radius: 6px; font-size: 11px; }
+  .site-app-nav a svg { width: 20px; height: 20px; }
+  .site-app-nav a[data-active="true"] { background: transparent; box-shadow: none; }
+}
+
 @media (max-width: 760px) {
-  .site-header { display: flex; padding: 10px var(--page-gutter); flex-direction: column; align-items: flex-start; gap: 8px; }
-  .site-app-nav { max-width: 100%; }
-  .site-app-nav a { padding: 0 10px; font-size: 12px; }
   .site-page[data-layout="editorial"] .site-content { display: block; padding-block: 24px 40px; }
   .site-page[data-layout="editorial"] .site-title { position: static; margin-bottom: 24px; }
   .symbol-hero-price { align-items: flex-start; }

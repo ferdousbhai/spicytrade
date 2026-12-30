@@ -8,6 +8,7 @@ import {
   createRoute,
   createRouter,
   isRedirect,
+  RouterContextProvider,
 } from '@tanstack/react-router'
 import { expect, it } from 'vitest'
 
@@ -111,10 +112,16 @@ it('forwards legacy /brief and /recommendations addresses permanently to /dd, ke
   }
 })
 
-it('renders the support, legal, and Glama connector links in the server-rendered app shell', () => {
+it('renders the app frame, the view skeleton, and the legal links in the server-rendered app shell', () => {
   const Placeholder = AppRoute.options.pendingComponent
   expect(Placeholder).toBeTypeOf('function')
-  const html = renderToStaticMarkup(createElement(Placeholder!))
+  // The placeholder reads the location to pick its view skeleton, so it renders inside a router.
+  const router = createRouter({ history: createMemoryHistory({ initialEntries: ['/watch'] }), routeTree: createRootRoute() })
+  // SAFETY: the provider is typed for the app's registered router and takes its child as the third argument.
+  const html = renderToStaticMarkup(createElement(RouterContextProvider, { router } as never, createElement(Placeholder!)))
+  expect(html).toContain('aria-label="Primary navigation"')
+  expect(html).toContain('page-skeleton-watch')
+  expect(html).toContain('id="watch-summary"')
   expect(html).toContain('href="/terms"')
   expect(html).toContain('href="/privacy"')
   expect(html).toContain('href="/disclosures"')

@@ -1,13 +1,12 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useLocation } from '@tanstack/react-router'
 
-import { SpiceApp } from '../components/spice-app'
-import { BrandMark } from '../components/wordmark'
+import { AppFooter, PrimaryNav, SpiceApp } from '../components/spice-app'
+import { DdSkeleton, WatchSkeleton } from '../components/view-skeletons'
+import { BrandMark, HOME_LINK_LABEL } from '../components/wordmark'
 import { PUBLIC_SNAPSHOT_URL } from '../deployment'
 import {
   appViewHead,
-  GLAMA_CONNECTOR_URL,
   isAppViewPath,
-  SUPPORT_EMAIL,
   WATCH_SUMMARY_ID,
 } from '../domain/site'
 
@@ -49,33 +48,33 @@ export const Route = createFileRoute('/_app')({
 })
 
 /**
- * What the server renders in place of the client-only shell. Matching the top bar and footer
- * geometry lets every app view paint its frame immediately without layout shift when the live
- * shell hydrates, and keeps support, legal, and directory links readable without JavaScript. On
- * `/watch` the Worker also fills `#watch-summary` with a plain reading of the public snapshot
- * (`server/watch-summary.ts`).
+ * What the server renders in place of the client-only shell: the live shell's own top bar,
+ * navigation, footer and view skeleton, so the frame painted before hydration is the frame kept
+ * after it and nothing jumps. On `/watch` the Worker fills `#watch-summary` with a plain reading
+ * of the public snapshot inside `<noscript>` (`server/watch-summary.ts`): crawlers and readers
+ * without JavaScript get the list, while a browser about to hydrate never paints it.
  */
 function AppShellPlaceholder() {
+  const view = useLocation({ select: (location) => location.pathname.replace(/\/+$/, '') })
   return (
     <div className="app-viewport">
       <div className="app-shell">
         <header className="top-bar">
-          <a className="brand" href="/dd">
+          <a aria-label={HOME_LINK_LABEL} className="brand" href="/dd">
             <BrandMark />
           </a>
         </header>
+        <PrimaryNav />
         <div className="text-sm">
           <main id="main-content" className="main-content">
+            <div className="shell-pending">
+              {view === '/watch' && <WatchSkeleton />}
+              {view === '/dd' && <DdSkeleton />}
+            </div>
             <div dangerouslySetInnerHTML={{ __html: '' }} id={WATCH_SUMMARY_ID} suppressHydrationWarning />
           </main>
         </div>
-        <nav aria-label="Legal and support" className="connect-footer app-footer">
-          <a href={`mailto:${SUPPORT_EMAIL}`}>Support</a>
-          <a href="/terms">Terms</a>
-          <a href="/privacy">Privacy</a>
-          <a href="/disclosures">Disclosures</a>
-          <a href={GLAMA_CONNECTOR_URL} rel="noreferrer" target="_blank">Glama</a>
-        </nav>
+        <AppFooter />
       </div>
     </div>
   )

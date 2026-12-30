@@ -65,12 +65,17 @@ export async function readPublicSnapshotForDocument(
   }
 }
 
-/** Fills the shell's placeholder. Any other document passes through untouched. */
+/**
+ * Fills the shell's placeholder. Any other document passes through untouched. The reading goes
+ * inside `<noscript>`: a browser about to hydrate would otherwise paint the raw list over the
+ * shell's skeleton and then swap it out, while a crawler or a reader without JavaScript still
+ * parses it as ordinary markup.
+ */
 export function injectWatchSummary(response: Response, snapshot: MarketSnapshot | undefined): Response {
   if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return response
   // Best-effort document enrichment must still tell no-JavaScript readers when its read failed.
   const html = snapshot ? renderWatchSummary(snapshot) : '<section class="watch-summary" aria-label="Market snapshot"><h1>Options Watch</h1><p>Market snapshot is temporarily unavailable. Reload to try again.</p><p>See <a href="/disclosures">risk disclosures</a>.</p></section>'
   return new HTMLRewriter()
-    .on(`#${WATCH_SUMMARY_ID}`, { element: (element) => { element.setInnerContent(html, { html: true }) } })
+    .on(`#${WATCH_SUMMARY_ID}`, { element: (element) => { element.setInnerContent(`<noscript>${html}</noscript>`, { html: true }) } })
     .transform(response)
 }
