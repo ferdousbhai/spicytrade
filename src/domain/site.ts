@@ -143,7 +143,7 @@ const APP_VIEWS = {
     title: 'DD',
   },
   '/pricing': {
-    description: 'SpicyTrade Free and Pro plans ($10/mo or $99/yr, 14-day free trial) for guarded order execution, alerts on the positions you hold, and multi-broker access.',
+    description: 'Free: research and guarded orders on one brokerage account. Pro ($10/mo or $99/yr, 14-day free trial): alerts on the positions you hold and multi-broker access.',
     title: 'Pricing',
   },
   '/watch': {

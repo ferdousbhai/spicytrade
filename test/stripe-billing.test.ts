@@ -92,6 +92,7 @@ beforeEach(async () => {
     AUTH_BASE_URL: ORIGIN,
     DB: store.database,
     STRIPE_PRO_MONTHLY_PRICE_ID: PRICE_MONTHLY,
+    STRIPE_PORTAL_CONFIGURATION_ID: 'bpc_spicytrade',
     STRIPE_PRO_YEARLY_PRICE_ID: PRICE_YEARLY,
     STRIPE_SECRET_KEY: STRIPE_SECRET,
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
@@ -291,6 +292,7 @@ describe('createProCheckoutSession & createBillingPortalSession', () => {
     })
     expect(stripeCalls[0]?.url).toBe('https://api.stripe.com/v1/billing_portal/sessions')
     expect(stripeCalls[0]?.params.get('customer')).toBe('cus_portal_1')
+    expect(stripeCalls[0]?.params.get('configuration')).toBe('bpc_spicytrade')
     expect(stripeCalls[0]?.params.get('return_url')).toBe(`${ORIGIN}/pricing`)
   })
 })

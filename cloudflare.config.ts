@@ -114,6 +114,8 @@ export default defineConfig({
       ALPACA_OAUTH_CLIENT_ID: bindings.text('2e502b99ffb83a22fe484b8e962ed150'),
       STRIPE_PRO_MONTHLY_PRICE_ID: bindings.text('price_1Uq2NOCz3TLXJEZ4L6f0Tkok'),
       STRIPE_PRO_YEARLY_PRICE_ID: bindings.text('price_1Uq2P3Cz3TLXJEZ4liTdKv60'),
+      // The Stripe account is shared, and its default portal carries another product's name and terms.
+      STRIPE_PORTAL_CONFIGURATION_ID: bindings.text('bpc_1UsGhsCz3TLXJEZ4GFSbFnY9'),
       // A var, not a secret: the client id is public, in every consent URL this Worker issues, and
       // versioning it here keeps it beside the redirect URI it was registered with. The client
       // secret is what must stay private, so it is the Secrets Store binding above. Empty or

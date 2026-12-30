@@ -57,6 +57,7 @@ export interface AppEnv {
   MARKET_FEED?: MarketFeedNamespace
   OPENAI_APPS_CHALLENGE?: string
   OWNER_EMAIL?: string
+  STRIPE_PORTAL_CONFIGURATION_ID?: string
   STRIPE_PRO_MONTHLY_PRICE_ID?: string
   STRIPE_PRO_YEARLY_PRICE_ID?: string
   STRIPE_SECRET_KEY?: string

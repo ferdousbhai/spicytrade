@@ -79,6 +79,7 @@ export type EntitlementStatus = SubscriptionStatus | 'owner'
 export interface StripeBillingEnv {
   DB?: D1Database
   OWNER_EMAIL?: string
+  STRIPE_PORTAL_CONFIGURATION_ID?: string
   STRIPE_PRO_MONTHLY_PRICE_ID?: string
   STRIPE_PRO_YEARLY_PRICE_ID?: string
   STRIPE_SECRET_KEY?: string
@@ -618,6 +619,7 @@ export async function createBillingPortalSession(
     secretKey,
     'billing_portal/sessions',
     [
+      ['configuration', readBoundSecret(env.STRIPE_PORTAL_CONFIGURATION_ID, 'STRIPE_PORTAL_CONFIGURATION_ID')],
       ['customer', existing.stripe_customer_id],
       ['return_url', `${origin}${PORTAL_RETURN_PATH}`],
     ],

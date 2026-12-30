@@ -549,7 +549,7 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
     const planNoticeHtml = signedInPro
       ? '<p>Signed in to spicytrade Pro: every account on this login will be available.</p>'
       : signedInUserId
-        ? `<p>Free plan: 1 account. <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Upgrade to Pro</a> ($10/mo, 14-day free trial) any time for multi-account access.</p>`
+        ? `<p>Free plan: 1 account. <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Upgrade to Pro</a> ($10/mo, 14-day free trial) any time for position alerts and multi-account access.</p>`
         : `<p>Free includes 1 account. Have SpicyTrade Pro? <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Sign in on spicy.trade</a> first, then continue to unlock multi-account access.</p>`
 
     return htmlPage(
