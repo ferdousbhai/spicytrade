@@ -118,7 +118,6 @@ const CurationReadRowSchema = z.object({
   description: z.string().nullable(),
   id: z.string(),
   kind: CatalystKindSchema,
-  source_provider: z.string(),
   sourceUrl: z.string(),
   symbol: EquitySymbolSchema,
   timing: CatalystTimingSchema,
@@ -129,7 +128,7 @@ const CurationReadRowSchema = z.object({
 // Unlike the snapshot runway read, curation inspects every upcoming row for each audited symbol
 // so stale or duplicate catalysts past the UI ceiling can still be seen and retired.
 const CURATION_READ_QUERY =
-  `SELECT id, source_provider, symbol, kind, title, description, event_date AS date, timing,
+  `SELECT id, symbol, kind, title, description, event_date AS date, timing,
           confidence, source_url AS "sourceUrl", updated_at AS "updatedAt"
      FROM ${CURRENT_CATALYSTS}
      WHERE event_date >= ? AND symbol IN (SELECT value FROM json_each(?))
@@ -149,7 +148,7 @@ function isDisallowedCitationHost(url: string): boolean {
   }
 }
 
-/** Read current upcoming site catalysts for a batch of symbols, marking which rows are retirable. */
+/** Read current upcoming site catalysts for a batch of symbols. */
 export async function readCatalystsForCuration(
   env: AppEnv,
   untrustedSymbols: readonly string[],
@@ -166,7 +165,8 @@ export async function readCatalystsForCuration(
     description: row.description,
     id: row.id,
     kind: row.kind,
-    retirable: row.source_provider !== 'tastytrade',
+    // Every remaining producer's row can be retired; the field is part of the Workflow's contract.
+    retirable: true,
     sourceUrl: row.sourceUrl,
     symbol: row.symbol,
     timing: row.timing,
@@ -264,7 +264,6 @@ export async function selectStaleWatchlistForCuration(
 const RetirementLookupSchema = z.object({
   id: z.string(),
   retired_at: z.string().nullable(),
-  source_provider: z.string(),
 })
 
 /**
@@ -358,7 +357,7 @@ export async function applyDailyCatalystCuration(
   const existingById = new Map<string, z.infer<typeof RetirementLookupSchema>>()
   if (uniqueRetireIds.length > 0) {
     const lookup = await db.prepare(
-      `SELECT id, source_provider, retired_at
+      `SELECT id, retired_at
          FROM catalysts
         WHERE id IN (SELECT value FROM json_each(?))`,
     ).bind(JSON.stringify(uniqueRetireIds)).all()
@@ -378,10 +377,6 @@ export async function applyDailyCatalystCuration(
       rejectedRetirements.push(`${entry.id}: not found`)
       continue
     }
-    if (row.source_provider === 'tastytrade') {
-      rejectedRetirements.push(`${entry.id}: broker-managed rows cannot be retired`)
-      continue
-    }
     if (row.retired_at !== null) {
       rejectedRetirements.push(`${entry.id}: already retired`)
       continue
@@ -389,7 +384,7 @@ export async function applyDailyCatalystCuration(
     retirementStatements.push(db.prepare(
       `UPDATE catalysts
           SET retired_at = ?, retired_reason = ?
-        WHERE id = ? AND source_provider != 'tastytrade' AND retired_at IS NULL`,
+        WHERE id = ? AND retired_at IS NULL`,
     ).bind(instant, entry.reason, entry.id))
     retiredIds.push(entry.id)
   }

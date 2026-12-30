@@ -36,7 +36,7 @@ export default defineConfig({
     },
     triggers: [
       // 20:30 UTC is 16:30 EDT; 21:30 UTC is 16:30 EST — 30 minutes after the 16:00 ET regular
-      // close, when the published list and earnings dates refresh. The off-season fire skips that
+      // close, when the published list refreshes. The off-season fire skips that
       // refresh while the sweeps still run both times.
       // Day names, not numbers: Cloudflare cron counts 1 as Sunday, so '1-5' ran Sunday through
       // Thursday and skipped Fridays.

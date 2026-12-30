@@ -73,12 +73,14 @@
         "recommendations": [
           {
             "symbol": "AAPL",
+            "action": "open",
             "direction": "bullish",
             "trade": "Buy AAPL",
             "thesis": "A stock thesis."
           },
           {
             "symbol": "NVDA",
+            "action": "open",
             "direction": "bullish",
             "trade": "NVDA 1/15/27: Buy 150c Sell 170c",
             "thesis": "A call spread thesis."
@@ -160,16 +162,19 @@
         "recommendations": [
           {
             "symbol": "AAPL",
+            "action": "close",
             "trade": "Exit AAPL",
             "thesis": "A stock exit thesis."
           },
           {
             "symbol": "NVDA",
+            "action": "close",
             "trade": "Exit NVDA 150c 1/15/27",
             "thesis": "An option exit thesis."
           },
           {
             "symbol": "TSLA",
+            "action": "open",
             "direction": "bearish",
             "trade": "Short TSLA",
             "thesis": "A short thesis."
@@ -273,6 +278,7 @@
         "recommendations": [
           {
             "symbol": "MU",
+            "action": "open",
             "direction": "bullish",
             "trade": "Buy MU 110c 6/18/27",
             "horizon": "6-12m LEAPS",

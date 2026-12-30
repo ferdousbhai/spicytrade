@@ -26,7 +26,7 @@ Every check runs on the server and outranks whatever the model suggests:
 - The limit price is checked against the live bid and ask and against the broker's required tick size.
 - A tastytrade dry-run must succeed without warnings before submission, which also checks buying power.
 - Ambiguous submissions and replacements are never retried automatically; the account is quarantined from further orders until reconciled against order history.
-- The Worker's own tastytrade credential reads instrument names, the trading session, and earnings dates. Quotes, chains, and account paths require the caller's credential and never fall back to the Worker's grant.
+- The Worker's own tastytrade credential reads instrument names and the trading session. Quotes, chains, and account paths require the caller's credential and never fall back to the Worker's grant.
 
 spicytrade has no confirmation step of its own; any prompt before an order comes from the agent you run. These checks limit mistakes; they do not make a trade sound. See [risk disclosures](https://spicy.trade/disclosures).
 

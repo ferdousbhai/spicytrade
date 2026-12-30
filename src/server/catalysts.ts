@@ -1,5 +1,3 @@
-import { z } from 'zod'
-
 import {
   CatalystSchema,
   EARNINGS_SAME_REPORT_DAYS,
@@ -10,13 +8,10 @@ import {
 } from '../domain/catalyst'
 import { chunked } from '../domain/chunked'
 import { EquitySymbolSchema } from '../domain/instrument'
-import { isValidIsoDate } from '../domain/iso-date'
 import { type AppEnv } from './env'
-import { jsonObject, jsonText, type JsonObject, type JsonValue } from '../domain/json-payload'
-import { d1InListChunks, d1RowPlaceholders, rowsPerD1Statement } from './d1-limits'
+import { d1RowPlaceholders, rowsPerD1Statement } from './d1-limits'
 import { CallerVisibleError } from './caller-visible-error'
 
-const TASTYTRADE_METRICS_URL = 'https://developer.tastytrade.com/open-api-spec/market-metrics/'
 const CATALYST_BOUND_PARAMETERS_PER_ROW = 13
 const CATALYST_ROWS_PER_STATEMENT = rowsPerD1Statement(CATALYST_BOUND_PARAMETERS_PER_ROW)
 
@@ -28,10 +23,11 @@ const CATALYST_ROWS_PER_STATEMENT = rowsPerD1Statement(CATALYST_BOUND_PARAMETERS
  *
  * Only the producers that write today. The table's CHECK still admits the retired `dan` and
  * `exa` values because their rows remain on the calendar and are read like any other; nothing
- * here writes under them again. `daily-research` is written only by the private spicy-workflow
+ * here writes under them again. It admits `tastytrade` too, whose rows migration 0068 deleted:
+ * tastytrade licenses its earnings dates to the customer who asks, so they may not be public. `daily-research` is written only by the private spicy-workflow
  * curation pass after this Worker re-reads every cited page itself.
  */
-export type CatalystProvider = 'tastytrade' | 'gemini' | 'member-research' | 'daily-research'
+export type CatalystProvider = 'gemini' | 'member-research' | 'daily-research'
 
 export function catalystUpsertStatements(
   db: D1Database,
@@ -70,76 +66,6 @@ export function catalystUpsertStatements(
     ])))
   }
   return statements
-}
-
-function optionalBoolean(object: JsonObject, key: string): boolean | undefined {
-  const value = object[key]
-  if (value === undefined || value === null) return undefined
-  const parsed = z.boolean().safeParse(value)
-  if (!parsed.success) throw new CallerVisibleError(`TastytradeCatalyst:invalid-${key}`)
-  return parsed.data
-}
-
-function earningsRecord(metric: JsonObject | undefined): JsonObject | undefined {
-  const value = metric?.earnings
-  if (value === undefined || value === null) return undefined
-  const earnings = jsonObject(value)
-  if (!earnings) throw new CallerVisibleError('TastytradeCatalyst:invalid-earnings')
-  return earnings
-}
-
-function upcomingEarningsDate(earnings: JsonObject | undefined, today: string): string | undefined {
-  if (!earnings || optionalBoolean(earnings, 'visible') === false) return undefined
-  const rawDate = earnings['expected-report-date']
-  if (rawDate === undefined || rawDate === null) return undefined
-  const candidate = jsonText(rawDate)
-  if (!candidate || !isValidIsoDate(candidate)) throw new CallerVisibleError('TastytradeCatalyst:invalid-earnings-date')
-  if (candidate < today) return undefined
-  return candidate
-}
-
-function providerTimestamp(value: JsonValue): string {
-  const candidate = jsonText(value)
-  if (!candidate || Number.isNaN(Date.parse(candidate))) {
-    throw new CallerVisibleError('TastytradeCatalyst:invalid-updated-at')
-  }
-  return new Date(candidate).toISOString()
-}
-
-function earningsTiming(value: JsonValue): Catalyst['timing'] {
-  if (value === undefined || value === null) return 'unknown'
-  const parsed = z.string().safeParse(value)
-  if (!parsed.success) throw new CallerVisibleError('TastytradeCatalyst:invalid-time-of-day')
-  const timing = parsed.data.toLowerCase()
-  if (timing.includes('before') || timing.includes('pre')) return 'pre-market'
-  if (timing.includes('after') || timing.includes('post')) return 'after-hours'
-  if (timing.includes('during') || timing.includes('market')) return 'intraday'
-  return 'unknown'
-}
-
-export function catalystsFromMarketMetrics(metrics: readonly JsonObject[], now = new Date()): Catalyst[] {
-  const today = marketDate(now)
-  return metrics.flatMap((metric) => {
-    const symbol = EquitySymbolSchema.parse(jsonText(metric.symbol))
-    const earnings = earningsRecord(metric)
-    if (!earnings) return []
-    const earningsDate = upcomingEarningsDate(earnings, today)
-    if (!earningsDate) return []
-    const estimated = optionalBoolean(earnings, 'estimated')
-    const updatedAt = providerTimestamp(earnings['updated-at'] ?? metric['updated-at'])
-    return [CatalystSchema.parse({
-      id: `tastytrade:${symbol}:earnings`,
-      symbol,
-      kind: 'earnings',
-      title: `${symbol} earnings`,
-      date: earningsDate,
-      timing: earningsTiming(earnings['time-of-day']),
-      confidence: estimated === false ? 'confirmed' : 'estimated',
-      source: 'tastytrade market metrics',
-      sourceUrl: TASTYTRADE_METRICS_URL,
-      updatedAt,
-    })]
-  })
 }
 
 /**
@@ -257,36 +183,7 @@ export async function readUpcomingCatalystsForSymbol(
 }
 
 /**
- * A tastytrade earnings snapshot is authoritative only for the symbols its metrics answered: a
- * metrics row with no upcoming earnings retires the stored one, but a symbol whose row never
- * arrived said nothing, so its stored row is kept and still read. The two sets are passed apart
- * for that reason -- deleting for every requested symbol would turn a missing provider row into
- * an apparently cancelled earnings date.
- */
-export async function persistAndLoadCatalysts(
-  env: AppEnv,
-  observed: readonly Catalyst[],
-  symbols: { answered: readonly string[]; requested: readonly string[] },
-  now = new Date(),
-): Promise<Catalyst[]> {
-  if (!env.DB) throw new CallerVisibleError('CatalystStoreUnavailable')
-  const answered = [...new Set(symbols.answered.map((symbol) => EquitySymbolSchema.parse(symbol)))]
-  const requested = [...new Set(symbols.requested.map((symbol) => EquitySymbolSchema.parse(symbol)))]
-  const statements: D1PreparedStatement[] = []
-  for (const chunk of d1InListChunks(answered)) {
-    statements.push(env.DB.prepare(
-      `DELETE FROM catalysts
-       WHERE source_provider = 'tastytrade' AND symbol IN ${d1RowPlaceholders(chunk.length)}`,
-    ).bind(...chunk))
-  }
-  statements.push(...catalystUpsertStatements(env.DB, 'tastytrade', observed, now.toISOString()))
-  if (statements.length) await env.DB.batch(statements)
-  return readUpcomingCatalysts(env, requested, now)
-}
-
-/**
- * Research sources are additive: unlike a fresh tastytrade earnings snapshot, one
- * source going quiet is not proof that a previously observed event was cancelled.
+ * Research sources are additive: one source going quiet is not proof that a previously observed event was cancelled.
  * Keep each source's stable row and only refresh it when that source sees it again.
  */
 export async function persistResearchCatalysts(

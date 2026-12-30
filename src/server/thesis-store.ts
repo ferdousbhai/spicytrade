@@ -5,6 +5,7 @@ import { marketDate } from '../domain/catalyst'
 import { errorName, toError } from '../domain/failure'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { addDays } from '../domain/iso-date'
+import { optionalPublicText, publicText } from '../domain/licensed-prices'
 import { isAfterCashClose } from '../domain/market'
 import {
   PublicThesesResponseSchema,
@@ -33,7 +34,8 @@ import { yahooFinance } from './yahoo-finance-client'
  * strictly read-only.
  *
  * The rows keep the price levels a thesis is scored from; every read below turns them into
- * percentages before returning, so a level never leaves this module.
+ * percentages before returning, so a level never leaves this module. The prose is held to the same
+ * rule by `publicText`.
  */
 
 const THESIS_SELECT_COLUMNS = `
@@ -422,13 +424,24 @@ function scoreOf(thesis: StoredThesis, updates: readonly StoredThesisUpdate[]): 
     : null
 }
 
+/** Watching setups for a public reader, without the licensed figures their prose may quote. */
+function publicWatching(rows: readonly unknown[] | undefined): WatchingSetup[] {
+  return WatchingSetupSchema.array().parse(rows ?? []).map((setup) => ({
+    ...setup, thesis: publicText(setup.thesis), trigger: publicText(setup.trigger),
+  }))
+}
+
 /** The public form: scored, with every price level left behind. */
 function publicThesis(thesis: StoredThesis, updates: readonly StoredThesisUpdate[]): ThesisWithUpdates {
   const { entryPrice: _entry, entrySpyPrice: _entrySpy, exitPrice: _exit, exitSpyPrice: _exitSpy, ...rest } = thesis
   return {
     ...rest,
+    closeReason: optionalPublicText(rest.closeReason),
+    killSwitch: optionalPublicText(rest.killSwitch),
     score: scoreOf(thesis, updates),
-    updates: updates.map(({ spyPrice: _spy, underlyingPrice: _underlying, ...update }) => update),
+    thesisMarkdown: publicText(rest.thesisMarkdown),
+    updates: updates.map(({ spyPrice: _spy, underlyingPrice: _underlying, ...update }) => ({ ...update, note: publicText(update.note) })),
+    variant: optionalPublicText(rest.variant),
   }
 }
 
@@ -478,7 +491,7 @@ export async function readThesesHub(db: D1Database): Promise<PublicThesesRespons
   ])
   const activeRows = StoredThesisSchema.array().parse(activeResult?.results ?? [])
   const closedRows = StoredThesisSchema.array().parse(closedResult?.results ?? [])
-  const watching = WatchingSetupSchema.array().parse(watchingResult?.results ?? [])
+  const watching = publicWatching(watchingResult?.results)
   const latestBriefRow = latestBriefResult?.results[0]
     ? LatestBriefIdRowSchema.parse(latestBriefResult.results[0])
     : undefined
@@ -525,7 +538,7 @@ export async function readThesesForSymbol(
     ).bind(canonicalSymbol),
   ])
   const theses = await attachUpdates(db, StoredThesisSchema.array().parse(thesesResult?.results ?? []))
-  const watching = watchingResult?.results[0] ? WatchingSetupSchema.parse(watchingResult.results[0]) : null
+  const watching = publicWatching(watchingResult?.results)[0] ?? null
   return { theses, watching }
 }
 
@@ -580,7 +593,7 @@ export async function queryTheses(
          WHERE status = 'watching'
          ORDER BY last_watched_date DESC, first_watched_date ASC, symbol ASC`,
       ).all()
-    watching = WatchingSetupSchema.array().parse(watchRows.results ?? [])
+    watching = publicWatching(watchRows.results)
   }
   return { theses, watching }
 }

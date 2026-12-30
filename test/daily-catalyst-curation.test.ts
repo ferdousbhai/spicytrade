@@ -8,7 +8,6 @@ import {
   selectStaleWatchlistForCuration,
 } from '../src/server/daily-catalyst-curation'
 import {
-  persistAndLoadCatalysts,
   persistResearchCatalysts,
   readUpcomingCatalystsForSymbol,
 } from '../src/server/catalysts'
@@ -119,23 +118,23 @@ describe('daily catalyst curation', () => {
     }
   })
 
-  it('soft-retires research rows while preserving D1 provenance and protecting broker-managed rows', async () => {
+  it('soft-retires research rows while preserving D1 provenance', async () => {
     const store = await migrationStore()
     vi.spyOn(console, 'info').mockImplementation(() => undefined)
     try {
       const env: AppEnv = { DB: store.database }
-      await persistAndLoadCatalysts(env, [{
+      await persistResearchCatalysts(env, 'daily-research', [{
         confidence: 'confirmed',
         date: '2027-02-24',
-        id: 'tastytrade:NVDA:earnings',
+        id: 'daily-research:NVDA:earnings:2027-02-24',
         kind: 'earnings',
-        source: 'tastytrade market metrics',
-        sourceUrl: 'https://developer.tastytrade.com/open-api-spec/market-metrics/',
+        source: 'NVIDIA investor relations',
+        sourceUrl: 'https://investor.nvidia.com/events',
         symbol: 'NVDA',
         timing: 'after-hours',
         title: 'NVDA earnings',
         updatedAt: NOW.toISOString(),
-      }], { answered: ['NVDA'], requested: ['NVDA'] }, NOW)
+      }], NOW)
       await persistResearchCatalysts(env, 'gemini', [{
         confidence: 'estimated',
         date: '2027-01-06',
@@ -152,26 +151,24 @@ describe('daily catalyst curation', () => {
       const visibleBefore = await readCatalystsForCuration(env, ['NVDA'], NOW)
       expect(visibleBefore.map(({ id, retirable }) => ({ id, retirable }))).toEqual([
         { id: 'gemini:NVDA:product-event:2027-01-06', retirable: true },
-        { id: 'tastytrade:NVDA:earnings', retirable: false },
+        { id: 'daily-research:NVDA:earnings:2027-02-24', retirable: true },
       ])
 
       const result = await applyDailyCatalystCuration(env, {
         retirements: [
           { id: 'gemini:NVDA:product-event:2027-01-06', reason: 'Duplicate of conference entry for CES 2027.' },
-          { id: 'tastytrade:NVDA:earnings', reason: 'Try retiring broker row.' },
           { id: 'gemini:NVDA:conference:2099-01-01', reason: 'Nonexistent id.' },
         ],
       }, NOW)
 
       expect(result.retiredIds).toEqual(['gemini:NVDA:product-event:2027-01-06'])
       expect(result.rejectedRetirements).toEqual([
-        'tastytrade:NVDA:earnings: broker-managed rows cannot be retired',
         'gemini:NVDA:conference:2099-01-01: not found',
       ])
 
       // Retired row disappears from every reader but stays stored in D1 with its reason.
       expect((await readUpcomingCatalystsForSymbol(env, 'NVDA', NOW)).map((row) => row.id))
-        .toEqual(['tastytrade:NVDA:earnings'])
+        .toEqual(['daily-research:NVDA:earnings:2027-02-24'])
       expect(store.sqlite.prepare('SELECT retired_at, retired_reason FROM catalysts WHERE id = ?')
         .get('gemini:NVDA:product-event:2027-01-06')).toEqual({
         retired_at: NOW.toISOString(),

@@ -1,5 +1,5 @@
 import { chunked } from '../domain/chunked'
-import { errorName, toError } from '../domain/failure'
+import { toError } from '../domain/failure'
 import { EquitySymbolSchema, equitySymbolFromModelText } from '../domain/instrument'
 import {
   MarketSnapshotSchema,
@@ -19,8 +19,6 @@ import {
 } from 'tasty-agent/tastytrade'
 import { type AppEnv } from './env'
 import {
-  catalystsFromMarketMetrics,
-  persistAndLoadCatalysts,
   readUpcomingCatalysts,
   readUpcomingCatalystsForSymbol,
 } from './catalysts'
@@ -154,14 +152,12 @@ export async function withBrokerMutationLease<T>(
 
 /**
  * Explicit GET-only allowlist of broker endpoints that may spend the Worker's own credential:
- * instrument names, the trading session, and the earnings dates that ride on market metrics.
- * tastytrade licenses quotes to one customer at a time, so no quote, chain, or quote-token path
- * is here, and the Worker's login cannot price anything for anyone. Every other path or method
+ * instrument names and the trading session. tastytrade licenses its market data to one customer
+ * at a time, so no quote, metrics (earnings dates included), chain, or quote-token path is here, and the Worker's login cannot price anything for anyone. Every other path or method
  * (accounts, customers, private watchlists, order writes, path traversals) requires a
  * caller-presented credential and can never fall back to the Worker's stored grant.
  */
 const WORKER_MARKET_EXACT_PATHS = new Set([
-  '/market-metrics',
   '/market-time/equities/sessions/current',
   '/instruments/equities',
 ])
@@ -370,28 +366,13 @@ async function loadMemberQuotes(
 async function loadMetricRows(
   env: AppEnv,
   symbols: readonly string[],
-  credential?: BrokerCredential,
+  credential: BrokerCredential,
 ): Promise<JsonObject[]> {
   const query = symbols.map(encodeURIComponent).join(',')
   return strictTastytradeRows(
     await tastyRequest(env, `/market-metrics?symbols=${query}`, {}, credential),
     'TastytradeMetrics',
   )
-}
-
-/**
- * Refresh the stored earnings dates for `symbols`, the one thing this Worker keeps from market
- * metrics. Only a symbol the provider answered for can retire its stored date.
- */
-export async function refreshEarningsDates(env: AppEnv, symbols: readonly string[]): Promise<number> {
-  let answeredCount = 0
-  for (const chunk of chunked(symbols, BROKER_SYMBOL_CHUNK_SIZE)) {
-    const metrics = await loadMetricRows(env, chunk)
-    const answered = [...tastytradeRowsByRequestedSymbol(metrics, chunk, 'TastytradeMetrics').keys()]
-    await persistAndLoadCatalysts(env, catalystsFromMarketMetrics(metrics), { answered, requested: chunk })
-    answeredCount += answered.length
-  }
-  return answeredCount
 }
 
 function equityInstrumentPath(symbols: readonly string[]): string {
@@ -503,11 +484,6 @@ async function lookupPublicMarketSymbol(
   if (!symbol) return undefined
   const [ticker] = await readPublicTickers(env, [symbol])
   if (!ticker) return undefined
-  // A name nobody has looked up before has no earnings date on file yet; the daily refresh keeps
-  // it current from here. The lookup is still an answer without one.
-  await refreshEarningsDates(env, [symbol]).catch((cause: unknown) => {
-    console.error('EarningsDateRefreshFailed', errorName(toError(cause)))
-  })
   const retained = admitToWatchlist ? await ensureInternalWatchlistSymbols(env, [symbol], 'visitor-search') : []
   return {
     catalysts: await readUpcomingCatalystsForSymbol(env, symbol),

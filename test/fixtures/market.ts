@@ -44,7 +44,7 @@ export const dailyBriefFixture: DailyBrief = {
     symbol: 'NVDA',
     direction: 'bullish',
     trade: 'Buy NVDA 205c 10/16/26',
-    thesis: '**Catalyst:** demand checks keep the AI capex case alive.\n\n- IV rank 22, options are cheap.\n- Risk: a guide-down or capex pause would break the demand case.',
+    thesis: '**Catalyst:** demand checks keep the AI capex case alive.\n\n- Backlog covers the next two quarters.\n- Risk: a guide-down or capex pause would break the demand case.',
   }],
 }
 

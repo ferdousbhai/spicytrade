@@ -119,8 +119,7 @@ describe('public symbol lookup', () => {
     return store
   }
 
-  /** `metrics: false` resolves every instrument but fails the earnings read behind it. */
-  function marketFetch({ metrics = true } = {}): ReturnType<typeof vi.fn> {
+  function marketFetch(): ReturnType<typeof vi.fn> {
     return vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input))
       if (url.pathname.endsWith('/oauth/token')) {
@@ -132,15 +131,6 @@ describe('public symbol lookup', () => {
           .map((symbol) => ({
             active: true, description: `${symbol} Corporation`, 'instrument-type': 'Equity', symbol,
           })) } })
-      }
-      if (metrics && url.pathname.endsWith('/market-metrics')) {
-        return Response.json({ data: { items: (url.searchParams.get('symbols') ?? '').split(',').map((symbol) => ({
-          symbol,
-          'implied-volatility-index': '0.42',
-          'implied-volatility-index-rank': '0.55',
-          'implied-volatility-percentile': '0.61',
-          'liquidity-rating': '4',
-        })) } })
       }
       return new Response('', { status: 404 })
     })
@@ -216,25 +206,6 @@ describe('public symbol lookup', () => {
     await expect(brokerApi().lookupPublicMarketSymbol(env, 'NOPE')).resolves.toBeUndefined()
     await expect(brokerApi().lookupPublicMarketSymbol(env, 'not a ticker at all')).resolves.toBeUndefined()
     expect((await readInternalWatchlist(env)).some((item) => item.symbol === 'NOPE')).toBe(false)
-    store.close()
-  })
-
-  it('still answers for a resolved symbol whose earnings read failed', async () => {
-    const store = await seededStore()
-    vi.stubGlobal('fetch', marketFetch({ metrics: false }))
-    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { brokerApi } = await import('../src/server/tastytrade')
-    const secret: SecretsStoreSecret = { get: async () => 'secret' }
-    const env = {
-      BROKER_GATE: stubBrokerGate().namespace,
-      DB: store.database,
-      TASTYTRADE_CLIENT_SECRET: secret,
-      TASTYTRADE_REFRESH_TOKEN: secret,
-    }
-
-    await expect(brokerApi().lookupPublicMarketSymbol(env, 'TQQQ')).resolves
-      .toMatchObject({ catalysts: [], ticker: { symbol: 'TQQQ' }, watchlisted: true })
-    expect(failed).toHaveBeenCalledWith('EarningsDateRefreshFailed', expect.any(String))
     store.close()
   })
 })

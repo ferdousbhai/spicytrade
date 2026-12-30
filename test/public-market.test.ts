@@ -3,7 +3,6 @@ import { stubBrokerGate } from './broker-stub'
 import { migrationStore, seededItems, seedWatchlist, type SqliteD1Store } from './sqlite-d1'
 import { symbolAt } from './symbols'
 import { MAX_WATCHLIST_SYMBOLS } from '../src/domain/watchlist'
-import { type JsonObject } from '../src/domain/json-payload'
 import { catalystUpsertStatements } from '../src/server/catalysts'
 import {
   instrumentCatalogFromPayload,
@@ -14,7 +13,6 @@ import {
   loadStoredPublicMarketUniverse,
   publishInternalWatchlistUniverse,
 } from '../src/server/public-market-universe'
-import { BROKER_SYMBOL_CHUNK_SIZE } from '../src/server/tastytrade'
 
 afterEach(() => {
   vi.resetModules()
@@ -33,8 +31,8 @@ function marketEnv(store: SqliteD1Store) {
   }
 }
 
-/** The provider as the Worker's own login may use it: names, metrics and the session. */
-function workerProvider(options: { metrics?: (symbols: string[]) => JsonObject[] } = {}) {
+/** The provider as the Worker's own login may use it: names and the session. */
+function workerProvider() {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
     if (url.pathname.endsWith('/oauth/token')) return Response.json({ access_token: 'worker-token', expires_in: 900 })
@@ -45,10 +43,6 @@ function workerProvider(options: { metrics?: (symbols: string[]) => JsonObject[]
       return Response.json({ data: { items: url.searchParams.getAll('symbol[]').map((symbol) => ({
         active: true, description: `${symbol} Inc.`, 'instrument-type': 'Equity', 'is-etf': false, 'is-index': false, symbol,
       })) } })
-    }
-    if (url.pathname.endsWith('/market-metrics')) {
-      const symbols = (url.searchParams.get('symbols') ?? '').split(',')
-      return Response.json({ data: { items: options.metrics?.(symbols) ?? symbols.map((symbol) => ({ symbol })) } })
     }
     throw new Error(`Unexpected Worker request: ${url.pathname}`)
   })
@@ -226,53 +220,15 @@ describe('public market boundary', () => {
 describe('daily market refresh', () => {
   const postClose = new Date('2026-09-07T20:30:00.000Z')
 
-  it('pages the published list into broker-sized earnings reads', async () => {
-    const store = await migrationStore()
-    const symbols = Array.from({ length: BROKER_SYMBOL_CHUNK_SIZE + 5 }, (_, index) => symbolAt(index))
-    seedWatchlist(store, seededItems(symbols))
-    const { requests } = workerProvider()
-    const { refreshDailyMarket } = await import('../src/server/scheduled-jobs')
-
-    await expect(refreshDailyMarket(marketEnv(store), postClose)).resolves
-      .toEqual({ event: 'DailyMarketRefreshed', symbolCount: symbols.length })
-    expect(requests('/market-metrics').map((url) => url.searchParams.get('symbols')!.split(',').length))
-      .toEqual([BROKER_SYMBOL_CHUNK_SIZE, 5])
-    store.close()
-  })
-
-  it('retires a stored earnings date only for a symbol whose metrics row arrived', async () => {
-    // A metrics row with no upcoming earnings is the provider saying the date is gone. A symbol
-    // whose row never arrived said nothing, so its stored date must survive.
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(postClose)
+  it('republishes the list without spending the Worker\'s own login', async () => {
     const store = await migrationStore()
     seedWatchlist(store, [{ symbol: 'AMD', origin: 'owner' }, { symbol: 'NVDA', origin: 'owner' }])
-    const earnings = (symbol: string) => ({
-      confidence: 'estimated' as const,
-      date: '2026-09-15',
-      id: `tastytrade:${symbol}:earnings`,
-      kind: 'earnings' as const,
-      source: 'tastytrade market metrics',
-      sourceUrl: 'https://developer.tastytrade.com/open-api-spec/market-metrics/',
-      symbol,
-      timing: 'unknown' as const,
-      title: `${symbol} earnings`,
-      updatedAt: '2026-08-26T12:00:00.000Z',
-    })
-    await store.database.batch(catalystUpsertStatements(
-      store.database, 'tastytrade', [earnings('AMD'), earnings('NVDA')], '2026-08-26T12:00:00.000Z',
-    ))
-    workerProvider({ metrics: () => [{ symbol: 'NVDA' }] })
+    const { fetchMock } = workerProvider()
     const { refreshDailyMarket } = await import('../src/server/scheduled-jobs')
-    try {
-      await expect(refreshDailyMarket(marketEnv(store), postClose)).resolves
-        .toEqual({ event: 'DailyMarketRefreshed', symbolCount: 1 })
-      expect(store.sqlite.prepare("SELECT symbol FROM catalysts WHERE source_provider = 'tastytrade'").all())
-        .toEqual([{ symbol: 'AMD' }])
-    } finally {
-      vi.useRealTimers()
-      store.close()
-    }
+    await expect(refreshDailyMarket(marketEnv(store), postClose)).resolves
+      .toEqual({ event: 'DailyMarketRefreshed', symbolCount: 2 })
+    expect(fetchMock).not.toHaveBeenCalled()
+    store.close()
   })
 
   it('skips the off-season UTC fire and says so, rather than refreshing twice', async () => {

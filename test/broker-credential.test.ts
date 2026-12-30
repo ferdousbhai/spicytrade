@@ -60,7 +60,7 @@ describe('request-scoped broker credential', () => {
     ['encoded dot-segment traversal', '/option-chains/%2e%2e/accounts/MEMBER123/balances', {}],
     ['protocol-relative path', '//accounts/MEMBER123/balances', {}],
     ['POST on an allowlisted market path', '/api-quote-tokens', { method: 'POST' as const }],
-    ['DELETE on an allowlisted market path', '/market-metrics?symbols=SPY', { method: 'DELETE' as const }],
+    ['DELETE on an allowlisted market path', '/instruments/equities?symbol[]=SPY', { method: 'DELETE' as const }],
   ])('refuses the Worker credential for non-allowlisted %s', async (_label, path, init) => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
@@ -98,6 +98,7 @@ describe('request-scoped broker credential', () => {
       '/option-chains/NVDA/nested',
       '/instruments/equity-options?symbol[]=NVDA',
       '/instruments/equities/NVDA',
+      '/market-metrics?symbols=NVDA',
       '/market-metrics/historic-corporate-events/dividends/NVDA',
     ]) {
       await expect(tastyRequest(env, path)).rejects.toBeInstanceOf(BrokerCredentialMissingError)

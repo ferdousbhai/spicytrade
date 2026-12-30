@@ -8,7 +8,7 @@ export default {
   fetch(request: Request, env: OpsEnv): Promise<Response> {
     return serveOpsRequest(request, env, CATALOG_PATHS, 'InstrumentCatalog:operation-failed', async (path) => {
       if (path === '/sync') {
-        return Response.json({ mode: 'sync', sync: { answeredSymbolCount: await refreshPublishedMarket(env, new Date()) } })
+        return Response.json({ mode: 'sync', sync: { publishedSymbolCount: await refreshPublishedMarket(env, new Date()) } })
       }
       const offsetValue = new URL(request.url).searchParams.get('offset') ?? '0'
       const offset = Number(offsetValue)

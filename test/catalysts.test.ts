@@ -9,15 +9,13 @@ import {
   type Catalyst,
 } from '../src/domain/catalyst'
 import {
-  catalystsFromMarketMetrics,
   catalystUpsertStatements,
-  persistAndLoadCatalysts,
   persistResearchCatalysts,
   readUpcomingCatalysts,
   readUpcomingCatalystsForSymbol,
 } from '../src/server/catalysts'
 import { D1_MAX_BOUND_PARAMETERS } from '../src/server/d1-limits'
-import { d1Result, unsupportedDatabase, unsupportedStatement } from './fake-d1'
+import { unsupportedDatabase, unsupportedStatement } from './fake-d1'
 import { migrationStore, type SqliteD1Store } from './sqlite-d1'
 
 const NOW = new Date('2026-08-13T16:00:00.000Z')
@@ -107,84 +105,6 @@ describe('catalyst store reads', () => {
     }
   })
 
-  it('stays within the D1 parameter limit when refreshing one statement of symbols', async () => {
-    const boundParameterCounts: number[] = []
-    const batch = vi.fn(async () => [])
-    const database: D1Database = {
-      ...unsupportedDatabase(),
-      batch,
-      prepare: vi.fn(() => ({
-        ...unsupportedStatement(),
-        bind: (...values: unknown[]) => {
-          boundParameterCounts.push(values.length)
-          if (values.length > D1_MAX_BOUND_PARAMETERS) throw new Error('too many SQL variables')
-          return {
-            ...unsupportedStatement(),
-            all: async () => d1Result([]),
-          }
-        },
-      })),
-    }
-
-    const symbols = Array.from({ length: D1_MAX_BOUND_PARAMETERS }, (_, index) => `T${index}`)
-    await expect(persistAndLoadCatalysts({ DB: database }, [], { answered: symbols, requested: symbols }, NOW)).resolves.toEqual([])
-
-    expect(batch).toHaveBeenCalledOnce()
-    // The delete binds one symbol each; the read that follows binds the market date, the
-    // symbols as one JSON array, and the per-symbol cap.
-    expect(boundParameterCounts).toEqual([D1_MAX_BOUND_PARAMETERS, 3])
-  })
-})
-
-describe('tastytrade catalyst normalization', () => {
-  it('extracts upcoming earnings and ignores dividend fields', () => {
-    const catalysts = catalystsFromMarketMetrics([{
-      symbol: 'NVDA',
-      'updated-at': '2026-08-13T15:00:00Z',
-      earnings: {
-        estimated: true,
-        visible: true,
-        'expected-report-date': '2026-08-26',
-        'time-of-day': 'After Market',
-        'updated-at': '2026-08-12T20:00:00Z',
-      },
-      'dividend-ex-date': '2026-09-10',
-      'dividend-pay-date': '2026-10-02',
-      'dividend-updated-at': '2026-08-01T10:00:00Z',
-    }], NOW)
-
-    expect(catalysts).toMatchObject([
-      { id: 'tastytrade:NVDA:earnings', date: '2026-08-26', timing: 'after-hours', confidence: 'estimated' },
-    ])
-  })
-
-  it('does not surface hidden or malformed dates', () => {
-    expect(catalystsFromMarketMetrics([{
-      symbol: 'AAPL',
-      earnings: { visible: false, 'expected-report-date': '2026-02-31' },
-    }], NOW)).toEqual([])
-    expect(() => catalystsFromMarketMetrics([{
-      symbol: 'AAPL',
-      'updated-at': '2026-08-13T15:00:00Z',
-      earnings: { visible: true, 'expected-report-date': '2026-02-31' },
-    }], NOW)).toThrow('invalid-earnings-date')
-  })
-
-  it('rejects malformed provider timestamps instead of substituting observation time', () => {
-    expect(() => catalystsFromMarketMetrics([{
-      symbol: 'AAPL',
-      'updated-at': 'not-a-timestamp',
-      earnings: { visible: true, 'expected-report-date': '2026-08-26' },
-    }], NOW)).toThrow('invalid-updated-at')
-  })
-
-  it('rejects a recent report date that has already passed', () => {
-    expect(catalystsFromMarketMetrics([{
-      symbol: 'AAPL',
-      earnings: { visible: true, estimated: false, 'expected-report-date': '2026-07-30' },
-    }], NOW)).toEqual([])
-  })
-
 })
 
 describe('what a catalyst shows a reader', () => {
@@ -252,7 +172,7 @@ describe('research catalyst storage', () => {
   })
 
   it('fails when authoritative catalyst storage is unavailable', async () => {
-    await expect(persistAndLoadCatalysts({}, [], { answered: [], requested: [] }, NOW)).rejects.toThrow('CatalystStoreUnavailable')
+    await expect(readUpcomingCatalysts({}, ['NVDA'], NOW)).rejects.toThrow('CatalystStoreUnavailable')
     await expect(persistResearchCatalysts({}, 'member-research', [], NOW)).rejects.toThrow('CatalystStoreUnavailable')
   })
 
@@ -327,7 +247,7 @@ describe('one event that several producers saw', () => {
   const broker: Catalyst = {
     confidence: 'confirmed',
     date: '2026-10-22',
-    id: 'tastytrade:INTC:earnings',
+    id: 'daily-research:INTC:earnings:2026-10-29',
     kind: 'earnings',
     source: 'tastytrade market metrics',
     sourceUrl: 'https://developer.tastytrade.com/open-api-spec/market-metrics/',
@@ -453,7 +373,7 @@ describe('an earnings estimate a confirmed date replaced', () => {
   const confirmed: Catalyst = {
     confidence: 'confirmed',
     date: '2026-10-29',
-    id: 'tastytrade:INTC:earnings',
+    id: 'daily-research:INTC:earnings:2026-10-29',
     kind: 'earnings',
     source: 'tastytrade market metrics',
     sourceUrl: 'https://developer.tastytrade.com/open-api-spec/market-metrics/',
@@ -473,7 +393,7 @@ describe('an earnings estimate a confirmed date replaced', () => {
     const conference: Catalyst = { ...estimate, date: '2026-10-22', id: 'exa:INTC:conference:2026-10-22', kind: 'conference' }
     const otherSymbol: Catalyst = { ...estimate, id: 'exa:AMD:earnings:2026-10-22', symbol: 'AMD' }
     expect(upcomingCatalystsForSymbol('INTC', [estimate, confirmed, nextQuarter, conference, otherSymbol], NOW).map((row) => row.id))
-      .toEqual(['exa:INTC:conference:2026-10-22', 'tastytrade:INTC:earnings', 'exa:INTC:earnings:2027-01-28'])
+      .toEqual(['exa:INTC:conference:2026-10-22', 'daily-research:INTC:earnings:2026-10-29', 'exa:INTC:earnings:2027-01-28'])
     expect(upcomingCatalystsForSymbol('AMD', [estimate, confirmed, otherSymbol], NOW)).toEqual([otherSymbol])
   })
 
@@ -483,9 +403,9 @@ describe('an earnings estimate a confirmed date replaced', () => {
       const env = { DB: store.database }
       await persistResearchCatalysts(env, 'gemini', [{ ...estimate, id: 'gemini:INTC:earnings:2026-10-22' }], new Date('2026-09-21T17:54:02.486Z'))
       await persistResearchCatalysts(env, 'member-research', [{ ...estimate, id: 'member-research:INTC:earnings:2026-10-22' }], NOW)
-      await persistAndLoadCatalysts(env, [confirmed], { answered: ['INTC'], requested: ['INTC'] }, NOW)
+      await persistResearchCatalysts(env, 'daily-research', [confirmed], NOW)
 
-      expect((await readUpcomingCatalystsForSymbol(env, 'INTC', NOW)).map((row) => row.id)).toEqual(['tastytrade:INTC:earnings'])
+      expect((await readUpcomingCatalystsForSymbol(env, 'INTC', NOW)).map((row) => row.id)).toEqual(['daily-research:INTC:earnings:2026-10-29'])
       expect(store.sqlite.prepare("SELECT COUNT(*) AS rows FROM catalysts WHERE symbol = 'INTC'").get()).toEqual({ rows: 3 })
     } finally {
       store.close()
