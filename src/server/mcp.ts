@@ -16,6 +16,7 @@ import { textResult, toolErrorResult } from './agent-tool-result'
 import { placeBrokerageOrder, previewBrokerageOrder } from './order-placement'
 import { createCatalystRecordTool } from './catalyst-record-tool'
 import { createSymbolEvidenceTool } from './symbol-evidence-tool'
+import { createPositionAlertTools } from './position-alert-tools'
 import { createSymbolSearchTool } from './brokerage-read-tools'
 import { type AppEnv } from './env'
 import { createPublicSymbolSearchTool } from './public-market-tools'
@@ -140,6 +141,10 @@ function createSpiceMcpServer(
         createCatalystRecordTool(env),
         createSymbolEvidenceTool(env, caller.userId),
       ]
+      : []),
+    // What Pro pays for. A lapsed member still sees and deletes saved positions on the site.
+    ...(caller.kind === 'member' && caller.entitlement.tier === 'pro'
+      ? createPositionAlertTools(env, caller.userId)
       : []),
     // Guarded order execution (+3 tools = 9 tools on `/mcp/tastytrade`): preview, place, and
     // cancel/reconcile, on every plan. A read-only grant omits them rather than advertising tools

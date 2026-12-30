@@ -34,6 +34,7 @@ function read(title: string, openWorld: boolean): McpToolAnnotations {
 const ANNOTATIONS = {
   // Public & authenticated reads.
   preview_order: read('Preview brokerage order', true),
+  read_alerts: read('Read position alerts', false),
   read_account: read('Read brokerage account', true),
   read_brief: read('Read research brief', false),
   read_market: read('Read market data', true),
@@ -59,6 +60,14 @@ const ANNOTATIONS = {
     openWorldHint: true,
     readOnlyHint: false,
     title: 'Cancel or reconcile order',
+  },
+  manage_alerts: {
+    // Removing a position deletes it and its alerts; watching one again only edits it.
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+    readOnlyHint: false,
+    title: 'Watch positions',
   },
   remember_symbols: {
     // Additive by construction: it can admit a name to the shared watchlist, never remove one.

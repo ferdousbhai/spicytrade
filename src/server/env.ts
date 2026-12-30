@@ -21,6 +21,18 @@ interface MarketFeedNamespace {
   getByName(name: string): MarketFeedRpcStub
 }
 
+/** The structured form of Email Sending's `send`, narrowed to what an alert uses. */
+interface EmailSender {
+  send(message: {
+    from: { email: string; name: string }
+    html: string
+    replyTo: string
+    subject: string
+    text: string
+    to: string
+  }): Promise<{ messageId: string }>
+}
+
 export interface RequestLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>
 }
@@ -38,6 +50,7 @@ export interface AppEnv {
   BROKER_GATE?: BrokerGateNamespace
   BROWSER?: BrowserRun
   DB?: D1Database
+  EMAIL?: EmailSender
   GEMINI_API_KEY?: SecretsStoreSecret
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: SecretsStoreSecret

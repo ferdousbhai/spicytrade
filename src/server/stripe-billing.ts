@@ -336,7 +336,7 @@ export async function verifyStripeWebhookSignature(
   return matched
 }
 
-function isProSubscriptionStatus(status: SubscriptionStatus): boolean {
+export function isProSubscriptionStatus(status: string): boolean {
   return status === 'trialing' || status === 'active'
 }
 
@@ -354,7 +354,7 @@ function isTrialEligible(row: SubscriptionRow | null): boolean {
   return row.status === 'none' || row.status === 'incomplete' || row.status === 'incomplete_expired'
 }
 
-function isBillingOwnerEmail(email: string | undefined, env: StripeBillingEnv): boolean {
+export function isBillingOwnerEmail(email: string | undefined, env: StripeBillingEnv): boolean {
   if (!email) return false
   const normalized = email.trim().toLowerCase()
   if (!normalized) return false

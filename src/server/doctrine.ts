@@ -56,7 +56,7 @@ ${PLACEMENT_EXECUTION_RULES}`
 ${PLACEMENT_EXECUTION_RULES}`
   const rules = free
     ? `${access}
-- Free covers 1 brokerage and 1 account. SpicyTrade Pro (${PRICING_URL}) adds the rest.`
+- Free covers 1 brokerage and 1 account. SpicyTrade Pro (${PRICING_URL}) adds the rest, and alerts on held positions.`
     : access
   return `
 ${SITE_NAME} is market data${summary}. Not financial advice. Read the
@@ -159,7 +159,7 @@ Options research, price history, and market data from your own brokerage login. 
 
 Two MCP versions:
 - Public read-only Free (/mcp, 4 tools, no login): \`read_market\`, \`research_symbol\`, \`read_brief\`, and \`search_symbols\`.
-- Brokerage and guarded trading (/mcp/tastytrade or local CLI): adds \`read_options\` and \`read_account\`, plus \`preview_order\`, \`place_order\`, and \`manage_order\`. Free covers 1 broker and 1 account; Pro (${PRICING_URL}) adds more.
+- Brokerage and guarded trading (/mcp/tastytrade or local CLI): adds \`read_options\` and \`read_account\`, plus \`preview_order\`, \`place_order\`, and \`manage_order\`. Free covers 1 broker and 1 account; Pro (${PRICING_URL}) adds more, plus alerts on the positions you hold.
 
 What is not obvious from the tool list:
 
@@ -170,6 +170,7 @@ What is not obvious from the tool list:
 - \`read_options\`: ${FIND_OPTION_CONTRACTS_MODES} Contract rows carry open interest and volume, ranked by those unless a strike target is given. Pass contracts to read live broker IV and Greeks.
 - \`read_account\` reads connected brokerage accounts as opaque handles (include: ["accounts"]), current balances, positions, and working orders (default), or order/transaction history (include: ["history"]). Free covers 1 brokerage and 1 account; Pro (${PRICING_URL}) adds multi-broker and multi-account access.
 - \`preview_order\` runs the full guard chain and broker dry-run without submitting; \`place_order\` runs the same guards server-side and its refusal is authoritative; \`manage_order\` cancels one working order or reconciles a quarantined submission.
+- \`manage_alerts\` and \`read_alerts\` (Pro, over the local CLI or /mcp/member) watch a position the user holds: the contract, entry price, why they hold it, and what would prove it wrong. spicytrade checks it three times a day for new SEC filings, dated catalysts, the user's own dates, and approaching expiry, and emails them. It has no price alerts. After a fill or a position review, offer to record the case; save it only if they agree.
 - \`record_catalysts\` and \`record_evidence\` write research back on member tiers: a dated event for the calendar or a verified page passage under a symbol.
 
 \`evaluate_trade_idea\` and, once signed in, \`portfolio_review\` are registered prompts the user

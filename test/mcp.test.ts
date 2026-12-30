@@ -169,11 +169,13 @@ describe('MCP tool surface', () => {
       const names = await listToolNames(env, token)
 
       expect([...names].sort()).toEqual([
+        'manage_alerts',
         'manage_order',
         'manage_watchlist',
         'place_order',
         'preview_order',
         'read_account',
+        'read_alerts',
         'read_brief',
         'read_market',
         'read_options',
@@ -279,7 +281,7 @@ describe('MCP tool tiers', () => {
     ]) {
       expect(names).toContain(expected)
     }
-    for (const withheld of OWNER_ONLY) expect(names).not.toContain(withheld)
+    for (const withheld of [...OWNER_ONLY, 'read_alerts', 'manage_alerts']) expect(names).not.toContain(withheld)
 
     setBrokerAdapters({
       alpaca: fakeAdapter('alpaca', [{ accountNumber: 'ALP-1', broker: 'alpaca' }]),
@@ -352,7 +354,7 @@ describe('MCP tool tiers', () => {
     for (const expected of [
       'read_market', 'research_symbol', 'read_brief', 'search_symbols',
       'read_options', 'read_account',
-      'remember_symbols', 'record_catalysts', 'record_evidence',
+      'remember_symbols', 'record_catalysts', 'record_evidence', 'read_alerts', 'manage_alerts',
       ...TRADE_TOOLS,
     ]) {
       expect(names).toContain(expected)
@@ -813,7 +815,7 @@ describe('MCP surface budget', () => {
       // management action, or watchlist action -- where branches differ by more than one value.
       const constTools = tools.filter((tool) => JSON.stringify(tool).includes('"const"')).map((tool) => tool.name)
       expect([...constTools].sort()).toEqual([
-        'manage_order', 'manage_watchlist', 'place_order', 'preview_order',
+        'manage_alerts', 'manage_order', 'manage_watchlist', 'place_order', 'preview_order',
       ])
     } finally {
       resetBrokerApi()

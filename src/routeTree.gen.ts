@@ -42,6 +42,7 @@ import { Route as ApiPublicThesesRouteImport } from './routes/api.public-theses'
 import { Route as ApiStreamRouteImport } from './routes/api.stream'
 import { Route as ApiSymbolEvidenceRouteImport } from './routes/api.symbol-evidence'
 import { Route as ApiViewerRouteImport } from './routes/api.viewer'
+import { Route as ApiWatchedPositionsRouteImport } from './routes/api.watched-positions'
 import { Route as AuthorizeIndexRouteImport } from './routes/authorize.index'
 import { Route as AuthorizeConsentRouteImport } from './routes/authorize.consent'
 import { Route as BriefsIndexRouteImport } from './routes/briefs.index'
@@ -228,6 +229,11 @@ const ApiViewerRoute = ApiViewerRouteImport.update({
   path: '/api/viewer',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWatchedPositionsRoute = ApiWatchedPositionsRouteImport.update({
+  id: '/api/watched-positions',
+  path: '/api/watched-positions',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthorizeIndexRoute = AuthorizeIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -360,6 +366,7 @@ export interface FileRoutesByFullPath {
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
+  '/api/watched-positions': typeof ApiWatchedPositionsRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
   '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
@@ -412,6 +419,7 @@ export interface FileRoutesByTo {
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
+  '/api/watched-positions': typeof ApiWatchedPositionsRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
   '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
@@ -467,6 +475,7 @@ export interface FileRoutesById {
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
+  '/api/watched-positions': typeof ApiWatchedPositionsRoute
   '/authorize/consent': typeof AuthorizeConsentRoute
   '/briefs/$date': typeof BriefsDateRoute
   '/briefs/feed.xml': typeof BriefsFeedDotxmlRoute
@@ -522,6 +531,7 @@ export interface FileRouteTypes {
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
+    | '/api/watched-positions'
     | '/authorize/consent'
     | '/briefs/$date'
     | '/briefs/feed.xml'
@@ -574,6 +584,7 @@ export interface FileRouteTypes {
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
+    | '/api/watched-positions'
     | '/authorize/consent'
     | '/briefs/$date'
     | '/briefs/feed.xml'
@@ -628,6 +639,7 @@ export interface FileRouteTypes {
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
+    | '/api/watched-positions'
     | '/authorize/consent'
     | '/briefs/$date'
     | '/briefs/feed.xml'
@@ -679,6 +691,7 @@ export interface RootRouteChildren {
   ApiStreamRoute: typeof ApiStreamRoute
   ApiSymbolEvidenceRoute: typeof ApiSymbolEvidenceRoute
   ApiViewerRoute: typeof ApiViewerRoute
+  ApiWatchedPositionsRoute: typeof ApiWatchedPositionsRoute
   BriefsDateRoute: typeof BriefsDateRoute
   BriefsFeedDotxmlRoute: typeof BriefsFeedDotxmlRoute
   ConnectAgentRoute: typeof ConnectAgentRoute
@@ -930,6 +943,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiViewerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/watched-positions': {
+      id: '/api/watched-positions'
+      path: '/api/watched-positions'
+      fullPath: '/api/watched-positions'
+      preLoaderRoute: typeof ApiWatchedPositionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/authorize/': {
       id: '/authorize/'
       path: '/'
@@ -1138,6 +1158,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiStreamRoute: ApiStreamRoute,
   ApiSymbolEvidenceRoute: ApiSymbolEvidenceRoute,
   ApiViewerRoute: ApiViewerRoute,
+  ApiWatchedPositionsRoute: ApiWatchedPositionsRoute,
   BriefsDateRoute: BriefsDateRoute,
   BriefsFeedDotxmlRoute: BriefsFeedDotxmlRoute,
   ConnectAgentRoute: ConnectAgentRoute,

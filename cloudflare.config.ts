@@ -36,11 +36,14 @@ export default defineConfig({
     },
     triggers: [
       // 20:30 UTC is 16:30 EDT; 21:30 UTC is 16:30 EST — 30 minutes after the 16:00 ET regular
-      // close so official daily closing prints have settled before `year_candles` refreshes. The
-      // off-season fire is a no-op for year candles while the sweeps still run both times.
+      // close, when the published list and earnings dates refresh. The off-season fire skips that
+      // refresh while the sweeps still run both times.
       // Day names, not numbers: Cloudflare cron counts 1 as Sunday, so '1-5' ran Sunday through
       // Thursday and skipped Fridays.
       triggers.scheduled({ schedule: '30 20,21 * * MON-FRI' }),
+      // `POSITION_CHECK_CRON` and `ALERTS_EMAIL` below, spelled out because this file is loaded
+      // outside the bundler; `test/position-monitor.test.ts` holds each pair together.
+      triggers.scheduled({ schedule: '15 2,12,20 * * *' }),
     ],
     env: {
       // Public HTTP and MCP requests: a burst allowance for shared networks.
@@ -57,6 +60,8 @@ export default defineConfig({
       // to text this Worker retained, rather than to a page the model reports having opened
       // somewhere we cannot see.
       BROWSER: bindings.browser({}),
+      // Position alerts to the member who asked for them, from this one address.
+      EMAIL: bindings.sendEmail({ allowedSenderAddresses: ['alerts@spicy.trade'] }),
       GEMINI_API_KEY: bindings.secretsStoreSecret({ storeId: SECRETS_STORE_ID, secretName: 'google' }),
       // Store-backed rather than a per-Worker secret: a Secrets Store entry binds to any
       // Worker by name, so renaming or recreating this Worker never asks a human to retype

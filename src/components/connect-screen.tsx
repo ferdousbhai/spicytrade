@@ -15,6 +15,7 @@ import {
 } from '../domain/mcp-tokens'
 import { OAuthAppListResponseSchema, type OAuthApp } from '../domain/oauth-apps'
 import { toError } from '../domain/failure'
+import { WatchedPositions } from './watched-positions'
 import { GoogleSignInButton } from './auth-gate'
 import { CopyBlock } from './copy-block'
 import {
@@ -379,6 +380,8 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
           </p>
         )}
       </section>
+
+      {signedIn && <WatchedPositions />}
 
       {signedIn && (
         <section className="connect-card" data-connected-apps="true">

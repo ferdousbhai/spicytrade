@@ -39,6 +39,7 @@ const AttentionParametersSchema = z.object({
  * a symbol the caller chose to look at.
  */
 const ATTENTION_TOOLS = new Set([
+  'manage_alerts',
   'read_market',
   'read_options',
   'record_evidence',

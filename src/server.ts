@@ -13,6 +13,7 @@ import {
 } from './server/mcp-server-card'
 import { limitRequest } from './server/request-limits'
 import { injectWatchSummary, isWatchDocument, readPublicSnapshotForDocument } from './server/watch-summary'
+import { POSITION_CHECK_CRON } from './domain/schedule'
 import { MCP_MEMBER_PATH, MCP_PATH, MCP_TASTYTRADE_PATH } from './domain/site'
 import { errorName, toError } from './domain/failure'
 
@@ -87,6 +88,13 @@ export default {
   },
   scheduled(controller: ScheduledController, env: AppEnv, context: ExecutionContext) {
     const scheduledAt = new Date(controller.scheduledTime)
+    if (controller.cron === POSITION_CHECK_CRON) {
+      context.waitUntil(import('./server/position-monitor')
+        .then(({ monitorPositions }) => monitorPositions(env, scheduledAt))
+        .then((result) => console.info(JSON.stringify({ event: 'PositionsChecked', ...result })))
+        .catch((cause: unknown) => console.error('PositionCheckFailed', errorName(toError(cause)))))
+      return
+    }
     // A failed refresh leaves the previous list and dates in place rather than failing the tick.
     context.waitUntil(import('./server/scheduled-jobs')
       .then(({ refreshDailyMarket }) => refreshDailyMarket(env, scheduledAt))

@@ -14,12 +14,18 @@ const UNEXPECTED = 'spicytrade answered with something unexpected. Reload the pa
 const token = { createdAt: '2026-09-01T00:00:00Z', label: 'Laptop', lastUsedAt: '2026-09-02T00:00:00Z', tokenId: 't1' }
 const oauthApp = { clientId: 'client-gemini', connectedAt: '2026-09-04T00:00:00Z', destination: 'gemini.google.com', name: 'Gemini' }
 
+const position = {
+  alerts: [{ createdAt: '2026-12-30T12:15:00Z', eventDate: '2026-12-30', id: 'p1/filing:1', kind: 'filing', sourceUrl: 'https://www.sec.gov/8k', title: 'NVDA filed 8-K' }],
+  checkedAt: null, dates: [], entryPrice: 9.4, filingsCheckedAt: null, id: 'p1', provesWrong: 'x', reason: 'Lock-up supply.', symbol: 'NVDA', watchedSince: '2026-12-30',
+}
+
 function routeFetch(
   onTokens: (init?: RequestInit) => Promise<Response> | Response,
   onOAuthApps: (init?: RequestInit) => Promise<Response> | Response = () => Response.json({ apps: [] }),
+  onPositions: (init?: RequestInit) => Response = () => Response.json({ positions: [] }),
 ) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => (
-    String(input).includes('/api/oauth-apps') ? onOAuthApps(init) : onTokens(init)
+    String(input).includes('/api/watched-positions') ? onPositions(init) : String(input).includes('/api/oauth-apps') ? onOAuthApps(init) : onTokens(init)
   ))
 }
 
@@ -157,4 +163,15 @@ it('lists connected OAuth apps with their redirect host and removes one when rev
 
   fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
   await screen.findByText('No connected OAuth apps yet.')
+})
+
+it('shows saved positions with their alerts, and deletes one', async () => {
+  const apps = () => Response.json({ apps: [] })
+  vi.stubGlobal('fetch', routeFetch(() => Response.json({ tokens: [] }), apps, (init) => (
+    Response.json({ positions: init?.method === 'DELETE' ? [] : [position] })
+  )))
+  render(createElement(ConnectScreen, { owner: false, signedIn: true }))
+  expect((await screen.findByRole('link', { name: 'NVDA filed 8-K' })).getAttribute('href')).toBe('https://www.sec.gov/8k')
+  fireEvent.click(screen.getByRole('button', { name: 'Delete NVDA' }))
+  await waitFor(() => expect(screen.queryByText('Watched positions')).toBeNull())
 })

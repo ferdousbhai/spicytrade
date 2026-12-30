@@ -34,6 +34,8 @@ export const MCP_MEMBER_ENDPOINT = `${SITE_ORIGIN}${MCP_MEMBER_PATH}`
  */
 export const MCP_TASTYTRADE_PATH = `${MCP_PATH}/tastytrade`
 export const MCP_TASTYTRADE_ENDPOINT = `${SITE_ORIGIN}${MCP_TASTYTRADE_PATH}`
+/** Where a member sees and deletes what they saved, and manages what is connected. */
+export const CONNECT_URL = `${SITE_ORIGIN}/connect`
 /** The guide an agent follows to connect itself, served by `src/routes/connect.guide.ts`. */
 export const CONNECT_GUIDE_URL = `${SITE_ORIGIN}/connect/guide`
 /** Public Glama MCP connector listing for the remote endpoint. */
@@ -43,6 +45,8 @@ export const INSTALL_SCRIPT_URL = `${SITE_ORIGIN}/install.sh`
 
 /** Where readers write: support, privacy requests, and legal notices, all on the site's own domain. */
 export const SUPPORT_EMAIL = `support@${SITE_HOST}`
+/** The sender of position alerts; replies go to support. */
+export const ALERTS_EMAIL = `alerts@${SITE_HOST}`
 export const PRIVACY_EMAIL = `privacy@${SITE_HOST}`
 export const LEGAL_EMAIL = `legal@${SITE_HOST}`
 
@@ -139,7 +143,7 @@ const APP_VIEWS = {
     title: 'DD',
   },
   '/pricing': {
-    description: 'SpicyTrade Free and Pro plans ($10/mo or $99/yr, 14-day free trial) for guarded order execution, multi-broker MCP, and multi-account access.',
+    description: 'SpicyTrade Free and Pro plans ($10/mo or $99/yr, 14-day free trial) for guarded order execution, alerts on the positions you hold, and multi-broker access.',
     title: 'Pricing',
   },
   '/watch': {
