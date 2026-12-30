@@ -112,21 +112,22 @@ function createSpiceMcpServer(
   )
 
   const tools: AgentTool[] = [
-    // Public read-only core (4 tools on `/mcp`): market quotes/IV/history, per-symbol DD
+    // Public read-only core (4 tools on `/mcp`): price history (plus live quotes and IV on the caller's own login), per-symbol DD
     // (SEC financials, filings, positioning, catalysts), daily brief/theses/watchlist, and search.
     hasLiveBrokerMarket
-      ? createLiveMarketTool(env)
-      : createPublicMarketTool(env, waitUntil),
+      ? createLiveMarketTool(env, credentials)
+      : createPublicMarketTool(),
     createResearchSymbolTool(env),
     createBriefReadTool(env, isOwner),
-    hasLiveBrokerMarket
-      ? createSymbolSearchTool(env)
+    // The broker's own search spends the caller's login; without one the public catalog answers.
+    credentials.has('tastytrade')
+      ? createSymbolSearchTool(env, credentials)
       : createPublicSymbolSearchTool(env),
     // Authenticated brokerage reads (+2 tools = 6 tools on Free `/mcp/tastytrade`): option chains
     // & live Greeks, and brokerage accounts/balances/positions/orders/history.
     ...(hasLiveBrokerMarket
       ? [
-        createOptionsReadTool(env),
+        createOptionsReadTool(env, credentials),
         createAccountReadTool(env, credentials, accountLimits),
       ]
       : []),

@@ -10,6 +10,7 @@ import {
 import { EquitySymbolSchema, MAX_PROVIDER_LABEL_LENGTH } from '../domain/instrument'
 import { jsonNumber, type JsonObject } from '../domain/json-payload'
 import { MAX_LIVE_STREAM_SYMBOLS } from '../domain/watchlist'
+import { sha256Base64Url } from './digest'
 
 /**
  * The one relay instance every caller addresses. The name is historical: the relay once ran on
@@ -18,6 +19,17 @@ import { MAX_LIVE_STREAM_SYMBOLS } from '../domain/watchlist'
  * start a second relay and a second upstream socket rather than rename the first.
  */
 export const MARKET_FEED_INSTANCE = 'primary-account'
+
+/** A dxLink login: a bearer token for one tastytrade customer, and the socket that accepts it. */
+export type QuoteToken = { token: string; url: string }
+
+/**
+ * The relay that serves one member. Named by a digest of their own quote token, so two members
+ * can never share an upstream login, which tastytrade's terms forbid, and the name reveals nothing.
+ */
+export async function memberFeedInstance(token: string): Promise<string> {
+  return `member:${await sha256Base64Url(token)}`
+}
 
 /**
  * How often a browser announces it is still reading the live feed. The relay derives its idle

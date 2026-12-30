@@ -12,7 +12,7 @@ Live at [spicy.trade](https://spicy.trade/watch).
 - Signed-in members can pin and sync their own favorite symbols.
 - [Daily brief](https://spicy.trade/brief) (with an [archive](https://spicy.trade/briefs)) publishes an options brief written automatically by an AI model in a separate private workflow. Most days it opens nothing and explains which names it reviewed and passed on. It is not personal advice.
 - **Two MCP versions:**
-  - **Read-Only Free (`https://spicy.trade/mcp`, 4 tools, no login):** public snapshot quotes, IV metrics, Yahoo price history + technical studies, SEC EDGAR financials & filings, short interest/insiders, catalysts, and the daily brief (`read_market`, `research_symbol`, `read_brief`, `search_symbols`). Zero order tools; built for public AI directories.
+  - **Read-Only Free (`https://spicy.trade/mcp`, 4 tools, no login):** Yahoo price history + technical studies, SEC EDGAR financials & filings, short interest/insiders, catalysts, and the daily brief (`read_market`, `research_symbol`, `read_brief`, `search_symbols`). Zero order tools; built for public AI directories.
   - **Brokerage & Guarded Trading (`https://spicy.trade/mcp/tastytrade` + local CLI):** direct OAuth 2.1 to your brokerage(s) with zero token custody. Free covers 1 broker / 1 account with guarded defined-risk order execution (9 tools: adds `read_options`, `read_account`, `preview_order`, `place_order`, `manage_order`); Pro (`$10/mo` or `$99/yr`, 14-day free trial at [spicy.trade/pricing](https://spicy.trade/pricing)) adds multi-broker and multi-account access.
 - The local `spicytrade` CLI (`spicytrade tools`, `spicytrade call`, `spicytrade guide`) runs in your agent's shell. It keeps your broker credential in the OS keyring, mints a short-lived access token (cached in the keyring until near expiry), and attaches it per request. Nothing is registered with the agent; a workspace skill file tells Claude Code, Codex, or Antigravity the command is available.
 
@@ -31,7 +31,7 @@ spicytrade has no confirmation step of its own; any prompt before an order comes
 
 ## Quickstart for agent users
 
-Use live quotes, option chains, Greeks, and research directly in remote MCP connectors with OAuth 2.1 (no local install):
+Use research and your own tastytrade account's live quotes, option chains, and Greeks in remote MCP connectors with OAuth 2.1 (no local install):
 
 - **Gemini (web & mobile)**: open [Connectors](https://gemini.google.com/customize/connectors) → **Create custom app** and enter `https://spicy.trade/mcp/tastytrade` (1-click tastytrade OAuth for account reads & guarded orders) or `https://spicy.trade/mcp/member` (research & live data only).
 - **Claude (web, desktop & mobile)**: open [Your plugins](https://claude.ai/plugins/yours) → **Add → Add custom connector** and enter `https://spicy.trade/mcp/tastytrade` (1-click tastytrade OAuth) or `https://spicy.trade/mcp/member` (research & live data only). spicytrade stores zero broker tokens in D1; tastytrade's refresh token is AEAD-encrypted inside the connector's refresh token.

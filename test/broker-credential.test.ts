@@ -151,12 +151,8 @@ describe('request-scoped broker credential', () => {
     expect(workerSecret.get).not.toHaveBeenCalled()
   })
 
-  it('ignores a request credential on market paths and uses the Worker credential', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => (
-      String(input).endsWith('/oauth/token')
-        ? Response.json({ access_token: 'worker-market-token', expires_in: 900 })
-        : Response.json({ data: {} })
-    ))
+  it('spends the caller\'s own login on a market path and never touches the Worker credential', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ data: {} }))
     vi.stubGlobal('fetch', fetchMock)
     const { tastyRequest } = await import('../src/server/tastytrade')
     const brokerGate = stubBrokerGate()
@@ -171,9 +167,9 @@ describe('request-scoped broker credential', () => {
       broker: 'tastytrade',
     })
 
-    const marketCall = fetchMock.mock.calls.find(([input]) => !String(input).endsWith('/oauth/token'))
-    expect(new Headers(marketCall?.[1]?.headers).get('Authorization')).toBe('Bearer worker-market-token')
-    expect(brokerGate.namespace.getByName).toHaveBeenCalledWith('tastytrade:market')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe('Bearer member-account-token')
+    expect(workerSecret.get).not.toHaveBeenCalled()
   })
 
   it('keeps account tools advertised and returns a missing credential as a normal tool result', async () => {

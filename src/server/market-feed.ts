@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 
 import { type AppEnv } from './env'
 import { MarketFeedCore } from './market-feed-core'
-import { type DailyCandlesReadResult, type OptionGreeksReadResult } from './market-feed-contracts'
+import { type DailyCandlesReadResult, type OptionGreeksReadResult, type QuoteToken } from './market-feed-contracts'
 
 /**
  * The Durable Object the Workers runtime instantiates. It owns nothing but the
@@ -21,8 +21,8 @@ export class MarketFeed extends DurableObject<AppEnv> {
     return this.core.fetch(request)
   }
 
-  readOptionGreeks(streamerSymbols: readonly string[]): Promise<OptionGreeksReadResult> {
-    return this.core.readOptionGreeks(streamerSymbols)
+  readOptionGreeks(streamerSymbols: readonly string[], quoteToken: QuoteToken): Promise<OptionGreeksReadResult> {
+    return this.core.readOptionGreeks(streamerSymbols, quoteToken)
   }
 
   readDailyCandles(symbols: readonly string[]): Promise<DailyCandlesReadResult> {

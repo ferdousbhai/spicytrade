@@ -42,13 +42,13 @@ export function spiceMcpInstructions(tier: SpiceInstructionTier): string {
       ? ', research, and read-only brokerage views for a trader\'s own account'
       : ', research, and guarded order placement for a trader\'s own account'
   const access = tier === 'anonymous'
-    ? `- Public read-only tier (4 read-only tools, no login required): quotes are the website's
-  cached snapshot, priced as of its last refresh. Independent market data and research only;
-  not financial advice. This endpoint never modifies user data or executes orders.`
+    ? `- Public read-only tier (4 read-only tools, no login required): research and price history,
+  with no live quotes or volatility, which need the user's own tastytrade login. Independent
+  research only; not financial advice. This endpoint never modifies user data or executes orders.`
     : tier === 'tastytrade-read'
       ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
       : tier === 'member' || tier === 'member-free'
-        ? `- Account tools need a broker credential supplied per request from the user's own machine.
+        ? `- Account tools and live quotes need a broker credential supplied per request from the user's own machine.
   Without it they say so: a setup step, not an error to retry. If you can run commands on that
   machine, do the setup yourself (${CONNECT_GUIDE_URL}) rather than hand it back.
 ${PLACEMENT_EXECUTION_RULES}`
@@ -155,7 +155,7 @@ ${close}
 export const SPICE_GUIDE = `
 # ${SITE_NAME}
 
-Independent market data and options research. Not financial advice.
+Options research, price history, and market data from your own brokerage login. Not financial advice.
 
 Two MCP versions:
 - Public read-only Free (/mcp, 4 tools, no login): \`read_market\`, \`research_symbol\`, \`read_brief\`, and \`search_symbols\`.
@@ -163,7 +163,7 @@ Two MCP versions:
 
 What is not obvious from the tool list:
 
-- \`read_market\` reads quotes, IV metrics, and Yahoo adjusted price history with optional technical studies (include: quotes, metrics, history). Price history is the only historical market read; quotes and metrics are current-only (public snapshot on /mcp, live broker bid/ask/mid on authenticated tiers).
+- \`read_market\` reads Yahoo adjusted price history with optional technical studies on every tier. With the user's own tastytrade login attached it also reads live bid/ask/mid quotes and IV metrics (include: quotes, metrics, history); those are current-only and never served from anyone else's login.
 - \`research_symbol\` reads SEC EDGAR quarterly/annual financials, primary SEC filings (10-K, 10-Q, 8-K, SC 13D/G, S-3/424B5, Form 4), Yahoo short interest/insiders/valuation, and the stored catalyst calendar (excludes dividends) for one symbol. Catalyst searches report per-symbol status: "unsearched", "complete", "failed", or "running".
 - \`read_brief\` reads the daily options DD brief (view: "daily"), durable DD theses with chronological monitoring updates and setups on watch (view: "theses"), or the tracked symbol universe (view: "watchlist"). Prior model-written research only; not paid by issuers and not financial advice.
 - \`search_symbols\` is a read-only ticker or company-name lookup across every tier. On member tiers, \`remember_symbols\` is how a symbol is explicitly saved.

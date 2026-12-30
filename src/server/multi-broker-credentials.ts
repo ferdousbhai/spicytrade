@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { BrokerIdSchema, type BrokerId } from '../domain/broker'
+import { CONNECT_GUIDE_URL } from '../domain/site'
 import { BrokerCredentialMissingError } from './broker-credential'
 import { CallerVisibleError } from './caller-visible-error'
 import { MAX_BUNDLE_BROKERS } from './multi-broker-bundle'
@@ -87,6 +88,28 @@ export class MultiBrokerSelectionError extends CallerVisibleError {
     super(message)
     this.name = 'MultiBrokerSelectionError'
   }
+}
+
+/**
+ * Live market data was asked for without the caller's own tastytrade login. tastytrade licenses
+ * its data to the customer who signs in and forbids passing it to anyone else, so there is no
+ * shared login to fall back to.
+ */
+export class MarketDataLoginRequiredError extends CallerVisibleError {
+  constructor() {
+    super(
+      'Live quotes, volatility, option chains, and Greeks need the user\'s own tastytrade login, and none came with '
+        + `this request. To connect one, follow ${CONNECT_GUIDE_URL}. Research and price history work without it.`,
+    )
+    this.name = 'MarketDataLoginRequiredError'
+  }
+}
+
+/** The caller's own tastytrade credential, the only one a live market read may spend. */
+export function marketCredentialFrom(source: BrokerCredentialSource): BrokerCredentialFor<'tastytrade'> {
+  const credential = credentialBagFrom(source).get('tastytrade')
+  if (!credential) throw new MarketDataLoginRequiredError()
+  return { accessToken: credential.accessToken, broker: 'tastytrade' }
 }
 
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])

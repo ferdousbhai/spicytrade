@@ -10,6 +10,7 @@ import {
 import { toError } from '../domain/failure'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { MAX_WATCHLIST_SYMBOLS } from '../domain/watchlist'
+import { CallerVisibleError } from './caller-visible-error'
 import { type AppEnv } from './env'
 import {
   CLIENT_HEARTBEAT_MS,
@@ -29,6 +30,7 @@ import {
   OptionStreamerSymbolSchema,
   parseDailyCandleSymbols,
   parseRequestedSymbols,
+  type QuoteToken,
 } from './market-feed-contracts'
 // dxFeed COMPACT rows encode absent numeric slots as null or empty strings, which
 // `jsonNumber` already reads back as absent.
@@ -394,7 +396,8 @@ export class MarketFeedCore {
   private upstreamAuthorization: 'authorized' | 'awaiting' | 'connecting' | 'initial-unauthorized' = 'connecting'
   private keepalive?: ReturnType<typeof setInterval>
   private setupTimeout?: ReturnType<typeof setTimeout>
-  private quoteToken?: { credentials: { token: string; url: string }; expiresAt: number }
+  private memberOnly = false
+  private quoteToken?: { credentials: QuoteToken; expiresAt: number }
   private readonly greekRequests = new OptionGreeksRequestRegistry()
   private readonly dailyRequests = new DailyCandleRequestRegistry()
   private dailyReadTail?: Promise<void>
@@ -427,7 +430,8 @@ export class MarketFeedCore {
     return new Response(null, { status: 101, webSocket: client })
   }
 
-  async readOptionGreeks(streamerSymbols: readonly string[]): Promise<OptionGreeksReadResult> {
+  async readOptionGreeks(streamerSymbols: readonly string[], quoteToken: QuoteToken): Promise<OptionGreeksReadResult> {
+    this.adoptMemberToken(quoteToken)
     const lease = this.greekRequests.register(streamerSymbols, OPTION_GREEKS_TIMEOUT_MS)
     try {
       await this.reconcile()
@@ -653,10 +657,20 @@ export class MarketFeedCore {
     }
   }
 
+  /**
+   * This instance now serves one member, on the quote token their own login minted. The token
+   * stays in memory only, and from here on the Worker's own login is never asked for another.
+   */
+  private adoptMemberToken(credentials: QuoteToken): void {
+    this.memberOnly = true
+    this.quoteToken = { credentials, expiresAt: Date.now() + QUOTE_TOKEN_TTL_MS }
+  }
+
   /** Reuse a live token rather than spending a REST call on every reconnect. */
-  private async credentials(): Promise<{ token: string; url: string }> {
+  private async credentials(): Promise<QuoteToken> {
     const cached = this.quoteToken
     if (cached && cached.expiresAt > Date.now()) return cached.credentials
+    if (this.memberOnly) throw new CallerVisibleError('MarketFeed:member-token-expired')
     const credentials = await brokerApi().loadQuoteToken(this.env)
     this.quoteToken = { credentials, expiresAt: Date.now() + QUOTE_TOKEN_TTL_MS }
     return credentials

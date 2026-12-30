@@ -10,7 +10,7 @@ import {
 import { isValidIsoDate } from '../domain/iso-date'
 import { type AppEnv } from './env'
 import {
-  MARKET_FEED_INSTANCE,
+  memberFeedInstance,
   MAX_OPTION_GREEKS_CONTRACTS,
   type OptionGreeksEvent,
   OptionGreeksReadResultSchema,
@@ -18,6 +18,9 @@ import {
 } from './market-feed-contracts'
 import { textResult } from './agent-tool-result'
 import { resolveEquityOptionTuples } from './option-contract'
+import { type BrokerCredential } from './broker-credential'
+import { type BrokerCredentialSource, marketCredentialFrom } from './multi-broker-credentials'
+import { brokerApi } from './tastytrade'
 import { CallerVisibleError } from './caller-visible-error'
 
 export const ExactOptionGreeksReadParameters = z.strictObject({
@@ -33,17 +36,18 @@ type ExactOptionGreeksReadResult = {
   source: 'tastytrade-dxlink'
 }
 
-/** Resolve exact broker instruments server-side, then ask the shared MarketFeed DO for live Greeks. */
+/** Resolve exact broker instruments server-side, then read live Greeks on the caller's own quote token. */
 export async function readExactOptionGreeks(
   env: AppEnv,
   input: ExactOptionGreeksReadInput,
+  credential: BrokerCredential,
 ): Promise<ExactOptionGreeksReadResult> {
   const parsed = ExactOptionGreeksReadParameters.parse(input)
   if (parsed.contracts.some((contract) => !isValidIsoDate(contract.expiry))) {
     throw new CallerVisibleError('Option expiry is invalid.')
   }
   const contracts = distinctTuples(parsed.contracts)
-  const resolved = (await resolveEquityOptionTuples(env, contracts, { requireStreamerSymbol: true })).map((instrument) => ({
+  const resolved = (await resolveEquityOptionTuples(env, contracts, credential, { requireStreamerSymbol: true })).map((instrument) => ({
     ...instrument,
     streamerSymbol: OptionStreamerSymbolSchema.parse(instrument.streamerSymbol),
   }))
@@ -53,12 +57,13 @@ export async function readExactOptionGreeks(
   }
   if (!env.MARKET_FEED) throw new CallerVisibleError('Live option Greeks are unavailable.')
   const incompleteObservation = () => new CallerVisibleError('Live option Greeks returned an incomplete or mismatched observation.')
-  const feed = env.MARKET_FEED.getByName(MARKET_FEED_INSTANCE)
+  const quoteToken = await brokerApi().loadQuoteToken(env, credential)
+  const feed = env.MARKET_FEED.getByName(await memberFeedInstance(quoteToken.token))
   const byStreamerSymbol = new Map<string, OptionGreeksEvent>()
   let asOf: string | undefined
   for (const chunk of chunked(streamerSymbols, MAX_OPTION_GREEKS_CONTRACTS)) {
     const observation = OptionGreeksReadResultSchema.parse(
-      await feed.readOptionGreeks(chunk),
+      await feed.readOptionGreeks(chunk, quoteToken),
     )
     const chunkRequested = new Set(chunk)
     const seen = new Set<string>()
@@ -92,10 +97,11 @@ export async function readExactOptionGreeks(
 
 export function createExactOptionGreeksReadTool(
   env: AppEnv,
+  credentials: BrokerCredentialSource,
 ): AgentTool<typeof ExactOptionGreeksReadParameters> {
   return {
     description: 'Live broker IV and Greeks for exact option tuples.',
-    execute: async (params) => textResult(await readExactOptionGreeks(env, params)),
+    execute: async (params) => textResult(await readExactOptionGreeks(env, params, marketCredentialFrom(credentials))),
     name: 'read_option_greeks',
     parameters: ExactOptionGreeksReadParameters,
   }

@@ -16,7 +16,7 @@ import {
   createSymbolSearchTool,
 } from '../src/server/brokerage-read-tools'
 import { FIND_OPTION_CONTRACTS_MODES, SPICE_GUIDE } from '../src/server/doctrine'
-import { createPublicMarketReadTools } from '../src/server/public-market-tools'
+import { createPublicSymbolSearchTool } from '../src/server/public-market-tools'
 import { MAX_QUERY_LENGTH } from '../src/server/symbol-search'
 import { toolInputSchema } from '../src/server/tool-input-schema'
 import {
@@ -373,9 +373,9 @@ describe('brokerage read tools', () => {
       },
     }] } })
 
-    const result = await readMarketMetrics({}, ['NVDA', 'AAPL', 'NVDA'], now)
+    const result = await readMarketMetrics({}, ['NVDA', 'AAPL', 'NVDA'], brokerCredential, now)
 
-    expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/market-metrics?symbols=NVDA,AAPL')
+    expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/market-metrics?symbols=NVDA,AAPL', {}, brokerCredential)
     expect(result).toMatchObject({
       asOf: now.toISOString(),
       missingSymbols: ['AAPL'],
@@ -410,7 +410,7 @@ describe('brokerage read tools', () => {
       'updated-at': '2026-09-21T12:02:13.037Z',
     }] } })
 
-    const [metric] = (await readMarketMetrics({}, ['AAPL'], now)).metrics
+    const [metric] = (await readMarketMetrics({}, ['AAPL'], brokerCredential, now)).metrics
 
     expect(metric.impliedVolatility30Day).toBe(24.59)
     expect(metric.impliedVolatilityIndex).toBe(24.59)
@@ -426,7 +426,7 @@ describe('brokerage read tools', () => {
       { symbol: 'ABCDEF/GHI', 'updated-at': '2026-08-13T11:55:00.000Z' },
     ] } })
 
-    const result = await readMarketMetrics({}, ['ABCDEF/GH', 'ABCDEF/GHI'], now)
+    const result = await readMarketMetrics({}, ['ABCDEF/GH', 'ABCDEF/GHI'], brokerCredential, now)
 
     expect(result.metrics.map((metric) => metric.symbol)).toEqual(['ABCDEF/GH', 'ABCDEF/GHI'])
   })
@@ -438,7 +438,7 @@ describe('brokerage read tools', () => {
       'updated-at': '2026-08-13T11:55:00.000Z',
     }] } })
 
-    const result = await readMarketMetrics({}, ['TQQQ'], now)
+    const result = await readMarketMetrics({}, ['TQQQ'], brokerCredential, now)
 
     expect(result.metrics[0]?.marketCap).toBeUndefined()
   })
@@ -448,7 +448,7 @@ describe('brokerage read tools', () => {
       { symbol: 'NVDA' },
       { symbol: 'NVDA' },
     ] } })
-    await expect(readMarketMetrics({}, ['NVDA'], now)).rejects.toThrow('invalid response')
+    await expect(readMarketMetrics({}, ['NVDA'], brokerCredential, now)).rejects.toThrow('invalid response')
   })
 
   it('chunks market metrics across broker-sized symbol batches', async () => {
@@ -458,7 +458,7 @@ describe('brokerage read tools', () => {
       return { data: { items: requested.map((symbol) => ({ symbol, 'implied-volatility-index': '0.30' })) } }
     })
 
-    const result = await readMarketMetrics({}, symbols, now)
+    const result = await readMarketMetrics({}, symbols, brokerCredential, now)
     expect(tastytrade.tastyRequest).toHaveBeenCalledTimes(2)
     expect(result.metrics.map((metric) => metric.symbol)).toEqual(symbols)
     expect(result.missingSymbols).toEqual([])
@@ -470,9 +470,9 @@ describe('brokerage read tools', () => {
       { symbol: 'AAP', description: 'Advance Auto Parts', options: true, 'instrument-type': 'Equity' },
     ] } })
 
-    const result = await searchSymbols({}, 'Apple', 1, now)
+    const result = await searchSymbols({}, 'Apple', brokerCredential, 1, now)
 
-    expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/symbols/search/Apple')
+    expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/symbols/search/Apple', {}, brokerCredential)
     expect(result).toMatchObject({ totalResultCount: 2, truncated: true })
     expect(result.results).toEqual([{
       description: 'Apple Inc.',
@@ -487,9 +487,9 @@ describe('brokerage read tools', () => {
     tastytrade.tastyRequest.mockResolvedValue({ data: { items: Array.from({ length: DEFAULT_SEARCH_RESULTS + 1 }, (_, index) => ({
       symbol: `A${index}`, description: `Name ${index}`,
     })) } })
-    await expect(searchSymbols({}, 'A')).resolves.toMatchObject({ truncated: true })
-    await expect(searchSymbols({}, 'A').then((result) => result.results.length)).resolves.toBe(DEFAULT_SEARCH_RESULTS)
-    expect(toolInputSchema(createSymbolSearchTool({}).parameters))
+    await expect(searchSymbols({}, 'A', brokerCredential)).resolves.toMatchObject({ truncated: true })
+    await expect(searchSymbols({}, 'A', brokerCredential).then((result) => result.results.length)).resolves.toBe(DEFAULT_SEARCH_RESULTS)
+    expect(toolInputSchema(createSymbolSearchTool({}, brokerCredential).parameters))
       .toMatchObject({ properties: { limit: { description: `Maximum results to return. Defaults to ${DEFAULT_SEARCH_RESULTS}.` } } })
   })
 
@@ -506,7 +506,7 @@ describe('brokerage read tools', () => {
     }))
     tastytrade.tastyRequest.mockResolvedValue({ data: { items: rows } })
 
-    const result = await searchSymbols({}, 'A', 25, now)
+    const result = await searchSymbols({}, 'A', brokerCredential, 25, now)
     expect(result.totalResultCount).toBe(250)
     expect(result.truncated).toBe(true)
     expect(result.results).toHaveLength(25)
@@ -521,32 +521,32 @@ describe('brokerage read tools', () => {
 
   it('bounds the query exactly as the anonymous search_symbols does', async () => {
     // Same tool name at both tiers, so the same size must be admitted at both.
-    const anonymous = createPublicMarketReadTools({}, () => undefined).find((tool) => tool.name === 'search_symbols')
-    expect(toolInputSchema(anonymous!.parameters)).toMatchObject({ properties: { query: { maxLength: MAX_QUERY_LENGTH } } })
-    expect(toolInputSchema(createSymbolSearchTool({}).parameters))
+    const anonymous = createPublicSymbolSearchTool({})
+    expect(toolInputSchema(anonymous.parameters)).toMatchObject({ properties: { query: { maxLength: MAX_QUERY_LENGTH } } })
+    expect(toolInputSchema(createSymbolSearchTool({}, brokerCredential).parameters))
       .toMatchObject({ properties: { query: { maxLength: MAX_QUERY_LENGTH } } })
-    await expect(searchSymbols({}, 'A'.repeat(MAX_QUERY_LENGTH + 1), 1, now))
+    await expect(searchSymbols({}, 'A'.repeat(MAX_QUERY_LENGTH + 1), brokerCredential, 1, now))
       .rejects.toThrow('Symbol search query is invalid.')
     expect(tastytrade.tastyRequest).not.toHaveBeenCalled()
   })
 
   it('refuses at runtime a query of only whitespace and LIKE wildcards, as the schema does', async () => {
-    await expect(searchSymbols({}, ' %_ ', 1, now)).rejects.toThrow('Symbol search query is invalid.')
+    await expect(searchSymbols({}, ' %_ ', brokerCredential, 1, now)).rejects.toThrow('Symbol search query is invalid.')
     expect(tastytrade.tastyRequest).not.toHaveBeenCalled()
   })
 
   it('refuses a query that would be a dot segment of the broker path, at both tiers', async () => {
     // `encodeURIComponent` leaves dots, so `/symbols/search/..` would reach another broker path.
-    const anonymous = createPublicMarketReadTools({}, () => undefined).find((tool) => tool.name === 'search_symbols')
+    const anonymous = createPublicSymbolSearchTool({})
     for (const query of ['.', '..', ' .. ']) {
-      await expect(searchSymbols({}, query, 1, now)).rejects.toThrow('Symbol search query is invalid.')
-      expect(createSymbolSearchTool({}).parameters.safeParse({ query }).success).toBe(false)
-      expect(anonymous!.parameters.safeParse({ query }).success).toBe(false)
+      await expect(searchSymbols({}, query, brokerCredential, 1, now)).rejects.toThrow('Symbol search query is invalid.')
+      expect(createSymbolSearchTool({}, brokerCredential).parameters.safeParse({ query }).success).toBe(false)
+      expect(anonymous.parameters.safeParse({ query }).success).toBe(false)
     }
     expect(tastytrade.tastyRequest).not.toHaveBeenCalled()
     // A dot inside a real query is not a path segment of its own.
     for (const query of ['...', 'BRK.B', '.A']) {
-      expect(createSymbolSearchTool({}).parameters.safeParse({ query }).success).toBe(true)
+      expect(createSymbolSearchTool({}, brokerCredential).parameters.safeParse({ query }).success).toBe(true)
     }
   })
 
@@ -606,9 +606,9 @@ describe('brokerage read tools', () => {
 
     const result = await findOptionContracts({}, {
       expiry: '2026-09-18', optionType: 'C', strike: 200, underlying: 'AAPL',
-    }, now)
+    }, brokerCredential, now)
 
-    expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/option-chains/AAPL')
+    expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/option-chains/AAPL', {}, brokerCredential)
     expect(result).toMatchObject({
       mode: 'contracts',
       truncated: false,
@@ -648,14 +648,14 @@ describe('brokerage read tools', () => {
       throw new Error(`Unexpected path ${path}`)
     })
 
-    const result = await findOptionContracts({}, { optionType: 'C', strike: 200, underlying: 'AAPL' }, now)
+    const result = await findOptionContracts({}, { optionType: 'C', strike: 200, underlying: 'AAPL' }, brokerCredential, now)
     if (result.mode !== 'contracts') throw new Error('Expected contract mode')
     expect(result.contracts.map((contract) => contract.expirationDate)).toEqual(['2026-09-18', '2026-10-16'])
 
     // The tool description and the guide state that one rule, from one constant.
     expect(FIND_OPTION_CONTRACTS_MODES).toMatch(/no expiry, strike, or nearStrike, lists expirations/)
     expect(FIND_OPTION_CONTRACTS_MODES).toMatch(/across every listed expiration unless expiry names one/)
-    expect(createOptionContractFindTool({}).description.startsWith(FIND_OPTION_CONTRACTS_MODES)).toBe(true)
+    expect(createOptionContractFindTool({}, brokerCredential).description.startsWith(FIND_OPTION_CONTRACTS_MODES)).toBe(true)
     expect(SPICE_GUIDE).toContain(FIND_OPTION_CONTRACTS_MODES)
   })
 
@@ -687,7 +687,7 @@ describe('brokerage read tools', () => {
 
     const result = await findOptionContracts({}, {
       expiry: '2026-09-18', nearStrike: 205, optionType: 'C', underlying: 'AAPL',
-    }, now)
+    }, brokerCredential, now)
 
     if (result.mode !== 'contracts') throw new Error('Expected contract mode')
     expect(result.contracts.map((contract) => contract.strikePrice)).toEqual([200, 220, 180])
@@ -728,7 +728,7 @@ describe('brokerage read tools', () => {
 
     const result = await findOptionContracts({}, {
       expiry: '2026-09-18', optionType: 'C', underlying: 'AAPL',
-    }, now)
+    }, brokerCredential, now)
 
     if (result.mode !== 'contracts') throw new Error('Expected contract mode')
     expect(result.contracts.map((contract) => contract.strikePrice)).toEqual([220, 200, 180, 240])
@@ -757,7 +757,7 @@ describe('brokerage read tools', () => {
       'underlying-symbol': 'AAPL',
     }] } })
 
-    const result = await findOptionContracts({}, { underlying: 'AAPL' }, now)
+    const result = await findOptionContracts({}, { underlying: 'AAPL' }, brokerCredential, now)
 
     expect(result).toEqual({
       asOf: now.toISOString(),
@@ -767,7 +767,7 @@ describe('brokerage read tools', () => {
       truncated: false,
     })
     expect(tastytrade.tastyRequest).toHaveBeenCalledTimes(1)
-    expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/option-chains/AAPL')
+    expect(tastytrade.tastyRequest).toHaveBeenCalledWith({}, '/option-chains/AAPL', {}, brokerCredential)
   })
 
   it('lists every sorted expiration including distant LEAPS without truncation', async () => {
@@ -792,7 +792,7 @@ describe('brokerage read tools', () => {
       },
     })
 
-    const result = await findOptionContracts({}, { underlying: 'SPY' }, now)
+    const result = await findOptionContracts({}, { underlying: 'SPY' }, brokerCredential, now)
     expect(result).toEqual({
       asOf: now.toISOString(),
       expirationDates: dates,
@@ -812,7 +812,7 @@ describe('brokerage read tools', () => {
       'underlying-symbol': 'AAPL',
     }] } })
 
-    await expect(findOptionContracts({}, { underlying: 'AAPL' }, now)).rejects.toThrow('invalid response')
+    await expect(findOptionContracts({}, { underlying: 'AAPL' }, brokerCredential, now)).rejects.toThrow('invalid response')
   })
 
   it.each(['symbols', 'contracts'])('refuses explicit null %s even when the other quote input is valid', async (field) => {
@@ -820,7 +820,7 @@ describe('brokerage read tools', () => {
       symbols: ['AAPL'],
       contracts: [{ underlying: 'AAPL', expiry: '2026-09-18', optionType: 'C', strike: 200 }],
       [field]: null,
-    }, now)).rejects.toThrow('Quote instruments are invalid.')
+    }, brokerCredential, now)).rejects.toThrow('Quote instruments are invalid.')
     expect(tastytrade.tastyRequest).not.toHaveBeenCalled()
   })
 
@@ -841,14 +841,14 @@ describe('brokerage read tools', () => {
 
     const result = await readInstrumentQuotes({}, { contracts: [{
       underlying: 'AAPL', expiry: '2026-09-18', optionType: 'C', strike: 200,
-    }] }, now)
+    }] }, brokerCredential, now)
 
     expect(result).toMatchObject({
       source: 'tastytrade-rest-market-data',
       quotes: [{ bid: 3.1, ask: 3.3, mid: 3.2, underlying: 'AAPL' }],
     })
     expect(tastytrade.tastyRequest).toHaveBeenCalledWith(
-      {}, '/market-data/by-type?equity-option=AAPL%20%20260918C00200000',
+      {}, '/market-data/by-type?equity-option=AAPL%20%20260918C00200000', {}, brokerCredential,
     )
   })
 
@@ -868,11 +868,11 @@ describe('brokerage read tools', () => {
     })
     const contract = { underlying: 'AAPL', expiry: '2026-09-18', optionType: 'C' as const, strike: 200 }
 
-    const result = await readInstrumentQuotes({}, { contracts: [contract, { ...contract }] }, now)
+    const result = await readInstrumentQuotes({}, { contracts: [contract, { ...contract }] }, brokerCredential, now)
 
     expect(result.quotes).toHaveLength(1)
     expect(tastytrade.tastyRequest).toHaveBeenCalledWith(
-      {}, '/market-data/by-type?equity-option=AAPL%20%20260918C00200000',
+      {}, '/market-data/by-type?equity-option=AAPL%20%20260918C00200000', {}, brokerCredential,
     )
   })
 
@@ -893,7 +893,7 @@ describe('brokerage read tools', () => {
       }
     })
 
-    const result = await readInstrumentQuotes({}, { symbols }, now)
+    const result = await readInstrumentQuotes({}, { symbols }, brokerCredential, now)
     expect(tastytrade.tastyRequest).toHaveBeenCalledTimes(2)
     expect(result.quotes.map((quote) => quote.symbol)).toEqual(symbols)
   })
@@ -903,7 +903,7 @@ describe('brokerage read tools', () => {
       symbol: 'AAPL', instrumentType: 'Equity', bid: 200, ask: 199,
       updatedAt: '2026-08-13T11:59:59.000Z',
     }] } })
-    await expect(readInstrumentQuotes({}, { symbols: ['AAPL'] }, now)).rejects.toThrow('invalid response')
+    await expect(readInstrumentQuotes({}, { symbols: ['AAPL'] }, brokerCredential, now)).rejects.toThrow('invalid response')
   })
 })
 

@@ -1,3 +1,4 @@
+import { type BrokerCredential } from './broker-credential'
 import { type FreshOrderPlacement } from './agent-contracts'
 import { type AppEnv } from './env'
 import {
@@ -210,14 +211,15 @@ export async function assertOrderMarketSafe(
   env: AppEnv,
   action: FreshOrderPlacement,
   resolvedOptions: readonly EquityOptionContract[],
+  credential: BrokerCredential,
   now = new Date(),
 ): Promise<OrderMarket> {
   if (action.kind === 'place_vertical_spread_order') {
     if (resolvedOptions.length !== 2) throw new OrderMarketError('OrderMarket:missing-spread-contracts')
     const query = resolvedOptions.map((contract) => `equity-option=${encodeURIComponent(contract.symbol)}`).join('&')
     const [quotePayload, instrumentPayload] = await Promise.all([
-      brokerApi().tastyRequest(env, `/market-data/by-type?${query}`),
-      brokerApi().tastyRequest(env, `/instruments/equities/${encodeURIComponent(action.underlying)}`),
+      brokerApi().tastyRequest(env, `/market-data/by-type?${query}`, {}, credential),
+      brokerApi().tastyRequest(env, `/instruments/equities/${encodeURIComponent(action.underlying)}`, {}, credential),
     ])
     return spreadOrderMarketFromPayloads(action, quotePayload, instrumentPayload, resolvedOptions, now)
   }
@@ -229,8 +231,8 @@ export async function assertOrderMarketSafe(
     : `equity=${encodeURIComponent(brokerSymbol)}`
   const instrumentSymbol = action.kind === 'place_option_order' ? action.underlying : action.symbol
   const [quotePayload, instrumentPayload] = await Promise.all([
-    brokerApi().tastyRequest(env, `/market-data/by-type?${quoteQuery}`),
-    brokerApi().tastyRequest(env, `/instruments/equities/${encodeURIComponent(instrumentSymbol)}`),
+    brokerApi().tastyRequest(env, `/market-data/by-type?${quoteQuery}`, {}, credential),
+    brokerApi().tastyRequest(env, `/instruments/equities/${encodeURIComponent(instrumentSymbol)}`, {}, credential),
   ])
   return orderMarketFromPayloads(action, quotePayload, instrumentPayload, resolvedOption, now)
 }

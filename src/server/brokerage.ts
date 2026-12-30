@@ -77,7 +77,7 @@ export async function executeOrderPreview(
     accountNumber,
     optionContracts: intent.optionContracts,
   })
-  await tradeGuards().assertOrderMarketSafe(env, intent.effectiveAction, intent.optionContracts)
+  await tradeGuards().assertOrderMarketSafe(env, intent.effectiveAction, intent.optionContracts, credential)
   const dryRun = await placement.dryRunOrder(
     env,
     ref,
@@ -142,7 +142,7 @@ export async function executeOrderPlacement(
       accountNumber,
       optionContracts: intent.optionContracts,
     })
-    await tradeGuards().assertOrderMarketSafe(env, intent.effectiveAction, intent.optionContracts)
+    await tradeGuards().assertOrderMarketSafe(env, intent.effectiveAction, intent.optionContracts, credential)
     await lease.renew()
     const dryRun = await placement.dryRunOrder(
       env,

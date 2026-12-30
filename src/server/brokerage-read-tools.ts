@@ -79,9 +79,11 @@ import {
   type AccountAccessLimits,
 } from './brokerage-context'
 import { brokerAccountKey } from './broker-account-key'
+import { type BrokerCredential } from './broker-credential'
 import {
   attachedBrokerIds,
   credentialBagFrom,
+  marketCredentialFrom,
   selectCredential,
   type BrokerCredentialSource,
 } from './multi-broker-credentials'
@@ -290,6 +292,7 @@ function compactMetric(row: JsonObject): CompactMarketMetric {
 export async function readMarketMetrics(
   env: AppEnv,
   requestedSymbols: readonly string[],
+  credential: BrokerCredential,
   now = new Date(),
 ): Promise<MarketMetricsReadResult> {
   const symbols = [...new Set(requestedSymbols.map((symbol) => symbol.trim().toUpperCase()))]
@@ -300,7 +303,7 @@ export async function readMarketMetrics(
   for (const chunk of chunked(symbols, BROKER_SYMBOL_CHUNK_SIZE)) {
     const query = chunk.map(encodeURIComponent).join(',')
     const envelope = itemEnvelope(
-      await brokerApi().tastyRequest(env, `/market-metrics?symbols=${query}`),
+      await brokerApi().tastyRequest(env, `/market-metrics?symbols=${query}`, {}, credential),
       'Tastytrade market metrics',
       chunk.length,
     )
@@ -364,6 +367,7 @@ function quoteFromRecord(
 export async function readInstrumentQuotes(
   env: AppEnv,
   input: InstrumentQuoteReadInput,
+  credential: BrokerCredential,
   now = new Date(),
 ): Promise<InstrumentQuoteReadResult> {
   const requestedSymbols = input.symbols === undefined ? [] : input.symbols
@@ -384,7 +388,7 @@ export async function readInstrumentQuotes(
       || contract.strike <= 0)) {
     throw new CallerVisibleError('Quote instruments are invalid.')
   }
-  const resolvedContracts = await resolveEquityOptionTuples(env, contracts)
+  const resolvedContracts = await resolveEquityOptionTuples(env, contracts, credential)
   const requested = [
     ...symbols.map((symbol) => ({
       instrumentType: 'Equity' as const,
@@ -403,7 +407,7 @@ export async function readInstrumentQuotes(
   for (const chunk of chunked(requested, BROKER_SYMBOL_CHUNK_SIZE)) {
     const query = chunk.map((instrument) => instrument.param).join('&')
     const envelope = itemEnvelope(
-      await brokerApi().tastyRequest(env, `/market-data/by-type?${query}`),
+      await brokerApi().tastyRequest(env, `/market-data/by-type?${query}`, {}, credential),
       label,
       chunk.length,
     )
@@ -431,6 +435,7 @@ export async function readInstrumentQuotes(
 export async function searchSymbols(
   env: AppEnv,
   requestedQuery: string,
+  credential: BrokerCredential,
   requestedLimit?: number,
   now = new Date(),
 ): Promise<SymbolSearchResult> {
@@ -438,7 +443,7 @@ export async function searchSymbols(
   if (!isSymbolSearchQuery(query)) throw new SymbolSearchQueryError()
   const limit = boundedInteger(requestedLimit, DEFAULT_SEARCH_RESULTS, 1, Number.MAX_SAFE_INTEGER, 'Symbol search limit')
   const envelope = itemEnvelope(
-    await brokerApi().tastyRequest(env, `/symbols/search/${encodeURIComponent(query)}`),
+    await brokerApi().tastyRequest(env, `/symbols/search/${encodeURIComponent(query)}`, {}, credential),
     'Tastytrade symbol search',
   )
   const results = envelope.rows.slice(0, limit).map(compactSearchItem)
@@ -528,13 +533,14 @@ function publishedContract(contract: ParsedOption, activity: OptionActivity | un
 async function readOptionActivity(
   env: AppEnv,
   symbols: readonly string[],
+  credential: BrokerCredential,
 ): Promise<Map<string, OptionActivity>> {
   const activity = new Map<string, OptionActivity>()
   const label = 'Tastytrade option activity'
   for (const chunk of chunked(symbols, BROKER_SYMBOL_CHUNK_SIZE)) {
     const query = chunk.map((symbol) => `equity-option=${encodeURIComponent(symbol)}`).join('&')
     const envelope = itemEnvelope(
-      await brokerApi().tastyRequest(env, `/market-data/by-type?${query}`),
+      await brokerApi().tastyRequest(env, `/market-data/by-type?${query}`, {}, credential),
       label,
       chunk.length,
     )
@@ -560,6 +566,7 @@ async function readOptionActivity(
 export async function findOptionContracts(
   env: AppEnv,
   input: OptionContractFindInput,
+  credential: BrokerCredential,
   now = new Date(),
 ): Promise<OptionContractFindResult> {
   const underlying = EquitySymbolSchema.safeParse(input.underlying).data
@@ -574,7 +581,7 @@ export async function findOptionContracts(
     throw new CallerVisibleError('Option strike is invalid.')
   }
   const envelope = itemEnvelope(
-    await brokerApi().tastyRequest(env, `/option-chains/${encodeURIComponent(underlying)}`),
+    await brokerApi().tastyRequest(env, `/option-chains/${encodeURIComponent(underlying)}`, {}, credential),
     'Tastytrade option chain',
     MAX_CHAIN_ROWS,
   )
@@ -617,7 +624,7 @@ export async function findOptionContracts(
   const candidates = input.nearStrike === undefined
     ? rankedByStrike
     : rankedByStrike.slice(0, MAX_OPTION_CONTRACTS)
-  const activity = await readOptionActivity(env, candidates.map((contract) => contract.brokerSymbol))
+  const activity = await readOptionActivity(env, candidates.map((contract) => contract.brokerSymbol), credential)
   const contracts = candidates
     .map((contract) => publishedContract(contract, activity.get(contract.brokerSymbol)))
     .sort((left, right) => byExpiryThenNearness(left, right)
@@ -670,10 +677,11 @@ function createAccountHistoryReadTool(
 
 export function createMarketMetricsReadTool(
   env: AppEnv,
+  credentials: BrokerCredentialSource,
 ): AgentTool<typeof MarketMetricsReadParameters> {
   return {
     description: 'IV, liquidity, beta, valuation, and earnings metrics; IV is percentage points.',
-    execute: async (params) => textResult(await readMarketMetrics(env, tickerSymbolsArgument(params.symbols))),
+    execute: async (params) => textResult(await readMarketMetrics(env, tickerSymbolsArgument(params.symbols), marketCredentialFrom(credentials))),
     name: 'read_market_metrics',
     parameters: MarketMetricsReadParameters,
   }
@@ -681,10 +689,11 @@ export function createMarketMetricsReadTool(
 
 export function createSymbolSearchTool(
   env: AppEnv,
+  credentials: BrokerCredentialSource,
 ): AgentTool<typeof SymbolSearchParameters> {
   return {
     description: 'Broker ticker or company-name lookup.',
-    execute: async (params) => textResult(await searchSymbols(env, params.query, params.limit)),
+    execute: async (params) => textResult(await searchSymbols(env, params.query, marketCredentialFrom(credentials), params.limit)),
     name: 'search_symbols',
     parameters: SymbolSearchParameters,
   }
@@ -692,6 +701,7 @@ export function createSymbolSearchTool(
 
 export function createOptionContractFindTool(
   env: AppEnv,
+  credentials: BrokerCredentialSource,
 ): AgentTool<typeof OptionContractFindParameters> {
   return {
     description: `${FIND_OPTION_CONTRACTS_MODES} Contracts carry open interest and volume, `
@@ -699,7 +709,7 @@ export function createOptionContractFindTool(
       + 'listed contracts and strike matches an exact strike.',
     execute: async (params) => {
       const underlying = tickerSymbolArgument(params.underlying, 'underlying')
-      return textResult(await findOptionContracts(env, { ...params, underlying }))
+      return textResult(await findOptionContracts(env, { ...params, underlying }, marketCredentialFrom(credentials)))
     },
     name: 'find_option_contracts',
     parameters: OptionContractFindParameters,
@@ -708,12 +718,13 @@ export function createOptionContractFindTool(
 
 export function createInstrumentQuoteReadTool(
   env: AppEnv,
+  credentials: BrokerCredentialSource,
 ): AgentTool<typeof InstrumentQuoteReadParameters> {
   return {
     description: 'Current broker bid/ask/mid for equities or option tuples.',
     execute: async (params) => {
-      if (params.symbols === undefined) return textResult(await readInstrumentQuotes(env, params))
-      return textResult(await readInstrumentQuotes(env, { ...params, symbols: tickerSymbolsArgument(params.symbols) }))
+      if (params.symbols === undefined) return textResult(await readInstrumentQuotes(env, params, marketCredentialFrom(credentials)))
+      return textResult(await readInstrumentQuotes(env, { ...params, symbols: tickerSymbolsArgument(params.symbols) }, marketCredentialFrom(credentials)))
     },
     name: 'read_instrument_quotes',
     parameters: InstrumentQuoteReadParameters,
@@ -729,9 +740,9 @@ export function createBrokerageReadTools(
     createAccountListReadTool(env, credentials, limits),
     createAccountSnapshotReadTool(env, credentials, limits),
     createAccountHistoryReadTool(env, credentials, limits),
-    createSymbolSearchTool(env),
-    createMarketMetricsReadTool(env),
-    createOptionContractFindTool(env),
-    createInstrumentQuoteReadTool(env),
+    createSymbolSearchTool(env, credentials),
+    createMarketMetricsReadTool(env, credentials),
+    createOptionContractFindTool(env, credentials),
+    createInstrumentQuoteReadTool(env, credentials),
   ]
 }

@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "trade.spicy/mcp",
   "title": "SpicyTrade",
-  "description": "Options research, SEC filings, IV metrics (/mcp) and direct brokerage OAuth. Not financial advice.",
+  "description": "Options research, SEC filings, price history, and direct brokerage OAuth. Not financial advice.",
   "websiteUrl": "https://spicy.trade",
   "repository": {
     "url": "https://github.com/ferdousbhai/spicytrade",

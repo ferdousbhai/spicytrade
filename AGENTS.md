@@ -24,9 +24,10 @@ scripts and custom lint rules.
   mutations are never public. Live quotes are relayed from the Worker's own market-data feed to
   any same-origin browser and stay in memory, never stored.
 - Access uses two independent gates. Public market and research reads need no account. Signing in
-  adds live broker quotes, chains, and Greeks, plus that member's favorites, agent tokens, and
-  research writes. A broker credential *presented on the request* (never a membership level)
-  unlocks account reads and placement, and only for the account that credential resolves to. Owner
+  adds that member's favorites, agent tokens, and research writes. A broker credential *presented
+  on the request* (never a membership level) unlocks live quotes, volatility, chains, Greeks,
+  account reads, and placement, and only for the customer that credential resolves to: tastytrade
+  licenses its data to that customer alone, so no tool serves it from the Worker's login. Owner
   access adds watchlist provenance and watchlist removal, and owner-only tools are absent from a
   member's `tools/list` rather than present and refused.
 - No member's long-lived broker credential is ever stored here, for any broker; an adapter that
@@ -96,7 +97,7 @@ scripts and custom lint rules.
 - An interactive agent reaches spicytrade by running `spicytrade call` in its own shell, which
   attaches the tokens from the keyring, so no agent configuration holds a credential. An
   unattended research run instead connects directly with its own token and *no* broker header,
-  so every account tool refuses structurally rather than by allowlist. Keep that asymmetry: it is
+  so every account tool and live quote refuses structurally rather than by allowlist. Keep that asymmetry: it is
   what makes an unattended run unable to trade.
 - An agent that arrives at the site rather than at `/mcp` reads `/llms.txt` and `/llms-full.txt`,
   server routes assembled from `src/domain/site.ts` and the MCP guide in `src/server/doctrine.ts`

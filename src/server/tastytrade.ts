@@ -79,6 +79,7 @@ import {
   type TastytradeMarketQuoteRecord,
 } from './tastytrade-market-store'
 import { CallerVisibleError } from './caller-visible-error'
+import { type QuoteToken } from './market-feed-contracts'
 
 export const USER_AGENT = 'Spice/0.1'
 /**
@@ -281,10 +282,12 @@ export async function tastyRequest(
   init: TastyRequestInit = {},
   credential?: BrokerCredential,
 ): Promise<JsonValue> {
-  // Only explicit GET market-data requests may spend the Worker's own grant. Everything else
-  // checks the caller credential before any platform or network I/O; market requests retain the
+  // A presented credential is always the one spent. Without one, only explicit GET market-data
+  // requests may spend the Worker's own grant; everything else checks the caller credential before any platform or network I/O; market requests retain the
   // coordinator-first failure order before stored secrets are read.
-  const memberToken = isWorkerMarketRequest(path, init.method) ? undefined : accountToken(credential)
+  const memberToken = credential === undefined && isWorkerMarketRequest(path, init.method)
+    ? undefined
+    : accountToken(credential)
   const gate = requestGate(env, accountNumberFromPath(path))
   try {
     return await laneClient(env, memberToken, gate).request(path, { ...init, raw: true })
@@ -335,8 +338,8 @@ async function resolveAccountNumber(
   return accounts[0]!.accountNumber
 }
 
-async function loadQuoteToken(env: AppEnv): Promise<{ token: string; url: string }> {
-  const data = jsonObjectOrEmpty(jsonObjectOrEmpty(await tastyRequest(env, '/api-quote-tokens')).data)
+async function loadQuoteToken(env: AppEnv, credential?: BrokerCredential): Promise<QuoteToken> {
+  const data = jsonObjectOrEmpty(jsonObjectOrEmpty(await tastyRequest(env, '/api-quote-tokens', {}, credential)).data)
   const token = jsonText(data.token)
   const url = jsonText(data['dxlink-url'])
   if (!token || !url || !url.startsWith('wss://')) throw new CallerVisibleError('TastytradeQuoteToken:invalid')

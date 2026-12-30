@@ -1,4 +1,4 @@
-import { type DailyCandlesReadResult, type OptionGreeksReadResult } from './market-feed-contracts'
+import { type DailyCandlesReadResult, type OptionGreeksReadResult, type QuoteToken } from './market-feed-contracts'
 
 
 interface BrokerGateRpcStub {
@@ -15,7 +15,7 @@ interface BrokerGateNamespace {
 interface MarketFeedRpcStub {
   fetch(request: Request): Promise<Response>
   readDailyCandles(symbols: readonly string[]): Promise<DailyCandlesReadResult>
-  readOptionGreeks(streamerSymbols: readonly string[]): Promise<OptionGreeksReadResult>
+  readOptionGreeks(streamerSymbols: readonly string[], quoteToken: QuoteToken): Promise<OptionGreeksReadResult>
 }
 
 interface MarketFeedNamespace {

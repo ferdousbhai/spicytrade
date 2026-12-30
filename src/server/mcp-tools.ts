@@ -39,11 +39,9 @@ import {
   STUDY_ALIGNMENT_NOTE,
 } from './market-research-contracts'
 import { createYahooPriceHistoryProvider, readPriceHistory } from './market-research-tools'
-import { type BrokerCredentialSource } from './multi-broker-credentials'
+import { type BrokerCredentialSource, marketCredentialFrom } from './multi-broker-credentials'
 import { readExactOptionGreeks } from './option-greeks-tool'
 import { cancelBrokerageOrder } from './order-placement'
-import { readPublicQuotesAndMetrics } from './public-market-tools'
-import { type BackgroundScheduler } from './public-snapshot-cache'
 import { readCatalysts, readDailyBriefState, readThesesState } from './research-read-tools'
 import { readOrRefreshSecFilings, readOrRefreshSecFundamentals } from './sec-edgar'
 import { tickerSymbolArgument, tickerSymbolsArgument } from './ticker-arguments'
@@ -60,16 +58,11 @@ const MarketHistoryOptionsSchema = PriceHistoryReadParameters.omit({ symbol: tru
 
 const PublicMarketReadParameters = z.strictObject({
   history: MarketHistoryOptionsSchema
-    .describe('Optional Yahoo price history window and studies; implies include: "history".')
-    .optional(),
-  include: z.array(z.enum(MARKET_PARTS))
-    .min(1)
-    .max(MARKET_PARTS.length)
-    .refine((parts) => new Set(parts).size === parts.length, 'Name each part once.')
-    .meta({ description: 'Market sections to read. Defaults to ["quotes", "metrics"].', uniqueItems: true })
+    .describe('Optional Yahoo price history window and studies.')
     .optional(),
   symbols: z.array(ModelTextEquitySymbolType)
     .min(1)
+    .max(MAX_HISTORY_SYMBOLS_PER_CALL)
     .describe('Equity or ETF ticker symbols; a leading $ cashtag is read as the bare symbol.'),
 })
 
@@ -118,31 +111,21 @@ async function readHistories(
   return Promise.all(symbols.map((symbol) => readPriceHistory({ ...historyOptions, symbol }, provider)))
 }
 
-/** Public-tier market read: snapshot quotes, snapshot IV metrics, and Yahoo adjusted history/studies. */
-export function createPublicMarketTool(
-  env: AppEnv,
-  schedule: BackgroundScheduler,
-): AgentTool<typeof PublicMarketReadParameters> {
+/**
+ * Public-tier market read: Yahoo adjusted history and studies. Quotes and volatility come only from
+ * a caller's own tastytrade login, so this tier has none to give and its schema offers none.
+ */
+export function createPublicMarketTool(): AgentTool<typeof PublicMarketReadParameters> {
   return {
-    description: 'Read public snapshot quotes (refreshed about once a minute, no bid/ask), implied volatility metrics '
-      + '(IV rank, percentile, 30-day expected move), and dividend-adjusted Yahoo price history with optional technical '
-      + `studies (SMA, EMA, RSI, MACD, BBANDS). ${STUDY_ALIGNMENT_NOTE} Informational market data only; not financial advice.`,
+    description: 'Read dividend-adjusted Yahoo daily price history with optional technical studies (SMA, EMA, RSI, '
+      + `MACD, BBANDS). ${STUDY_ALIGNMENT_NOTE} Carries no live quotes or implied volatility. `
+      + 'Informational market data only; not financial advice.',
     execute: async (params) => {
       const symbols = tickerSymbolsArgument(params.symbols)
-      const parts = resolveMarketParts(params.include, params.history !== undefined, true)
-      const wantSnapshot = parts.includes('quotes') || parts.includes('metrics')
-      const wantHistory = parts.includes('history')
-      const [snapshot, history] = await Promise.all([
-        wantSnapshot ? readPublicQuotesAndMetrics(env, schedule, symbols) : undefined,
-        wantHistory ? readHistories(symbols, params.history) : undefined,
-      ])
       return textResult({
-        asOf: snapshot?.asOf ?? new Date().toISOString(),
-        history,
-        metrics: snapshot && parts.includes('metrics') ? snapshot.metrics : undefined,
-        note: snapshot?.note,
-        quotes: snapshot && parts.includes('quotes') ? snapshot.quotes : undefined,
-        source: snapshot ? snapshot.source : 'yahoo-finance-chart',
+        asOf: new Date().toISOString(),
+        history: await readHistories(symbols, params.history),
+        source: 'yahoo-finance-chart',
       })
     },
     name: 'read_market',
@@ -151,7 +134,10 @@ export function createPublicMarketTool(
 }
 
 /** Signed-in / brokerage-tier market read: live broker quotes (equities & options), broker IV metrics, and Yahoo history. */
-export function createLiveMarketTool(env: AppEnv): AgentTool<typeof LiveMarketReadParameters> {
+export function createLiveMarketTool(
+  env: AppEnv,
+  credentials: BrokerCredentialSource,
+): AgentTool<typeof LiveMarketReadParameters> {
   return {
     description: 'Read live broker bid/ask/mid quotes (equities or option tuples), IV/liquidity/beta/valuation/earnings '
       + 'metrics (IV in percentage points), and dividend-adjusted Yahoo price history with optional technical studies '
@@ -171,9 +157,9 @@ export function createLiveMarketTool(env: AppEnv): AgentTool<typeof LiveMarketRe
           ? readInstrumentQuotes(env, {
             contracts: contracts.length ? contracts : undefined,
             symbols: symbols.length ? symbols : undefined,
-          })
+          }, marketCredentialFrom(credentials))
           : undefined,
-        parts.includes('metrics') && symbols.length ? readMarketMetrics(env, symbols) : undefined,
+        parts.includes('metrics') && symbols.length ? readMarketMetrics(env, symbols, marketCredentialFrom(credentials)) : undefined,
         parts.includes('history') && symbols.length ? readHistories(symbols, params.history) : undefined,
       ])
       return textResult({
@@ -342,7 +328,10 @@ const OptionsReadParameters = z.strictObject({
 })
 
 /** Consolidated option chain discovery + live DXLink option Greeks tool. */
-export function createOptionsReadTool(env: AppEnv): AgentTool<typeof OptionsReadParameters> {
+export function createOptionsReadTool(
+  env: AppEnv,
+  credentials: BrokerCredentialSource,
+): AgentTool<typeof OptionsReadParameters> {
   return {
     description: `Discover option expirations and active standard contracts (open interest and volume) for an underlying, `
       + `and read live broker IV and Greeks for exact option tuples. ${FIND_OPTION_CONTRACTS_MODES} `
@@ -360,9 +349,9 @@ export function createOptionsReadTool(env: AppEnv): AgentTool<typeof OptionsRead
             optionType: params.optionType,
             strike: params.strike,
             underlying,
-          })
+          }, marketCredentialFrom(credentials))
           : undefined,
-        params.contracts ? readExactOptionGreeks(env, { contracts: params.contracts }) : undefined,
+        params.contracts ? readExactOptionGreeks(env, { contracts: params.contracts }, marketCredentialFrom(credentials)) : undefined,
       ])
       if (chain && !greeks) return textResult(chain)
       if (greeks && !chain) return textResult(greeks)

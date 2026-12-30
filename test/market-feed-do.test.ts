@@ -16,6 +16,9 @@ import { CLIENT_HEARTBEAT_MS } from '../src/server/market-feed-contracts'
 import { migrationStore } from './sqlite-d1'
 import { symbolAt } from './symbols'
 
+/** A member's own dxLink login, as `loadQuoteToken` answers it for their credential. */
+const quoteToken = { token: 'member-quote-token', url: 'wss://dxlink.example' }
+
 const tasty = stubBroker()
 
 const GREEKS_FIELDS = [
@@ -215,8 +218,8 @@ describe('MarketFeedCore', () => {
     expect(context.blockConcurrencyWhile).not.toHaveBeenCalled()
     await vi.waitFor(() => expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(1))
 
-    const first = feed.readOptionGreeks(['.NVDA260814C250'])
-    const second = feed.readOptionGreeks(['.NVDA260814C250'])
+    const first = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
+    const second = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
     expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(1)
 
@@ -305,7 +308,7 @@ describe('MarketFeedCore', () => {
   it('skips an all-absent Greeks row and keeps the upstream open', async () => {
     const context = new FakeContext([downstream(['SPY'])])
     const feed = new MarketFeedCore(context, liveEnvironment())
-    const read = feed.readOptionGreeks(['.NVDA260814C250'])
+    const read = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     const socket = await openConfiguredUpstream(context)
 
     socket.message({
@@ -340,7 +343,7 @@ describe('MarketFeedCore', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const context = new FakeContext([downstream(['SPY'])])
     const feed = new MarketFeedCore(context, liveEnvironment())
-    const read = feed.readOptionGreeks(['.NVDA260814C250'])
+    const read = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     read.catch(() => undefined)
     const socket = await openConfiguredUpstream(context)
 
@@ -368,7 +371,7 @@ describe('MarketFeedCore', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const context = new FakeContext([downstream(['SPY'])])
     const feed = new MarketFeedCore(context, liveEnvironment())
-    const read = feed.readOptionGreeks(['.NVDA260814C250'])
+    const read = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     read.catch(() => undefined)
     const socket = await openConfiguredUpstream(context)
 

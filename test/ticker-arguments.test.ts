@@ -1,3 +1,4 @@
+import { brokerCredential } from './broker-stub'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -27,9 +28,9 @@ describe('unreadable ticker arguments', () => {
   const catalysts = createResearchReadTools({}).find((tool) => tool.name === 'read_catalysts')!
 
   it.each([
-    ['read_market_metrics', () => createMarketMetricsReadTool({}).execute({ symbols: ['NVDA', 'BRK.B'] }), 'symbols[1]'],
-    ['read_instrument_quotes', () => createInstrumentQuoteReadTool({}).execute({ symbols: ['BRK.B'] }), 'symbols[0]'],
-    ['find_option_contracts', () => createOptionContractFindTool({}).execute({ underlying: 'BRK.B' }), 'underlying'],
+    ['read_market_metrics', () => createMarketMetricsReadTool({}, brokerCredential).execute({ symbols: ['NVDA', 'BRK.B'] }), 'symbols[1]'],
+    ['read_instrument_quotes', () => createInstrumentQuoteReadTool({}, brokerCredential).execute({ symbols: ['BRK.B'] }), 'symbols[0]'],
+    ['find_option_contracts', () => createOptionContractFindTool({}, brokerCredential).execute({ underlying: 'BRK.B' }), 'underlying'],
     ['read_catalysts', () => catalysts.execute({ symbols: ['NXE.TO'] }), 'symbols[0]'],
   ])('%s throws a refusal naming the argument, not its text', async (toolName, run, argument) => {
     const error = await refusal(run)

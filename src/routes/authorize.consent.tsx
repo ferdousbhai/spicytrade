@@ -120,11 +120,11 @@ function ConsentPage() {
       {viewer.phase === 'ready' && viewer.user !== null && destination !== null && (
         <>
           <p>
-            Signed in as <strong>{viewer.user.name}</strong>. This agent gets live quotes, option chains,
-            Greeks, watchlist additions, and public research writes (catalysts and evidence).
+            Signed in as <strong>{viewer.user.name}</strong>. This agent gets research,
+            watchlist additions, and public research writes (catalysts and evidence).
           </p>
           <DestinationNotice destination={destination} />
-          <p>No brokerage access; positions and orders require the local CLI.</p>
+          <p>No brokerage access; live quotes, positions, and orders require the local CLI.</p>
           <p>
             Approve only if you started this. You can revoke access any time under{' '}
             <a href="/connect">Connect</a>.

@@ -43,6 +43,7 @@ type ResolutionMode = 'execution' | 'identity'
 async function resolveFreshOrder(
   env: AppEnv,
   action: FreshOrderPlacement,
+  credential: BrokerCredential,
   mode: ResolutionMode = 'execution',
 ): Promise<{ optionContracts: EquityOptionContract[]; payload: OrderPayload }> {
   if (action.kind === 'place_equity_order') {
@@ -51,13 +52,13 @@ async function resolveFreshOrder(
   if (action.kind === 'place_option_order') {
     const [contract] = await resolveEquityOptionTuples(env, [
       { underlying: action.underlying, expiry: action.expiry, optionType: action.optionType, strike: action.strike },
-    ], mode === 'execution' ? { opening: action.action.endsWith('to Open') } : { identityOnly: true })
+    ], credential, mode === 'execution' ? { opening: action.action.endsWith('to Open') } : { identityOnly: true })
     return { optionContracts: [contract!], payload: buildOrderPayload(action, [contract!.symbol]) }
   }
   const contracts = await resolveEquityOptionTuples(env, [
     { underlying: action.underlying, expiry: action.expiry, optionType: action.optionType, strike: action.longStrike },
     { underlying: action.underlying, expiry: action.expiry, optionType: action.optionType, strike: action.shortStrike },
-  ], mode === 'execution' ? { opening: true } : { identityOnly: true })
+  ], credential, mode === 'execution' ? { opening: true } : { identityOnly: true })
   if (contracts[0]!.sharesPerContract !== contracts[1]!.sharesPerContract) {
     throw new CallerVisibleError('OrderIntent:spread-multiplier-mismatch')
   }
@@ -112,11 +113,11 @@ async function expandReplacement(
   env: AppEnv,
   action: Extract<OrderPlacement, { kind: 'replace_order' }>,
   accountNumber: string,
-  credential: BrokerCredential | undefined,
+  credential: BrokerCredential,
 ): Promise<ResolvedOrderIntent> {
   const adapter = brokerAdapterFor(credential)
   const source = effectiveStoredOrder(await sourceOrderAction(env, adapter.id, accountNumber, action.orderId))
-  const sourceResolved = await resolveFreshOrder(env, source)
+  const sourceResolved = await resolveFreshOrder(env, source, credential)
   const current = await adapter.readOrder(
     env,
     { accountNumber, broker: adapter.id },
@@ -141,10 +142,10 @@ export async function resolveOrderIntent(
   env: AppEnv,
   action: OrderPlacement,
   accountNumber: string,
-  credential: BrokerCredential | undefined,
+  credential: BrokerCredential,
 ): Promise<ResolvedOrderIntent> {
   if (action.kind === 'replace_order') return expandReplacement(env, action, accountNumber, credential)
-  const resolved = await resolveFreshOrder(env, action)
+  const resolved = await resolveFreshOrder(env, action, credential)
   return { effectiveAction: action, ...resolved, storedAction: action }
 }
 
@@ -166,11 +167,12 @@ export async function resolveStoredOrderFingerprint(
   env: AppEnv,
   untrustedAction: JsonValue,
   untrustedResolvedPayload: JsonValue | undefined,
+  credential: BrokerCredential,
 ): Promise<{ action: StoredOrderPlacement; payload: OrderPayload }> {
   const action = StoredOrderPlacementSchema.parse(untrustedAction)
   const effective = effectiveStoredOrder(action)
   if (untrustedResolvedPayload === undefined) {
-    const resolved = await resolveFreshOrder(env, effective, 'identity')
+    const resolved = await resolveFreshOrder(env, effective, credential, 'identity')
     return { action, payload: resolved.payload }
   }
   const stored = OrderPayloadSchema.safeParse(untrustedResolvedPayload)

@@ -1,101 +1,28 @@
 import { migrationStore, type SqliteD1Store } from './sqlite-d1'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { PublicMarketSnapshotSchema } from '../src/domain/market'
+import { z } from 'zod'
+
+import { createPublicMarketTool } from '../src/server/mcp-tools'
 import {
-  createPublicMarketReadTools,
+  createPublicSymbolSearchTool,
   PublicSymbolSearchError,
-  selectPublicQuoteRows,
 } from '../src/server/public-market-tools'
 import { MAX_QUERY_LENGTH } from '../src/server/symbol-search'
 import { toolInputSchema } from '../src/server/tool-input-schema'
 import {
-  InstrumentQuoteReadParameters,
-  MarketMetricsReadParameters,
   SymbolSearchParameters,
   SymbolSearchQueryError,
 } from '../src/server/brokerage-read-contracts'
 import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
-import { UnreadableTickerError } from '../src/server/ticker-arguments'
 import { stubBroker } from './broker-stub'
 
-describe('anonymous public quote projection', () => {
-  it('reads requested rows without parsing the rest of the website book', () => {
-    const snapshot = {
-      syncedAt: '2026-09-16T14:07:48.941Z',
-      tickers: [
-        { symbol: 'AAPL', price: 236.41, change: -1.84, changePercent: -0.77, name: 'Apple' },
-        { symbol: 'NVDA', price: 191.68, change: 4.91, changePercent: 2.63, ivRank: 72, ivPercentile: 81, ivIndex: 48.2, marketCap: 4_730_000_000_000 },
-      ],
-    }
-    expect(() => PublicMarketSnapshotSchema.parse(snapshot)).toThrow()
-
-    const projected = selectPublicQuoteRows(snapshot, ['nvda', 'XOM'])
-    expect(projected.syncedAt).toBe(snapshot.syncedAt)
-    expect(projected.missing).toEqual(['XOM'])
-    expect(projected.rows).toEqual([{
-      change: 4.91,
-      changePercent: 2.63,
-      ivIndex: 48.2,
-      ivPercentile: 81,
-      ivRank: 72,
-      marketCap: 4_730_000_000_000,
-      price: 191.68,
-      symbol: 'NVDA',
-    }])
-  })
-
-  it('fails closed on a requested row that is not a quote', () => {
-    expect(() => selectPublicQuoteRows({
-      syncedAt: '2026-09-16T14:07:48.941Z',
-      tickers: [{ symbol: 'NVDA', price: '191.68', change: 4.91, changePercent: 2.63 }],
-    }, ['NVDA'])).toThrow()
-  })
-
-  it('refuses a requested entry that does not read as a ticker instead of looking it up', () => {
-    expect(() => selectPublicQuoteRows({ syncedAt: '2026-09-16T14:07:48.941Z', tickers: [] }, ['NVDA', 'not a ticker']))
-      .toThrow(UnreadableTickerError)
-  })
-
-  it('ignores a malformed row the caller did not ask for', () => {
-    const projected = selectPublicQuoteRows({
-      syncedAt: '2026-09-16T14:07:48.941Z',
-      tickers: [
-        { symbol: 'AAPL' },
-        { symbol: 'NVDA', price: 191.68, change: 4.91, changePercent: 2.63 },
-      ],
-    }, ['NVDA'])
-    expect(projected.rows).toHaveLength(1)
-    expect(projected.rows[0]?.symbol).toBe('NVDA')
-  })
-})
-
-describe('anonymous quote and metric parameters', () => {
-  const tools = createPublicMarketReadTools({ AUTH_BASE_URL: 'https://spice.test' }, () => undefined)
-  const parametersOf = (name: string) => {
-    const tool = tools.find((candidate) => candidate.name === name)
-    if (!tool) throw new Error(`${name} is missing`)
-    return tool.parameters
-  }
-  const symbols = (count: number) => Array.from({ length: count }, (_, index) => `$s${index}`)
-
-  it('accepts exactly what the signed-in tool of the same name accepts', () => {
-    const quotes = parametersOf('read_instrument_quotes')
-    for (const count of [1, 15, 105]) {
-      expect(quotes.safeParse({ symbols: symbols(count) }).success).toBe(true)
-      expect(quotes.safeParse({ symbols: symbols(count) }).success)
-        .toBe(InstrumentQuoteReadParameters.safeParse({ symbols: symbols(count) }).success)
-    }
-    expect(quotes.safeParse({ symbols: [] }).success).toBe(false)
-
-    const metrics = parametersOf('read_market_metrics')
-    for (const count of [1, 25, 105]) {
-      expect(metrics.safeParse({ symbols: symbols(count) }).success).toBe(true)
-      expect(metrics.safeParse({ symbols: symbols(count) }).success)
-        .toBe(MarketMetricsReadParameters.safeParse({ symbols: symbols(count) }).success)
-    }
-    expect(metrics.safeParse({ symbols: [] }).success).toBe(false)
-    expect(metrics.safeParse({ symbols: ['$nvda'] }).success).toBe(true)
+describe('anonymous read_market', () => {
+  it('offers price history only, with no way to ask for a quote or volatility', () => {
+    const tool = createPublicMarketTool()
+    expect(tool.parameters.safeParse({ symbols: ['$nvda'] }).success).toBe(true)
+    expect(tool.parameters.safeParse({ include: ['quotes'], symbols: ['NVDA'] }).success).toBe(false)
+    expect(Object.keys(z.toJSONSchema(tool.parameters, { io: 'input' }).properties ?? {}).sort()).toEqual(['history', 'symbols'])
   })
 })
 
@@ -118,10 +45,7 @@ describe('anonymous symbol search', () => {
   })
 
   function searchTool() {
-    const tool = createPublicMarketReadTools({ AUTH_BASE_URL: 'https://spice.test', DB: store.database }, () => undefined)
-      .find((candidate) => candidate.name === 'search_symbols')
-    if (!tool) throw new Error('search_symbols is missing')
-    return tool
+    return createPublicSymbolSearchTool({ AUTH_BASE_URL: 'https://spice.test', DB: store.database })
   }
 
   it('advertises the search route\'s own query bound', () => {

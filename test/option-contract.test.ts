@@ -6,7 +6,7 @@ import {
   resolveEquityOptionTuples,
 } from '../src/server/option-contract'
 import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
-import { stubBroker } from './broker-stub'
+import { brokerCredential, stubBroker } from './broker-stub'
 
 const mocks = stubBroker()
 
@@ -132,7 +132,7 @@ describe('equity option contract resolution', () => {
       action,
       { ...action, optionType: 'P' },
       { ...action, underlying: 'AAPL' },
-    ], { requireStreamerSymbol: true })
+    ], brokerCredential, { requireStreamerSymbol: true })
 
     expect(mocks.tastyRequest).toHaveBeenCalledTimes(2)
     expect(resolved.map((contract) => contract.streamerSymbol)).toEqual([

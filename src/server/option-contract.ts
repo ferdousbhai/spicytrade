@@ -1,3 +1,4 @@
+import { type BrokerCredential } from './broker-credential'
 import { type AppEnv } from './env'
 import { type EquityOptionTuple } from '../domain/equity-option'
 import { isValidIsoDate } from '../domain/iso-date'
@@ -121,6 +122,7 @@ export function equityOptionContractFromChainTuple(
 export async function resolveEquityOptionTuples(
   env: AppEnv,
   tuples: readonly EquityOptionTuple[],
+  credential: BrokerCredential,
   options: ResolutionOptions = {},
 ): Promise<ResolvedEquityOptionTuple[]> {
   const groups = new Map<string, Array<{ index: number; tuple: EquityOptionTuple }>>()
@@ -133,7 +135,7 @@ export async function resolveEquityOptionTuples(
   // so every requested slot is filled when the loop ends.
   const resolved: ResolvedEquityOptionTuple[] = []
   for (const [underlying, group] of groups) {
-    const payload = await brokerApi().tastyRequest(env, `/option-chains/${encodeURIComponent(underlying)}`)
+    const payload = await brokerApi().tastyRequest(env, `/option-chains/${encodeURIComponent(underlying)}`, {}, credential)
     for (const { index, tuple } of group) {
       resolved[index] = { ...tuple, ...equityOptionContractFromChainTuple(payload, tuple, options) }
     }

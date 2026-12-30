@@ -333,6 +333,7 @@ async function reconcileUnderLease(
     env,
     JSON.parse(stored.payload_json),
     stored.resolved_payload_json === null ? undefined : JSON.parse(stored.resolved_payload_json),
+    credential,
   )
   const intended = fingerprint.payload
   const replacedOrderId = fingerprint.action.kind === 'replace_order' ? fingerprint.action.orderId : undefined

@@ -3,7 +3,7 @@ import { toError } from '../src/domain/failure'
 import { type AppEnv } from '../src/server/env'
 import { type FreshOrderPlacement } from '../src/server/agent-contracts'
 import { type PriceHistoryProvider } from '../src/server/market-research-contracts'
-import { stubBrokerGate } from './broker-stub'
+import { brokerCredential, stubBrokerGate } from './broker-stub'
 
 afterEach(() => {
   vi.resetModules()
@@ -47,7 +47,7 @@ const cases: [string, string, () => Promise<void> | void][] = [
     const { readExactOptionGreeks } = await import('../src/server/option-greeks-tool')
     await readExactOptionGreeks(noStore, {
       contracts: [{ expiry: '2026-02-30', optionType: 'C', strike: 100, underlying: 'AAPL' }],
-    })
+    }, brokerCredential)
   }],
   ['technical-studies', 'Duplicate price studies are not allowed.', async () => {
     const { normalizeStudies } = await import('../src/server/technical-studies')

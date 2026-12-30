@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { handleMcpRequest } from '../src/server/mcp'
 import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
-import { stubBroker, tastytradeBalances } from './broker-stub'
+import { brokerCredential, stubBroker, tastytradeBalances } from './broker-stub'
 import { executionContext, harness, mcpPayload, mcpRequest, ownerHarness } from './mcp-harness'
 import { publishDailyBrief } from '../src/server/daily-brief-store'
 
@@ -91,9 +91,19 @@ describe('Consolidated 4 / 6 / 9 MCP tools', () => {
       expect(missing.result.isError).toBe(true)
       expect(missing.result.content[0].text).toContain('underlying')
 
-      const chain = await mcpPayload(await handleMcpRequest(mcpRequest({
+      const ask = () => mcpRequest({
         id: 6, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { underlying: 'NVDA' }, name: 'read_options' },
-      }, token), env, executionContext))
+      }, token)
+      // A signed-in member with no tastytrade login attached gets a refusal, never the Worker's data.
+      const unconnected = await mcpPayload(await handleMcpRequest(ask(), env, executionContext))
+      expect(unconnected.result.isError).toBe(true)
+      expect(unconnected.result.content[0].text).toContain('own tastytrade login')
+      expect(broker.tastyRequest).not.toHaveBeenCalled()
+
+      const connected = ask()
+      connected.headers.set('X-Spicy-Trade-Broker', brokerCredential.broker)
+      connected.headers.set('X-Spicy-Trade-Broker-Token', brokerCredential.accessToken)
+      const chain = await mcpPayload(await handleMcpRequest(connected, env, executionContext))
       expect(chain.result.isError).toBeUndefined()
       expect(JSON.parse(chain.result.content[0].text)).toMatchObject({
         expirationDates: [],
