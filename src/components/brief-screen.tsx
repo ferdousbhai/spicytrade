@@ -173,12 +173,12 @@ function ActiveThesisCard({
         : <ThesisMarkdown text={thesis.thesisMarkdown} />}
 
       <div className="thesis-card-actions">
-        <a className="thesis-action-link" href={thesisPagePath(thesis.id)}>
-          Full dossier &amp; log ({thesis.updates.length}) →
+        <a aria-label={`Full dossier for ${thesis.symbol}`} className="thesis-action-link" href={thesisPagePath(thesis.id)}>
+          Full dossier →
         </a>
         {listed && (
-          <a className="thesis-action-link" href={symbolPagePath(thesis.symbol)}>
-            {thesis.symbol} DD Workbench →
+          <a aria-label={`Workbench for ${thesis.symbol}`} className="thesis-action-link" href={symbolPagePath(thesis.symbol)}>
+            Workbench →
           </a>
         )}
         {listed && (
@@ -188,7 +188,7 @@ function ActiveThesisCard({
             title={`Open ${thesis.symbol} in Watch`}
             type="button"
           >
-            Inspect in Watch
+            Open in Watch
           </button>
         )}
       </div>
@@ -416,9 +416,6 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
             {reviewedCount > 0 && (
               <span className="brief-stat-pill">{reviewedCount} passed</span>
             )}
-            {latest && latest.links.length > 0 && (
-              <span className="brief-stat-pill">{latest.links.length} sources</span>
-            )}
           </div>
         </div>
         <p className="brief-meta">
@@ -512,55 +509,57 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
         )}
       </div>
       <div className="brief-rail">
-        {showBriefIndex && (
-          <section aria-label="DD tickers" className="brief-tickers-panel">
-            <div className="brief-section-head">
-              <h2>In this DD</h2>
-              <span className="brief-count-pill">{mentionedSymbols.length}</span>
-            </div>
-            <ul className="brief-tickers-list">
-              {mentionedSymbols.map((symbol) => {
-                const ticker = bySymbol.get(symbol)
-                const decision = decisionBySymbol.get(symbol)
-                if (!ticker) {
+        <div className="brief-rail-panels">
+          {showBriefIndex && (
+            <section aria-label="DD tickers" className="brief-tickers-panel">
+              <div className="brief-section-head">
+                <h2>In this DD</h2>
+                <span className="brief-count-pill">{mentionedSymbols.length}</span>
+              </div>
+              <ul className="brief-tickers-list">
+                {mentionedSymbols.map((symbol) => {
+                  const ticker = bySymbol.get(symbol)
+                  const decision = decisionBySymbol.get(symbol)
+                  if (!ticker) {
+                    return (
+                      <li className="brief-ticker-static" key={symbol}>
+                        <span className="brief-ticker-sym">{symbol}</span>
+                        <span className="brief-ticker-muted" />
+                        <span className="brief-ticker-muted" />
+                        <span className="brief-ticker-muted">{decision}</span>
+                      </li>
+                    )
+                  }
+                  const verdict = volatilityVerdict(ticker)
+                  const price = ticker.price
+                  const changePct = ticker.changePercent
                   return (
-                    <li className="brief-ticker-static" key={symbol}>
-                      <span className="brief-ticker-sym">{symbol}</span>
-                      <span className="brief-ticker-muted" />
-                      <span className="brief-ticker-muted" />
-                      <span className="brief-ticker-muted">{decision}</span>
+                    <li key={symbol}>
+                      <button
+                        className="brief-ticker-row"
+                        onClick={() => onSymbol(symbol)}
+                        title={`${symbol} · ${decision}`}
+                        type="button"
+                      >
+                        <span className="brief-ticker-sym" data-tier={decision?.toLowerCase()}>{symbol}</span>
+                        <span className="brief-ticker-price">{price !== undefined && formatMarketPrice(price)}</span>
+                        <span className="brief-ticker-change" data-tone={changePct !== undefined ? directionTone(changePct) : undefined}>
+                          {changePct !== undefined && signedPercent(changePct)}
+                        </span>
+                        <span className={ticker.ivRank !== undefined ? `brief-ticker-iv ${verdict}` : 'brief-ticker-muted'}>
+                          {ticker.ivRank !== undefined
+                            ? `${formatMarketMetric(ticker.ivRank)} · ${VERDICT_LABELS[verdict]}`
+                            : decision}
+                        </span>
+                      </button>
                     </li>
                   )
-                }
-                const verdict = volatilityVerdict(ticker)
-                const price = ticker.price
-                const changePct = ticker.changePercent
-                return (
-                  <li key={symbol}>
-                    <button
-                      className="brief-ticker-row"
-                      onClick={() => onSymbol(symbol)}
-                      title={`${symbol} · ${decision}`}
-                      type="button"
-                    >
-                      <span className="brief-ticker-sym" data-tier={decision?.toLowerCase()}>{symbol}</span>
-                      <span className="brief-ticker-price">{price !== undefined && formatMarketPrice(price)}</span>
-                      <span className="brief-ticker-change" data-tone={changePct !== undefined ? directionTone(changePct) : undefined}>
-                        {changePct !== undefined && signedPercent(changePct)}
-                      </span>
-                      <span className={ticker.ivRank !== undefined ? `brief-ticker-iv ${verdict}` : 'brief-ticker-muted'}>
-                        {ticker.ivRank !== undefined
-                          ? `${formatMarketMetric(ticker.ivRank)} · ${VERDICT_LABELS[verdict]}`
-                          : decision}
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )}
-        {latest && <BriefHeadlines links={latest.links} />}
+                })}
+              </ul>
+            </section>
+          )}
+          {latest && <BriefHeadlines links={latest.links} />}
+        </div>
       </div>
       <Disclaimer className="brief-footer" />
     </div>

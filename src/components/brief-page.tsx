@@ -65,13 +65,13 @@ export function BriefPage({ page }: { page: BriefPageData }) {
 }
 
 /** One archive line: the names traded, watched, and passed on, or that the day had none. */
-function archiveLine({ reviewed, symbols, watching }: BriefArchiveEntry): string {
-  const said = [
-    ...(symbols.length ? [symbols.join(', ')] : []),
+function ArchiveLine({ reviewed, symbols, watching }: BriefArchiveEntry) {
+  const rest = [
     ...(watching?.length ? [`Watching ${watching.join(', ')}`] : []),
     ...(reviewed.length ? [`Reviewed ${reviewed.join(', ')}`] : []),
-  ]
-  return said.length ? said.join(' · ') : 'No trades'
+  ].join(' · ')
+  if (!symbols.length) return <span>{rest || 'No trades'}</span>
+  return <span><strong>{symbols.join(', ')}</strong>{rest && ` · ${rest}`}</span>
 }
 
 /** The archive index (`/briefs`): every published market date, newest first, with its names. */
@@ -90,7 +90,7 @@ export function BriefArchivePage({ briefs }: { briefs: BriefArchiveEntry[] }) {
                     </Link>
                     {entry.archived && <em className="archive-legacy-pill">Legacy</em>}
                   </span>
-                  <span>{archiveLine(entry)}</span>
+                  <ArchiveLine {...entry} />
                 </li>
               ))}
             </ol>

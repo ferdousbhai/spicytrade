@@ -166,3 +166,7 @@
     align-items: stretch;
   }
 }
+
+@media (max-width: 959px) {
+  .pricing-toggle span { padding-block: 9px; }
+}

@@ -1,4 +1,5 @@
 .connect-code { margin: 10px 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-inset); overflow: hidden; }
+.connect-code:last-child { margin-bottom: 0; }
 .connect-code-head { padding: 7px 10px 4px 12px; display: flex; align-items: center; justify-content: space-between; background: transparent; color: var(--ink-faint); font: 500 10.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; }
 .connect-code-head button { height: 22px; padding: 0 7px; font: 500 11px/1 var(--mono); color: var(--ink-muted); text-transform: none; letter-spacing: 0; }
 .connect-code-head button:hover { color: var(--brand); background: var(--surface-2); }
@@ -6,5 +7,7 @@
 .connect-code pre code { padding: 0; background: none; font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--ink-soft); }
 
 @media (max-width: 959px) {
+  .connect-code-head { padding-block: 0; }
   .connect-code-head button { min-height: var(--touch-target); }
+  .connect-code pre { padding-top: 0; }
 }

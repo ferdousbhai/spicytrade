@@ -64,6 +64,9 @@ const ESTIMATE_PERIOD_LABELS = new Map<string, string>([
   ['0y', 'Curr FY'],
 ])
 
+/** What `yahoo-positioning.ts` stores when the provider describes a Form 4 row with nothing. */
+const UNDESCRIBED_TRANSACTION = 'Transaction'
+
 const FILING_CATEGORY_LABELS = {
   activist: 'Activist',
   dilution: 'Dilution',
@@ -104,6 +107,10 @@ function FinancialsTable({ periods }: { periods: readonly FinancialPeriod[] }) {
   const revenueRows = periods.filter((row) => row.revenue !== undefined)
   const allOperatingRevenue = revenueRows.length > 0 && revenueRows.every((row) => row.revenueLabel === 'operating revenue')
 
+  // A measure this issuer never tags is left out rather than printed as a column of dashes.
+  const showGrossMargin = periods.some((row) => row.grossMarginPercent !== undefined)
+  const showNetCash = periods.some((row) => row.netCash !== undefined)
+
   return (
     <div className="dd-table-wrap">
       <table className="dd-financials-table">
@@ -112,10 +119,10 @@ function FinancialsTable({ periods }: { periods: readonly FinancialPeriod[] }) {
             <th scope="col">Period</th>
             <th scope="col">{allOperatingRevenue ? 'Operating revenue' : 'Revenue'}</th>
             <th scope="col">YoY</th>
-            <th scope="col">Gross %</th>
+            {showGrossMargin && <th scope="col">Gross %</th>}
             <th scope="col">Op %</th>
             <th scope="col">FCF</th>
-            <th scope="col">Net Cash</th>
+            {showNetCash && <th scope="col">Net Cash</th>}
             <th scope="col">Shares YoY</th>
           </tr>
         </thead>
@@ -131,10 +138,10 @@ function FinancialsTable({ periods }: { periods: readonly FinancialPeriod[] }) {
                 {!allOperatingRevenue && row.revenueLabel && <small>{row.revenueLabel}</small>}
               </td>
               <td data-tone={toneOf(row.revenueYoyPercent)}>{formatSignedPct(row.revenueYoyPercent)}</td>
-              <td>{formatPct(row.grossMarginPercent)}</td>
+              {showGrossMargin && <td>{formatPct(row.grossMarginPercent)}</td>}
               <td data-tone={toneOf(row.operatingMarginPercent)}>{formatPct(row.operatingMarginPercent)}</td>
               <td data-tone={toneOf(row.freeCashFlow)}>{formatSignedUsd(row.freeCashFlow)}</td>
-              <td data-tone={toneOf(row.netCash)}>{formatNetCash(row.netCash)}</td>
+              {showNetCash && <td data-tone={toneOf(row.netCash)}>{formatNetCash(row.netCash)}</td>}
               <td data-tone={dilutionTone(row.shareCountYoyPercent)}>{formatSignedPct(row.shareCountYoyPercent)}</td>
             </tr>
           ))}
@@ -323,6 +330,7 @@ export function DdWorkbenchPanels({
           return (
             <dl
               className="public-readings symbol-readings-grid dd-positioning-grid"
+              data-fives={positioningKpis.length % 5 === 0 ? 'true' : undefined}
               data-odd={positioningKpis.length % 2 === 1 ? 'true' : undefined}
             >
               {positioningKpis.map(([label, value, tone], index) => {
@@ -378,23 +386,32 @@ export function DdWorkbenchPanels({
           <div className="dd-subblock">
             <h3>Recent Form 4 insider activity</h3>
             <ul className="dd-insiders-list">
-              {posData.insiderTransactions.slice(0, 8).map((tx, index) => (
-                <li data-kind={tx.kind} key={`${tx.filerName}-${tx.startDate ?? index}-${index}`}>
-                  <div className="dd-insider-head">
-                    <span className="dd-insider-kind" data-kind={tx.kind}>
-                      {tx.kind === 'buy' ? 'Buy' : tx.kind === 'sale' ? 'Sale' : 'Filing'}
-                    </span>
-                    <strong>{tx.filerName}</strong>
-                    {tx.filerRelation && <span className="dd-insider-role">{tx.filerRelation}</span>}
-                    {tx.startDate && <time dateTime={tx.startDate}>{formatCalendarDay(tx.startDate)}</time>}
-                  </div>
-                  <div className="dd-insider-detail">
-                    <span>{tx.transactionText}</span>
-                    {tx.value !== undefined && tx.value > 0 && <strong>{formatSignedUsd(tx.value)}</strong>}
-                    {tx.shares !== undefined && tx.shares > 0 && <small>{compactNum.format(tx.shares)} sh</small>}
-                  </div>
-                </li>
-              ))}
+              {posData.insiderTransactions.slice(0, 8).map((tx, index) => {
+                const shares = tx.shares !== undefined && tx.shares > 0 ? <small>{compactNum.format(tx.shares)} sh</small> : null
+                const hasValue = tx.value !== undefined && tx.value > 0
+                // The provider's bare "Transaction" says nothing the row does not, so the row stays one line.
+                const hasDetail = hasValue || tx.transactionText !== UNDESCRIBED_TRANSACTION
+                return (
+                  <li data-kind={tx.kind} key={`${tx.filerName}-${tx.startDate ?? index}-${index}`}>
+                    <div className="dd-insider-head">
+                      <span className="dd-insider-kind" data-kind={tx.kind}>
+                        {tx.kind === 'buy' ? 'Buy' : tx.kind === 'sale' ? 'Sale' : 'Filing'}
+                      </span>
+                      <strong>{tx.filerName}</strong>
+                      {tx.filerRelation && <span className="dd-insider-role">{tx.filerRelation}</span>}
+                      {!hasDetail && shares}
+                      {tx.startDate && <time dateTime={tx.startDate}>{formatCalendarDay(tx.startDate)}</time>}
+                    </div>
+                    {hasDetail && (
+                      <div className="dd-insider-detail">
+                        <span>{tx.transactionText}</span>
+                        {hasValue && <strong>{formatSignedUsd(tx.value)}</strong>}
+                        {shares}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           </div>
         )}

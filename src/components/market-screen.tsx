@@ -615,7 +615,7 @@ function ActiveThesisFocusSection({
     <section aria-labelledby="focus-recommendation-title" className="focus-recommendation">
       <header className="focus-eyebrow">
         <h3 id="focus-recommendation-title">
-          Active DD · <time dateTime={thesis.openedDate}>{formatCalendarDay(thesis.openedDate)}</time>
+          Active DD <time dateTime={thesis.openedDate}>{formatCalendarDay(thesis.openedDate)}</time>
         </h3>
         <a className="focus-dd-link" href={thesisPagePath(thesis.id)}>Full dossier →</a>
       </header>

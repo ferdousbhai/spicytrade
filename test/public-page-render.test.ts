@@ -147,7 +147,10 @@ describe('symbol page', () => {
           adrQuarterly: [{ endDate: '2026-09-30', fiscalLabel: "Q3 '26", operatingMarginPercent: -0.8, revenue: 8_500_000_000 }],
           delayNote: 'Delayed market, insider, and bi-monthly short-interest snapshot via Yahoo Finance',
           estimates: [],
-          insiderTransactions: [],
+          insiderTransactions: [
+            { filerName: 'DOE JANE', kind: 'other', shares: 11_000, startDate: '2026-12-04', transactionText: 'Transaction' },
+            { filerName: 'ROE RICHARD', kind: 'sale', shares: 2_000, startDate: '2026-12-03', transactionText: 'Sale at price 12.50 per share.', value: 25_000 },
+          ],
           ownership: { heldPercentInsiders: 2.1, heldPercentInstitutions: 71.4 },
           provider: 'yahoo-finance',
           shortInterest: { shortPercentOfFloat: 5.4, shortRatioDays: 3.2 },
@@ -164,6 +167,13 @@ describe('symbol page', () => {
     expect(container.textContent).toContain('Yahoo Finance quarterly statements')
     expect(container.textContent).not.toContain('non-US ADR')
     expect(container.textContent).toContain('−0.8%')
+    // Neither margin nor net cash is reported in any period, so neither column is drawn.
+    expect([...container.querySelectorAll('.dd-financials-table thead th')].map((cell) => cell.textContent))
+      .toEqual(['Period', 'Revenue', 'YoY', 'Op %', 'FCF', 'Shares YoY'])
+    // The provider's bare "Transaction" is dropped; a described trade keeps its words and value.
+    const insiderRows = [...container.querySelectorAll('.dd-insiders-list li')].map((row) => row.textContent)
+    expect(insiderRows[0]).toBe('FilingDOE JANE11K shDec 4, 2026')
+    expect(insiderRows[1]).toContain('Sale at price 12.50 per share.')
     const filingRows = [...container.querySelectorAll('.dd-filings-list li')].map((row) => ({
       desc: row.querySelector('.dd-filing-desc')?.textContent,
       form: row.querySelector('.dd-filing-form')?.textContent,

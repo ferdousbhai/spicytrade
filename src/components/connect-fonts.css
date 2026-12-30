@@ -50,7 +50,7 @@
   text-transform: uppercase;
 }
 .connect-screen p { margin: 0 0 10px; color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
-.connect-card > p:last-child { margin-bottom: 0; }
+.connect-hero-head p, .connect-card > p:last-child, .connect-signin-bar p { margin-bottom: 0; }
 .connect-card a {
   color: var(--brand);
   text-decoration: underline;
@@ -156,9 +156,11 @@
 
 @media (max-width: 600px) {
   .guard-grid { grid-template-columns: 1fr; }
+  .connect-signin-action { flex-basis: 100%; max-width: none; }
 }
 
 @media (max-width: 959px) {
+  .connect-picker span { padding-block: 9px; }
   .watch-form input, .watch-form select, .watch-form button { min-height: var(--touch-target); }
   .watch-form input, .watch-form select, .watch-form textarea { font-size: 16px; }
   .connect-issue button, .connect-issue input, .connect-tokens button { min-height: var(--touch-target); }

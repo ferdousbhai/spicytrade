@@ -65,8 +65,10 @@ export function DdSkeleton() {
         ))}
       </div>
       <div className="brief-rail" aria-hidden="true">
-        <div className="skeleton-card skeleton-list">
-          {DD_RAIL_ROWS.map((row) => <Skeleton className="skeleton-line" key={row} />)}
+        <div className="brief-rail-panels">
+          <div className="skeleton-card skeleton-list">
+            {DD_RAIL_ROWS.map((row) => <Skeleton className="skeleton-line" key={row} />)}
+          </div>
         </div>
       </div>
     </section>
