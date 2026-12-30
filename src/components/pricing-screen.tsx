@@ -234,10 +234,11 @@ export function PricingScreen({
             <strong>$0</strong>
           </div>
           <ul className="pricing-list">
-            <li>Public Watch table and Living DD briefs</li>
+            <li>Public watchlist, catalysts, and Living DD briefs</li>
             <li>1 brokerage and 1 account over MCP</li>
             <li>Guarded trade execution: preview, place, cancel, reconcile</li>
-            <li>Live quotes, option chains, Greeks, and research writes</li>
+            <li>Live quotes, option chains, and Greeks from your own tastytrade login</li>
+            <li>Research writes</li>
           </ul>
         </section>
 

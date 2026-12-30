@@ -1,25 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { JsonObjectSchema, type JsonValue } from '../src/domain/json-payload'
 
-import { type AppEnv } from '../src/server/env'
-
 import {
   MarketFeedCore,
   type FeedClientSocket,
   type FeedContext,
   type FeedControlSocket,
 } from '../src/server/market-feed-core'
-import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
-import { stubBroker } from './broker-stub'
 import { MAX_LIVE_STREAM_SYMBOLS } from '../src/domain/watchlist'
 import { CLIENT_HEARTBEAT_MS } from '../src/server/market-feed-contracts'
-import { migrationStore } from './sqlite-d1'
 import { symbolAt } from './symbols'
 
 /** A member's own dxLink login, as `loadQuoteToken` answers it for their credential. */
 const quoteToken = { token: 'member-quote-token', url: 'wss://dxlink.example' }
-
-const tasty = stubBroker()
 
 const GREEKS_FIELDS = [
   'eventSymbol', 'eventFlags', 'index', 'time', 'sequence', 'price',
@@ -28,11 +21,6 @@ const GREEKS_FIELDS = [
 const QUOTE_FIELDS = [
   'eventSymbol', 'eventTime', 'sequence', 'timeNanoPart', 'bidTime', 'bidExchangeCode',
   'askTime', 'askExchangeCode', 'bidPrice', 'askPrice', 'bidSize', 'askSize',
-]
-
-const CANDLE_FIELDS = [
-  'eventSymbol', 'eventTime', 'eventFlags', 'index', 'time', 'sequence', 'count', 'volume',
-  'vwap', 'bidVolume', 'askVolume', 'impVolatility', 'openInterest', 'open', 'high', 'low', 'close',
 ]
 
 const TRADE_FIELDS = [
@@ -119,14 +107,6 @@ function downstream(symbols: string[], seenAt = Date.now()): FeedControlSocket {
   }
 }
 
-function liveEnvironment(): AppEnv {
-  const secret: SecretsStoreSecret = { get: vi.fn() }
-  return {
-    TASTYTRADE_CLIENT_SECRET: secret,
-    TASTYTRADE_REFRESH_TOKEN: secret,
-  }
-}
-
 /** Open the one upstream socket and walk it through auth and every channel's configuration. */
 async function openConfiguredUpstream(context: FakeContext): Promise<FakeUpstreamWebSocket> {
   await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
@@ -138,7 +118,6 @@ async function openConfiguredUpstream(context: FakeContext): Promise<FakeUpstrea
   const handshake = [
     [1, 'Quote', QUOTE_FIELDS],
     [3, 'Trade', TRADE_FIELDS],
-    [5, 'Candle', CANDLE_FIELDS],
     [7, 'Greeks', GREEKS_FIELDS],
   ] as const
   for (const [channel, type, fields] of handshake) {
@@ -157,21 +136,18 @@ afterEach(() => {
   // A test that fails under fake timers must not leave them installed: every later test here
   // waits on a real-timer `vi.waitFor`, so one failure would cascade into unrelated timeouts.
   vi.useRealTimers()
-  resetBrokerApi()
 })
 
 beforeEach(() => {
   vi.clearAllMocks()
-  setBrokerApi(tasty)
   FakeUpstreamWebSocket.instances = []
   vi.stubGlobal('WebSocket', FakeUpstreamWebSocket)
-  tasty.loadQuoteToken.mockResolvedValue({ token: 'quote-token', url: 'wss://streamer.test' })
 })
 
 describe('MarketFeedCore', () => {
   it('rejects invalid initial and resubscribe requests without accepting a partial symbol list', async () => {
     const context = new FakeContext([])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     const initial = await feed.fetch(new Request(
       'https://spice.test/api/stream?symbols=SPY,../secret,NVDA',
       { headers: { Upgrade: 'websocket' } },
@@ -196,32 +172,14 @@ describe('MarketFeedCore', () => {
     expect(oversized.close).toHaveBeenCalledWith(1008, 'Invalid subscription request')
   })
 
-  it('stays visibly degraded when the quote token cannot be loaded', async () => {
-    tasty.loadQuoteToken.mockRejectedValueOnce(new Error('quote-token-unavailable'))
-    const client = downstream(['SPY'])
-    const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
-    await vi.waitFor(() => expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(1))
-    await context.drain()
-
-    expect(FakeUpstreamWebSocket.instances).toHaveLength(0)
-    expect(context.setAlarm).toHaveBeenCalled()
-    expect(vi.mocked(client.send).mock.calls.some(([frame]) => {
-      const status = JsonObjectSchema.parse(JSON.parse(frame))
-      return status.type === 'feed-status' && status.state === 'degraded'
-    })).toBe(true)
-  })
-
   it('single-flights concurrent reads, completes both, unsubscribes, and ignores stale close callbacks', async () => {
     const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     expect(context.blockConcurrencyWhile).not.toHaveBeenCalled()
-    await vi.waitFor(() => expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(1))
 
     const first = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     const second = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
-    expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(1)
 
     const socket = FakeUpstreamWebSocket.instances[0]!
     socket.open()
@@ -229,7 +187,7 @@ describe('MarketFeedCore', () => {
     expect(socket.sent.map((frame) => JsonObjectSchema.parse(JSON.parse(frame))).slice(0, 2))
       .toEqual([
         expect.objectContaining({ channel: 0, type: 'SETUP' }),
-        { channel: 0, token: 'quote-token', type: 'AUTH' },
+        { channel: 0, token: 'member-quote-token', type: 'AUTH' },
       ])
     socket.message({ type: 'SETUP', channel: 0, version: '0.1-test' })
     await context.drain()
@@ -283,14 +241,48 @@ describe('MarketFeedCore', () => {
     await context.drain()
   })
 
+  it('sends a reader away to reconnect when it holds no quote token', async () => {
+    // Nothing here can mint one: only the member's own request carries their login.
+    const client = downstream(['SPY'])
+    const context = new FakeContext([client])
+    new MarketFeedCore(context)
+    await vi.waitFor(() => expect(client.close).toHaveBeenCalledWith(1012, 'Quote session ended'))
+    await context.drain()
+    expect(FakeUpstreamWebSocket.instances).toHaveLength(0)
+  })
+
+  it.each([
+    ['rejects it', (socket: FakeUpstreamWebSocket) => socket.message({ type: 'AUTH_STATE', channel: 0, state: 'UNAUTHORIZED' })],
+    ['closes before authorizing', (socket: FakeUpstreamWebSocket) => socket.close()],
+  ])('drops a quote token once the upstream %s, and asks the reader to reconnect', async (_label, refuse) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const client = downstream(['SPY'])
+    const context = new FakeContext([client])
+    const feed = new MarketFeedCore(context, quoteToken)
+    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
+    const socket = FakeUpstreamWebSocket.instances[0]!
+    socket.open()
+    await context.drain()
+    socket.message({ type: 'AUTH_STATE', channel: 0, state: 'UNAUTHORIZED' })
+    await context.drain()
+    refuse(socket)
+    await context.drain()
+    expect(client.close).not.toHaveBeenCalled()
+    await feed.alarm()
+    expect(client.close).toHaveBeenCalledWith(1012, 'Quote session ended')
+    expect(FakeUpstreamWebSocket.instances).toHaveLength(1)
+  })
+
   it('logs the handshake phase and close code when the upstream hangs up', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     await feed.alarm()
     FakeUpstreamWebSocket.instances[0]!.close(1006)
     await context.drain()
-    await feed.alarm()
+    // The member returns with a new token; a Greeks read is the one way to hand it over here.
+    feed.readOptionGreeks(['.NVDA260814C250'], quoteToken).catch(() => undefined)
+    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(2))
     const second = FakeUpstreamWebSocket.instances[1]!
     second.open()
     second.message({ type: 'AUTH_STATE', channel: 0, state: 'UNAUTHORIZED' })
@@ -307,7 +299,7 @@ describe('MarketFeedCore', () => {
   // not a broken frame, so it must not close the one upstream every browser shares.
   it('skips an all-absent Greeks row and keeps the upstream open', async () => {
     const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     const read = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     const socket = await openConfiguredUpstream(context)
 
@@ -342,7 +334,7 @@ describe('MarketFeedCore', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     const read = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     read.catch(() => undefined)
     const socket = await openConfiguredUpstream(context)
@@ -370,7 +362,7 @@ describe('MarketFeedCore', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     const read = feed.readOptionGreeks(['.NVDA260814C250'], quoteToken)
     read.catch(() => undefined)
     const socket = await openConfiguredUpstream(context)
@@ -383,7 +375,7 @@ describe('MarketFeedCore', () => {
   it('does not turn an absent trade change into a false zero-percent move', async () => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
     const socket = FakeUpstreamWebSocket.instances[0]!
     socket.open()
@@ -419,121 +411,6 @@ describe('MarketFeedCore', () => {
     await context.drain()
   })
 
-  it('keeps browser sockets off Channel 5 and includes fromTime when removing daily Candle subscriptions', async () => {
-    const client = downstream(['SPY'])
-    const context = new FakeContext([client])
-    const feed = new MarketFeedCore(context, liveEnvironment())
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
-    const socket = FakeUpstreamWebSocket.instances[0]!
-    socket.open()
-    await context.drain()
-    socket.message({ type: 'SETUP', channel: 0, version: '0.1-test' })
-    await context.drain()
-    socket.message({ type: 'AUTH_STATE', channel: 0, state: 'AUTHORIZED' })
-    await context.drain()
-    socket.message({ type: 'CHANNEL_OPENED', channel: 5, service: 'FEED', parameters: { contract: 'AUTO' } })
-    await context.drain()
-    socket.message({
-      type: 'FEED_CONFIG', channel: 5, aggregationPeriod: 0.25,
-      dataFormat: 'COMPACT', eventFields: { Candle: CANDLE_FIELDS },
-    })
-    await context.drain()
-
-    const candleFramesBefore = socket.sent
-      .map((frame) => JsonObjectSchema.parse(JSON.parse(frame)))
-      .filter((frame) => frame.type === 'FEED_SUBSCRIPTION' && frame.channel === 5)
-    // Browser sockets never subscribe to intraday candles.
-    expect(candleFramesBefore).toEqual([])
-
-    const yearRead = feed.readDailyCandles(['SPY'])
-    await context.drain()
-    const candleAdds = socket.sent
-      .map((frame) => JsonObjectSchema.parse(JSON.parse(frame)))
-      .filter((frame) => frame.type === 'FEED_SUBSCRIPTION' && frame.channel === 5)
-      .flatMap((frame) => Array.isArray(frame.add) ? frame.add : [])
-      .map((entry) => JsonObjectSchema.parse(entry))
-    expect(candleAdds).toEqual([{ fromTime: expect.any(Number), symbol: 'SPY{=d}', type: 'Candle' }])
-    const addedEntry = candleAdds[0]!
-
-    socket.message({
-      type: 'FEED_DATA',
-      channel: 5,
-      data: ['Candle', [
-        'SPY{=d}', 1_786_543_200_000, 0xC, 0, 1_786_543_200_000, 0, 1, 100,
-        null, null, null, null, null, 690, 695, 689, 694,
-      ]],
-    })
-    await context.drain()
-
-    const year = await yearRead
-    expect(year.series).toEqual([{ symbol: 'SPY', closes: [{ close: 694, sequence: 0, time: 1_786_543_200_000 }] }])
-
-    // Releasing the daily read while a browser keeps the socket open must send `fromTime` in
-    // `remove`, matching dxLink's FeedTimeSeriesSubscription schema instead of hitting BAD_ACTION.
-    const candleRemoveFrame = socket.sent
-      .map((frame) => JsonObjectSchema.parse(JSON.parse(frame)))
-      .find((frame) => frame.type === 'FEED_SUBSCRIPTION' && frame.channel === 5 && Array.isArray(frame.remove))
-    expect(candleRemoveFrame?.remove).toEqual([addedEntry])
-
-    // Daily candles are never broadcast to browser sockets.
-    const clientMarketFrames = vi.mocked(client.send).mock.calls
-      .map(([frame]) => JsonObjectSchema.parse(JSON.parse(frame)))
-      .filter((frame) => frame.type === 'market')
-    expect(clientMarketFrames).toEqual([])
-
-    socket.close()
-    await context.drain()
-  })
-
-  it('serializes overlapping daily candle reads so Channel 5 never exceeds tastytrade\'s 100-Candle cap', async () => {
-    const context = new FakeContext([])
-    const feed = new MarketFeedCore(context, liveEnvironment())
-    const firstRead = feed.readDailyCandles(['SPY'])
-    const secondRead = feed.readDailyCandles(['NVDA'])
-    const socket = await openConfiguredUpstream(context)
-
-    const adds = () => socket.sent
-      .map((frame) => JsonObjectSchema.parse(JSON.parse(frame)))
-      .filter((frame) => frame.type === 'FEED_SUBSCRIPTION' && frame.channel === 5)
-      .flatMap((frame) => Array.isArray(frame.add) ? frame.add : [])
-      .map((entry) => JsonObjectSchema.parse(entry).symbol)
-    expect(adds()).toEqual(['SPY{=d}'])
-
-    socket.message({
-      type: 'FEED_DATA',
-      channel: 5,
-      data: ['Candle', [
-        'SPY{=d}', 1_786_543_200_000, 0xC, 0, 1_786_543_200_000, 0, 1, 100,
-        null, null, null, null, null, 690, 695, 689, 694,
-      ]],
-    })
-    await expect(firstRead).resolves.toMatchObject({ series: [{ symbol: 'SPY' }] })
-
-    // Second read opens fresh after the first released.
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(2))
-    const secondSocket = FakeUpstreamWebSocket.instances[1]!
-    secondSocket.open()
-    await context.drain()
-    secondSocket.message({ type: 'AUTH_STATE', channel: 0, state: 'AUTHORIZED' })
-    await context.drain()
-    secondSocket.message({ type: 'CHANNEL_OPENED', channel: 5, service: 'FEED', parameters: { contract: 'AUTO' } })
-    await context.drain()
-    secondSocket.message({
-      type: 'FEED_CONFIG', channel: 5, aggregationPeriod: 0.25,
-      dataFormat: 'COMPACT', eventFields: { Candle: CANDLE_FIELDS },
-    })
-    await context.drain()
-    secondSocket.message({
-      type: 'FEED_DATA',
-      channel: 5,
-      data: ['Candle', [
-        'NVDA{=d}', 1_786_543_200_000, 0xC, 0, 1_786_543_200_000, 0, 1, 100,
-        null, null, null, null, null, 130, 138, 129, 137,
-      ]],
-    })
-    await expect(secondRead).resolves.toMatchObject({ series: [{ symbol: 'NVDA' }] })
-  })
-
   it('drops a reader that stopped announcing itself and closes the upstream with it', async () => {
     vi.useFakeTimers()
     // The fake clock starts at the epoch, so pin a real instant before deriving a past one.
@@ -541,7 +418,7 @@ describe('MarketFeedCore', () => {
     // A browser that crashed or slept never sends a close frame, so its socket looks attached.
     const abandoned = downstream(['SPY'], Date.now() - 5 * 60_000)
     const context = new FakeContext([abandoned])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     await vi.advanceTimersByTimeAsync(0)
     const socket = FakeUpstreamWebSocket.instances[0]!
     socket.open()
@@ -554,7 +431,6 @@ describe('MarketFeedCore', () => {
     const handshake = [
       [1, 'Quote', QUOTE_FIELDS],
       [3, 'Trade', TRADE_FIELDS],
-      [5, 'Candle', CANDLE_FIELDS],
       [7, 'Greeks', GREEKS_FIELDS],
     ] as const
     for (const [channel, type, fields] of handshake) {
@@ -584,14 +460,12 @@ describe('MarketFeedCore', () => {
   // to be silent: the readers who lost symbols were told the feed was live.
   it('logs a cut subscription union and tells only the readers who lost symbols', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    // No store here, so the cut ranks by demand alone and says it could not read the universe.
-    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const lists = Array.from({ length: 6 }, (_, reader) => (
       Array.from({ length: 100 }, (_, index) => symbolAt(reader * 100 + index))
     ))
     const clients = lists.map((symbols) => downstream(symbols))
     const context = new FakeContext(clients)
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     const socket = await openConfiguredUpstream(context)
 
     expect(warn).toHaveBeenCalledWith('MarketFeedSubscriptionsTruncated', 100)
@@ -620,44 +494,12 @@ describe('MarketFeedCore', () => {
     await context.drain()
   })
 
-  // The stream accepts any caller with a matching Origin, which a script can forge. Anonymous
-  // sockets naming early-alphabet junk used to take every relay slot from the listed names.
-  it('keeps published-universe names and shared demand ahead of junk subscriptions', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const store = await migrationStore()
-    try {
-      store.sqlite.prepare(
-        `INSERT INTO public_market_universe (id, payload_json, updated_at) VALUES ('primary', ?, ?)`,
-      ).run(JSON.stringify({ symbols: ['ZZZA', 'ZZZB'] }), new Date().toISOString())
-      const reader = downstream(['ZZZA', 'ZZZB', 'ZZZY'])
-      // A name outside the universe that two readers want outranks one nobody else names.
-      const secondReader = downstream(['ZZZY'])
-      const junk = Array.from({ length: 5 }, (_, socket) => (
-        downstream(Array.from({ length: 100 }, (_, index) => symbolAt(socket * 100 + index)))
-      ))
-      const context = new FakeContext([...junk, reader, secondReader])
-      new MarketFeedCore(context, { ...liveEnvironment(), DB: store.database })
-      const socket = await openConfiguredUpstream(context)
-
-      for (const client of [reader, secondReader]) {
-        const statuses = vi.mocked(client.send).mock.calls
-          .map(([frame]) => JsonObjectSchema.parse(JSON.parse(frame)))
-          .filter((frame) => frame.type === 'feed-status')
-        expect(statuses.at(-1)).toMatchObject({ state: 'live' })
-      }
-      socket.close()
-      await context.drain()
-    } finally {
-      store.close()
-    }
-  })
-
   it('keeps a reader that is still announcing itself', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const previousHeartbeat = Date.now() - CLIENT_HEARTBEAT_MS
     const live = downstream(['SPY'], previousHeartbeat)
     const context = new FakeContext([live])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     await feed.webSocketMessage(live, JSON.stringify({ type: 'heartbeat' }))
@@ -673,184 +515,10 @@ describe('MarketFeedCore', () => {
     await context.drain()
   })
 
-  it('survives a quiet candle bucket instead of tearing the feed down', async () => {
-    const client = downstream(['SPY'])
-    const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
-    const socket = FakeUpstreamWebSocket.instances[0]!
-    socket.open()
-    await context.drain()
-    socket.message({ type: 'SETUP', channel: 0, version: '0.1-test' })
-    await context.drain()
-    socket.message({ type: 'AUTH_STATE', channel: 0, state: 'AUTHORIZED' })
-    await context.drain()
-    socket.message({ type: 'CHANNEL_OPENED', channel: 5, service: 'FEED', parameters: { contract: 'AUTO' } })
-    await context.drain()
-    socket.message({
-      type: 'FEED_CONFIG', channel: 5, aggregationPeriod: 0.25,
-      dataFormat: 'COMPACT', eventFields: { Candle: CANDLE_FIELDS },
-    })
-    await context.drain()
-
-    // A days-long backfill crosses buckets where nothing traded. COMPACT omits zero-valued
-    // slots, so such a row nulls its close, its sequence, its flags — even its instant on a
-    // boundary marker. Every shape must be survivable, or the first quiet bucket of a daily
-    // backfill tears the whole feed down.
-    socket.message({
-      type: 'FEED_DATA',
-      channel: 5,
-      data: ['Candle', [
-        'SPY{=d}', 1_786_629_600_000, 0, 0, 1_786_629_600_000, 1, 0, 0,
-        null, null, null, null, null, null, null, null, null,
-        'SPY{=d}', 0, 0x8, 0, 0, 0, 0, 0,
-        null, null, null, null, null, null, null, null, null,
-        'SPY{=d}', 1_786_629_900_000, null, null, 1_786_629_900_000, null, null, null,
-        null, null, null, null, null, null, null, null, null,
-        'SPY{=d}', null, null, null, null, null, null, null,
-        null, null, null, null, null, null, null, null, null,
-      ]],
-    })
-    await context.drain()
-
-    expect(socket.readyState).toBe(FakeUpstreamWebSocket.OPEN)
-    expect(vi.mocked(client.send).mock.calls.some(([frame]) => (
-      JsonObjectSchema.parse(JSON.parse(frame)).state === 'degraded'
-    ))).toBe(false)
-    socket.close()
-    await context.drain()
-  })
-
-  // The failure this pins emptied `year_candles` in production: every daily refresh from
-  // 2026-09-01 on logged `Malformed upstream Candle row.` in a reconnect loop, because the
-  // watchlist holds names dxFeed has no daily history for and an empty snapshot terminates
-  // with one all-`"NaN"` row. JSON cannot spell a non-finite double, so dxLink writes it as
-  // that string; reading it as damage rather than as absence condemned the connection.
-  it('survives an empty dxFeed snapshot instead of tearing the feed down', async () => {
-    const client = downstream(['SPY'])
-    const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
-    const socket = FakeUpstreamWebSocket.instances[0]!
-    socket.open()
-    await context.drain()
-    socket.message({ type: 'SETUP', channel: 0, version: '0.1-test' })
-    await context.drain()
-    socket.message({ type: 'AUTH_STATE', channel: 0, state: 'AUTHORIZED' })
-    await context.drain()
-    socket.message({ type: 'CHANNEL_OPENED', channel: 5, service: 'FEED', parameters: { contract: 'AUTO' } })
-    await context.drain()
-    socket.message({
-      type: 'FEED_CONFIG', channel: 5, aggregationPeriod: 0.25,
-      dataFormat: 'COMPACT', eventFields: { Candle: CANDLE_FIELDS },
-    })
-    await context.drain()
-
-    socket.message({
-      type: 'FEED_DATA',
-      channel: 5,
-      data: ['Candle', [
-        // The terminator of an empty daily snapshot: SNAPSHOT_BEGIN|SNAPSHOT_END|REMOVE_EVENT
-        // over a row that carries no value at all.
-        'SPY{=d}', 0, 0x0e, 0, 0, 0, 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN',
-        'NaN', 'NaN', 'NaN', 'NaN',
-        // A quiet daily bucket with NaN prices must also be survivable.
-        'SPY{=d}', 1_786_629_900_000, 0, 0, 1_786_629_900_000, 0, 0, 'NaN',
-        'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN',
-      ]],
-    })
-    await context.drain()
-
-    expect(socket.readyState).toBe(FakeUpstreamWebSocket.OPEN)
-    expect(vi.mocked(client.send).mock.calls.some(([frame]) => (
-      JsonObjectSchema.parse(JSON.parse(frame)).state === 'degraded'
-    ))).toBe(false)
-    socket.close()
-    await context.drain()
-  })
-
-  // The empty snapshot's one row carries no instant, so it publishes nothing; but its flags are
-  // what close the snapshot, and dropping them left the year read waiting out its whole timeout.
-  it('settles a year read on an empty daily snapshot instead of waiting it out', async () => {
-    const client = downstream(['SPY'])
-    const context = new FakeContext([client])
-    const feed = new MarketFeedCore(context, liveEnvironment())
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
-    const socket = FakeUpstreamWebSocket.instances[0]!
-    socket.open()
-    await context.drain()
-    socket.message({ type: 'SETUP', channel: 0, version: '0.1-test' })
-    await context.drain()
-    socket.message({ type: 'AUTH_STATE', channel: 0, state: 'AUTHORIZED' })
-    await context.drain()
-    socket.message({ type: 'CHANNEL_OPENED', channel: 5, service: 'FEED', parameters: { contract: 'AUTO' } })
-    await context.drain()
-    socket.message({
-      type: 'FEED_CONFIG', channel: 5, aggregationPeriod: 0.25,
-      dataFormat: 'COMPACT', eventFields: { Candle: CANDLE_FIELDS },
-    })
-    await context.drain()
-
-    const yearRead = feed.readDailyCandles(['SPY'])
-    await context.drain()
-    socket.message({
-      type: 'FEED_DATA',
-      channel: 5,
-      data: ['Candle', [
-        'SPY{=d}', 0, 0x0e, 0, 0, 0, 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN', 'NaN',
-        'NaN', 'NaN', 'NaN', 'NaN',
-      ]],
-    })
-    await context.drain()
-
-    // Settled by the frame itself, long before the read's own timeout could.
-    const year = await Promise.race([
-      yearRead,
-      new Promise<'timed out'>((resolve) => { setTimeout(() => resolve('timed out'), 1_000) }),
-    ])
-    expect(year).toMatchObject({ series: [{ symbol: 'SPY', closes: [] }] })
-    socket.close()
-    await context.drain()
-  })
-
-  // A candle reads four numeric slots, so a refusal that named none of them left the
-  // production failure above undiagnosable from logs alone.
-  it('names the candle field that refused a row', async () => {
-    const client = downstream(['SPY'])
-    const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
-    const socket = FakeUpstreamWebSocket.instances[0]!
-    socket.open()
-    await context.drain()
-    socket.message({ type: 'CHANNEL_OPENED', channel: 5, service: 'FEED', parameters: { contract: 'AUTO' } })
-    await context.drain()
-    socket.message({
-      type: 'FEED_CONFIG', channel: 5, aggregationPeriod: 0.25,
-      dataFormat: 'COMPACT', eventFields: { Candle: CANDLE_FIELDS },
-    })
-    await context.drain()
-
-    socket.message({
-      type: 'FEED_DATA',
-      channel: 5,
-      data: ['Candle', [
-        'SPY{=d}', 1_786_629_600_000, 0, 0, 1_786_629_600_000, 0, 0, 0,
-        null, null, null, null, null, null, null, null, 'not-a-number',
-      ]],
-    })
-    await context.drain()
-
-    expect(vi.mocked(client.send).mock.calls.some(([sent]) => {
-      const status = JsonObjectSchema.parse(JSON.parse(sent))
-      return status.state === 'degraded' && status.detail === 'Malformed upstream Candle row: close.'
-    })).toBe(true)
-  })
-
   it('reconnects when the upstream never completes setup', async () => {
     vi.useFakeTimers()
     const context = new FakeContext([downstream(['SPY'])])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.advanceTimersByTimeAsync(0)
     expect(FakeUpstreamWebSocket.instances).toHaveLength(1)
 
@@ -863,7 +531,7 @@ describe('MarketFeedCore', () => {
   it('treats a second pre-authorization rejection as an invalid token', async () => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!
@@ -884,7 +552,7 @@ describe('MarketFeedCore', () => {
 
   it('keeps a working quote token across a reconnect after the usual initial UNAUTHORIZED', async () => {
     const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
+    const feed = new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!
@@ -900,87 +568,13 @@ describe('MarketFeedCore', () => {
     await feed.alarm()
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(2))
 
-    expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(1)
     FakeUpstreamWebSocket.instances[1]!.close()
-    await context.drain()
-  })
-
-  it('buys a fresh quote token after the upstream rejects one', async () => {
-    const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
-
-    const socket = FakeUpstreamWebSocket.instances[0]!
-    socket.open()
-    await context.drain()
-    socket.message({ type: 'AUTH_STATE', channel: 0, state: 'UNAUTHORIZED' })
-    socket.message({ type: 'AUTH_STATE', channel: 0, state: 'UNAUTHORIZED' })
-    await context.drain()
-    expect(socket.readyState).toBe(FakeUpstreamWebSocket.CLOSED)
-    await feed.alarm()
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(2))
-
-    expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(2)
-    FakeUpstreamWebSocket.instances[1]!.close()
-    await context.drain()
-  })
-
-  it('buys a fresh quote token when the upstream closes before authorizing', async () => {
-    const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
-
-    const socket = FakeUpstreamWebSocket.instances[0]!
-    socket.open()
-    await context.drain()
-    socket.message({ type: 'AUTH_STATE', channel: 0, state: 'UNAUTHORIZED' })
-    await context.drain()
-    // Rejected by closing rather than by a second AUTH_STATE.
-    socket.close()
-    await context.drain()
-    await feed.alarm()
-    await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(2))
-
-    expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(2)
-    FakeUpstreamWebSocket.instances[1]!.close()
-    await context.drain()
-  })
-
-  it('buys a fresh quote token only when setup timed out before authorization', async () => {
-    vi.useFakeTimers()
-    const context = new FakeContext([downstream(['SPY'])])
-    const feed = new MarketFeedCore(context, liveEnvironment())
-    await vi.advanceTimersByTimeAsync(0)
-    const first = FakeUpstreamWebSocket.instances[0]!
-    first.open()
-    await context.drain()
-    first.message({ type: 'AUTH_STATE', channel: 0, state: 'AUTHORIZED' })
-    await context.drain()
-    await vi.advanceTimersByTimeAsync(15_000)
-    await context.drain()
-    expect(first.readyState).toBe(FakeUpstreamWebSocket.CLOSED)
-    await feed.alarm()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(FakeUpstreamWebSocket.instances).toHaveLength(2)
-    expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(1)
-
-    const second = FakeUpstreamWebSocket.instances[1]!
-    second.open()
-    await context.drain()
-    await vi.advanceTimersByTimeAsync(15_000)
-    await context.drain()
-    expect(second.readyState).toBe(FakeUpstreamWebSocket.CLOSED)
-    await feed.alarm()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(FakeUpstreamWebSocket.instances).toHaveLength(3)
-    expect(tasty.loadQuoteToken).toHaveBeenCalledTimes(2)
-    FakeUpstreamWebSocket.instances[2]!.close()
     await context.drain()
   })
 
   it('treats any rejection after authorization as terminal', async () => {
     const context = new FakeContext([downstream(['SPY'])])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!
@@ -998,7 +592,7 @@ describe('MarketFeedCore', () => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!
@@ -1015,7 +609,7 @@ describe('MarketFeedCore', () => {
   it('degrades and reconnects instead of dropping malformed upstream envelopes', async () => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!
@@ -1037,7 +631,7 @@ describe('MarketFeedCore', () => {
   it('waits for the layout instead of failing on dxLink\'s own opening config', async () => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!
@@ -1077,7 +671,7 @@ describe('MarketFeedCore', () => {
   it('publishes a quote from its own bid and ask instants, and stays up when unquoted', async () => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!
@@ -1150,7 +744,7 @@ describe('MarketFeedCore', () => {
   ])('names the check that refused %s', async (_name, frame, detail) => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!
@@ -1168,7 +762,7 @@ describe('MarketFeedCore', () => {
   it('validates a whole COMPACT batch before broadcasting any of its rows', async () => {
     const client = downstream(['SPY'])
     const context = new FakeContext([client])
-    new MarketFeedCore(context, liveEnvironment())
+    new MarketFeedCore(context, quoteToken)
     await vi.waitFor(() => expect(FakeUpstreamWebSocket.instances).toHaveLength(1))
 
     const socket = FakeUpstreamWebSocket.instances[0]!

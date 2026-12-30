@@ -3,11 +3,9 @@ import { type BriefArchiveEntry, type BriefPageData, type SymbolPageData, type T
 import { CallerVisibleError } from './caller-visible-error'
 import { listDailyBriefRecords, readAdjacentBriefDates, readDailyBriefOn } from './daily-brief-store'
 import { type AppEnv } from './env'
-import { loadStoredPublicMarketUniverse } from './public-market-universe'
 import { readStoredSymbolDdResearch } from './symbol-dd-research'
 import { readSymbolEvidence } from './symbol-evidence'
-import { brokerApi, loadStoredPublicSymbol } from './tastytrade'
-import { readStoredQuotedSymbols } from './tastytrade-market-store'
+import { brokerApi, loadStoredPublicSymbol, readListedPublicTickers } from './tastytrade'
 import { listThesisSlugs, readThesesForSymbol, readThesisBySlug } from './thesis-store'
 
 /*
@@ -33,19 +31,14 @@ export async function readSymbolPage(env: AppEnv, symbol: string, now = new Date
   const [dd, evidence, research] = await Promise.all([
     readThesesForSymbol(db, stored.ticker.symbol),
     readSymbolEvidence(db, stored.ticker.symbol),
-    readStoredSymbolDdResearch(db, stored.ticker.symbol, {
-      livePrice: stored.ticker.price,
-      now,
-      yearHigh: stored.ticker.yearHigh,
-    }),
+    readStoredSymbolDdResearch(db, stored.ticker.symbol, { now }),
   ])
   return {
     // The store keeps one row per producer; a reader is shown one row per event.
     catalysts: upcomingCatalystsForSymbol(stored.ticker.symbol, stored.catalysts, now),
     evidence,
-    marketState: stored.marketState,
+    readAt: now.toISOString(),
     research,
-    syncedAt: stored.syncedAt,
     theses: dd.theses,
     ticker: stored.ticker,
     watching: dd.watching,
@@ -57,19 +50,16 @@ export async function readThesisPage(env: AppEnv, slug: string, now = new Date()
   const db = database(env)
   const thesis = await readThesisBySlug(db, slug)
   if (!thesis) return null
-  const [stored, spyStored, evidence] = await Promise.all([
-    loadStoredPublicSymbol(env, thesis.symbol).catch(() => null),
-    loadStoredPublicSymbol(env, 'SPY').catch(() => null),
+  const [stored, evidence] = await Promise.all([
+    loadStoredPublicSymbol(env, thesis.symbol).catch(() => undefined),
     readSymbolEvidence(db, thesis.symbol),
   ])
   return {
     catalysts: stored ? upcomingCatalystsForSymbol(thesis.symbol, stored.catalysts, now) : [],
     evidence,
-    marketState: stored?.marketState ?? null,
-    spyPrice: spyStored?.ticker.price ?? null,
-    syncedAt: stored?.syncedAt ?? null,
+    hasSymbolPage: stored !== undefined,
+    readAt: now.toISOString(),
     thesis,
-    ticker: stored?.ticker ?? null,
   }
 }
 
@@ -81,10 +71,9 @@ export async function readThesisPageSlugs(env: AppEnv): Promise<string[]> {
 /** The brief published for one market date with its archive neighbours, or `null` for none. */
 export async function readBriefPage(env: AppEnv, marketDate: string): Promise<BriefPageData | null> {
   const db = database(env)
-  const [brief, adjacent, universe] = await Promise.all([
+  const [brief, adjacent] = await Promise.all([
     readDailyBriefOn(db, marketDate),
     readAdjacentBriefDates(db, marketDate),
-    loadStoredPublicMarketUniverse(env).catch((error) => ({ error })),
   ])
   if (!brief) return null
   const mentioned = [
@@ -92,37 +81,14 @@ export async function readBriefPage(env: AppEnv, marketDate: string): Promise<Br
     ...(brief.watching ?? []).map((entry) => entry.symbol),
     ...(brief.reviewed ?? []).map((review) => review.symbol),
   ]
-  if (!mentioned.length) {
-    return {
-      brief,
-      newerMarketDate: adjacent.newer,
-      olderMarketDate: adjacent.older,
-      symbolsWithPages: [],
-    }
-  }
-  if ('error' in universe) throw universe.error
   return {
     brief,
     newerMarketDate: adjacent.newer,
     olderMarketDate: adjacent.older,
-    symbolsWithPages: await symbolsWithPages(env, universe.symbols, mentioned),
+    symbolsWithPages: mentioned.length
+      ? (await readListedPublicTickers(env, mentioned)).map((ticker) => ticker.symbol)
+      : [],
   }
-}
-
-/**
- * Which of these symbols the stored public snapshot shows (listed in the published universe
- * and holding a stored quote, the same two conditions `loadStoredPublicSymbol` answers a page on).
- */
-async function symbolsWithPages(
-  env: AppEnv,
-  universeSymbols: readonly string[],
-  symbols: readonly string[],
-): Promise<string[]> {
-  const universe = new Set(universeSymbols)
-  const listed = [...new Set(symbols)].filter((symbol) => universe.has(symbol))
-  if (!listed.length) return []
-  const quoted = await readStoredQuotedSymbols(env, listed)
-  return listed.filter((symbol) => quoted.has(symbol))
 }
 
 /** Every published brief's market date, traded names, watched names, and reviewed names, newest first. */
@@ -142,11 +108,11 @@ export async function readBriefArchive(env: AppEnv): Promise<BriefArchiveEntry[]
 
 /**
  * The symbols that have a page: exactly the tickers of the stored public snapshot, in its own
- * (alphabetical, source-neutral) order. A cold store throws rather than answering with an empty
- * list, so the sitemap built from this cannot go out without its symbol pages.
+ * (alphabetical, source-neutral) order. An empty list throws, so the sitemap built from this
+ * cannot go out without its symbol pages.
  */
 export async function readSymbolPageSymbols(env: AppEnv): Promise<string[]> {
   const stored = await brokerApi().loadStoredPublicMarketSnapshot(env)
-  if (!stored) throw new CallerVisibleError('PublicPages:snapshot-unavailable')
+  if (!stored.snapshot.tickers.length) throw new CallerVisibleError('PublicPages:snapshot-unavailable')
   return stored.snapshot.tickers.map((ticker) => ticker.symbol)
 }

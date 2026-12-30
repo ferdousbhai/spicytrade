@@ -5,23 +5,14 @@ import {
   fiftyTwoWeekPosition,
   formatMarketMetric,
   isAfterCashClose,
-  isYearCandleRefreshMinute,
+  isPostCloseMinute,
   issuerName,
   MarketSnapshotSchema,
-  marketSnapshotFromPublic,
-  PublicMarketSnapshotSchema,
   slimPublicSnapshot,
-  slimPublicTicker,
   volatilityVerdict,
-  yearClosesWithLivePrice,
 } from '../src/domain/market'
-import { marketSnapshotFixture } from './fixtures/market'
-import { normalizeTastytradeMarketTicker, tickerFromStoredRecords } from '../src/server/tastytrade-market-normalization'
-
-/** The ticker the live snapshot path builds, without the stored records it persists beside it. */
-function liveTicker(...args: Parameters<typeof normalizeTastytradeMarketTicker>) {
-  return normalizeTastytradeMarketTicker(...args).ticker
-}
+import { normalizeTastytradeMarketQuote } from '../src/server/tastytrade-market-normalization'
+import { marketSnapshotFixture, marketTickersFixture } from './fixtures/market'
 
 describe('ticker metric presentation', () => {
   it('formats market metrics with at most one decimal place', () => {
@@ -114,29 +105,23 @@ describe('ticker metric presentation', () => {
 })
 
 describe('snapshot contract', () => {
-  it('validates a complete tastytrade snapshot', () => {
-    expect(MarketSnapshotSchema.parse(marketSnapshotFixture()).tickers.length).toBeGreaterThan(3)
-    expect(() => MarketSnapshotSchema.parse({ ...marketSnapshotFixture(), watchlists: [] })).toThrow()
-  })
-
-  it('admits only the public watchlist kind on the public wire and rejects unknown fields; marketSnapshotFromPublic round-trips tickers', () => {
-    const owner = marketSnapshotFixture()
-    const publicValue = {
-      ...owner,
-      watchlists: [{ ...owner.watchlists[0]!, kind: 'public' as const }],
+  it('names each symbol and refuses anything that moves', () => {
+    const snapshot = marketSnapshotFixture()
+    expect(MarketSnapshotSchema.parse(snapshot)).toEqual(snapshot)
+    // One priced row condemns the snapshot: the wire is public and quotes are not.
+    expect(() => MarketSnapshotSchema.parse({ ...snapshot, tickers: marketTickersFixture })).toThrow()
+    for (const field of ['price', 'ivRank', 'marketCap', 'yearHigh']) {
+      expect(() => MarketSnapshotSchema.parse({
+        ...snapshot, tickers: [{ ...snapshot.tickers[0]!, [field]: 1 }],
+      })).toThrow()
     }
-
-    expect(PublicMarketSnapshotSchema.parse(publicValue).tickers[0]).toEqual(owner.tickers[0])
-    expect(() => PublicMarketSnapshotSchema.parse(owner)).toThrow()
-    // Derived from the owner schema, the public one still refuses a field it does not name.
-    expect(() => PublicMarketSnapshotSchema.parse({ ...publicValue, accountNumber: 'owner-only' })).toThrow()
-    expect(marketSnapshotFromPublic(publicValue).tickers).toEqual(owner.tickers)
+    expect(() => MarketSnapshotSchema.parse({ ...snapshot, accountNumber: 'owner-only' })).toThrow()
   })
 })
 
 describe('tastytrade normalization', () => {
   it('preserves present optional volatility observations without plausibility caps', () => {
-    const ticker = liveTicker('BE', {
+    const ticker = normalizeTastytradeMarketQuote('BE', {
       symbol: 'BE',
       'historical-volatility-30-day': '0',
       'implied-volatility-index': '0.18',
@@ -157,7 +142,7 @@ describe('tastytrade normalization', () => {
   })
 
   it('keeps the provider term observation without an arbitrary volatility ceiling', () => {
-    const ticker = liveTicker('BE', {
+    const ticker = normalizeTastytradeMarketQuote('BE', {
       symbol: 'BE', 'implied-volatility-index': '0.18',
       'implied-volatility-index-rank': '0.25', 'implied-volatility-percentile': '0.3',
       'liquidity-rating': '5',
@@ -178,7 +163,7 @@ describe('tastytrade normalization', () => {
       symbol: 'NVDA', mark: '128.5', 'previous-close': '127.53',
       'updated-at': '2026-12-14T21:06:00.000Z',
     }
-    const rolled = liveTicker('NVDA', {
+    const rolled = normalizeTastytradeMarketQuote('NVDA', {
       symbol: 'NVDA',
       'option-expiration-implied-volatilities': [
         { 'expiration-date': '2026-12-11T21:00:00Z', 'implied-volatility': '3.08', 'option-chain-type': 'Standard' },
@@ -194,7 +179,7 @@ describe('tastytrade normalization', () => {
       frontIv: 76.7,
     })
 
-    const staleOnly = liveTicker('NVDA', {
+    const staleOnly = normalizeTastytradeMarketQuote('NVDA', {
       symbol: 'NVDA',
       'option-expiration-implied-volatilities': [
         { 'expiration-date': '2026-12-11T21:00:00Z', 'implied-volatility': '3.08', 'option-chain-type': 'Standard' },
@@ -205,7 +190,7 @@ describe('tastytrade normalization', () => {
     expect(staleOnly.ivTermStructure).toBeUndefined()
   })
 
-  it('rejects incomplete live ticker facts instead of filling estimates', () => {
+  it('rejects incomplete quote facts instead of filling estimates', () => {
     const quote = {
       symbol: 'SPY', mark: '700', 'previous-close': '695',
       volume: '12345678',
@@ -216,28 +201,21 @@ describe('tastytrade normalization', () => {
       'implied-volatility-index-rank': '0.25', 'implied-volatility-percentile': '0.3',
       'liquidity-rating': '5', 'market-cap': '900000000000',
     }
-    expect(liveTicker('SPY', metrics, quote)).toMatchObject({
+    expect(normalizeTastytradeMarketQuote('SPY', metrics, quote)).toMatchObject({
       symbol: 'SPY', price: 700, ivIndex: 18, ivRank: 25, ivPercentile: 30,
       marketCap: 900_000_000_000, volume: 12_345_678,
       updatedAt: '2026-08-13T13:31:00.000Z',
       change: 5, changePercent: expect.closeTo(0.7194244604),
     })
-    expect(liveTicker('SPY', { ...metrics, 'market-cap': '0' }, quote).marketCap)
+    expect(normalizeTastytradeMarketQuote('SPY', { ...metrics, 'market-cap': '0' }, quote).marketCap)
       .toBeUndefined()
-    expect(liveTicker('SPCX', metrics, quote, {
-      symbol: 'SPCX', description: 'SpaceX Corporation',
-    })).toMatchObject({ assetType: undefined, name: 'SpaceX Corporation' })
-    expect(liveTicker('SPCX', metrics, quote, {
-      symbol: 'SPCX', description: 'SpaceX Corporation', 'is-etf': false, 'is-index': false,
-    }).assetType).toBe('stock')
-    expect(liveTicker('SPY', metrics, {
+    expect(normalizeTastytradeMarketQuote('SPY', metrics, {
       symbol: 'SPY', mark: '700', prevDayClose: '695',
       updatedAt: '2026-08-13T13:31:00.000Z',
     }).change).toBe(5)
-    expect(() => liveTicker('SPY', undefined, quote)).toThrow('missing-metrics')
-    expect(() => liveTicker('SPY', metrics, { ...quote, 'updated-at': undefined }))
+    expect(() => normalizeTastytradeMarketQuote('SPY', metrics, { ...quote, 'updated-at': undefined }))
       .toThrow('invalid-updated-at')
-    expect(liveTicker('SPY', {
+    expect(normalizeTastytradeMarketQuote('SPY', {
       symbol: 'SPY',
       'implied-volatility-index': null,
       'implied-volatility-percentile': null,
@@ -249,18 +227,8 @@ describe('tastytrade normalization', () => {
       ivRank: undefined,
       liquidity: undefined,
     })
-    expect(() => liveTicker('SPY', metrics, { ...quote, volume: 'many' }))
+    expect(() => normalizeTastytradeMarketQuote('SPY', metrics, { ...quote, volume: 'many' }))
       .toThrow('invalid-volume')
-  })
-
-  it('reads lendability from the catalog on the live path, as the stored path does', () => {
-    const instrument = { symbol: 'SPY', description: 'SPDR S&P 500 ETF', lendability: 'Easy To Borrow', 'is-etf': true }
-    const live = normalizeTastytradeMarketTicker('SPY', { symbol: 'SPY', lendability: 'Locate Required' }, {
-      symbol: 'SPY', mark: '700', 'previous-close': '695', 'updated-at': '2026-08-13T13:31:00.000Z',
-    }, instrument)
-    const stored = tickerFromStoredRecords('SPY', live.metricRecord, live.quoteRecord, instrument)
-    expect(live.ticker.lendability).toBe('Easy To Borrow')
-    expect(stored.lendability).toBe(live.ticker.lendability)
   })
 
   it('keeps a 52-week range whose high equals its low and refuses only an inverted one', () => {
@@ -269,15 +237,15 @@ describe('tastytrade normalization', () => {
       'updated-at': '2026-08-13T13:31:00.000Z',
       'year-high-price': '10', 'year-low-price': '10',
     }
-    const ticker = liveTicker('FLAT', { symbol: 'FLAT' }, quote)
+    const ticker = normalizeTastytradeMarketQuote('FLAT', { symbol: 'FLAT' }, quote)
     expect(ticker).toMatchObject({ yearHigh: 10, yearLow: 10 })
     expect(fiftyTwoWeekPosition(ticker)).toBeUndefined()
-    expect(() => liveTicker('FLAT', { symbol: 'FLAT' }, { ...quote, 'year-low-price': '11' }))
+    expect(() => normalizeTastytradeMarketQuote('FLAT', { symbol: 'FLAT' }, { ...quote, 'year-low-price': '11' }))
       .toThrow('invalid-year-range')
   })
 
-  it('normalizes optional volatility, instrument, borrow, and 52-week enrichment', () => {
-    const ticker = liveTicker('SPY', {
+  it('normalizes optional volatility and 52-week enrichment', () => {
+    const ticker = normalizeTastytradeMarketQuote('SPY', {
       symbol: 'SPY',
       'historical-volatility-30-day': '14',
       'implied-volatility-index': '0.18',
@@ -295,13 +263,9 @@ describe('tastytrade normalization', () => {
       symbol: 'SPY', mark: '700', 'previous-close': '695',
       'updated-at': '2026-08-13T13:31:00.000Z',
       'year-high-price': '710', 'year-low-price': '480',
-    }, {
-      symbol: 'SPY', description: 'SPDR S&P 500 ETF',
-      lendability: 'Easy To Borrow', 'is-etf': true,
     })
 
     expect(ticker).toMatchObject({
-      assetType: 'etf',
       historicalVolatility30Day: 14,
       ivHistoricalVolatility30DayDifference: 4,
       ivIndex5DayChange: -2,
@@ -309,24 +273,22 @@ describe('tastytrade normalization', () => {
         frontExpiration: '2026-09-04', frontIv: 21,
         backExpiration: '2026-09-11', backIv: 19,
       },
-      lendability: 'Easy To Borrow',
-      name: 'SPDR S&P 500 ETF',
       yearHigh: 710,
       yearLow: 480,
     })
   })
 })
 
-describe('the post-close year-candle refresh schedule', () => {
+describe('the post-close refresh schedule', () => {
   it('is 16:30 America/New_York on a weekday, in either DST offset', () => {
-    expect(isYearCandleRefreshMinute(new Date('2026-09-16T20:30:00.000Z'))).toBe(true)
-    expect(isYearCandleRefreshMinute(new Date('2026-09-16T21:30:00.000Z'))).toBe(false)
-    expect(isYearCandleRefreshMinute(new Date('2026-01-14T21:30:00.000Z'))).toBe(true)
-    expect(isYearCandleRefreshMinute(new Date('2026-01-14T20:30:00.000Z'))).toBe(false)
+    expect(isPostCloseMinute(new Date('2026-09-16T20:30:00.000Z'))).toBe(true)
+    expect(isPostCloseMinute(new Date('2026-09-16T21:30:00.000Z'))).toBe(false)
+    expect(isPostCloseMinute(new Date('2026-01-14T21:30:00.000Z'))).toBe(true)
+    expect(isPostCloseMinute(new Date('2026-01-14T20:30:00.000Z'))).toBe(false)
   })
 
   it('does not treat a weekend 16:30 as a scheduled refresh', () => {
-    expect(isYearCandleRefreshMinute(new Date('2026-09-19T20:30:00.000Z'))).toBe(false)
+    expect(isPostCloseMinute(new Date('2026-09-19T20:30:00.000Z'))).toBe(false)
   })
 
   it('distinguishes pre-close from post-close eastern times', () => {
@@ -337,50 +299,11 @@ describe('the post-close year-candle refresh schedule', () => {
     expect(isAfterCashClose(new Date('2026-09-19T14:00:00.000Z'))).toBe(true)
   })
 
-  it('aligns cached year closes with the live quote date and price', () => {
-    expect(yearClosesWithLivePrice([100, 110], '2026-12-16', 135.77, '2026-12-18T14:30:00.000Z'))
-      .toEqual([100, 110, 135.77])
-    expect(yearClosesWithLivePrice([100, 110], '2026-12-18', 112.5, '2026-12-18T22:15:00.000Z'))
-      .toEqual([100, 112.5])
-    expect(yearClosesWithLivePrice([100, 110], '2026-12-18', 105, '2026-12-17T20:00:00.000Z'))
-      .toEqual([100, 110])
-    expect(yearClosesWithLivePrice(undefined, '2026-12-18', 135.77, '2026-12-18T14:30:00.000Z'))
-      .toBeUndefined()
-  })
 })
 
 describe('public snapshot wire', () => {
-  it('drops null earnings dates and keeps populated ones', () => {
-    const empty = slimPublicTicker({
-      symbol: 'SPY',
-      name: 'SPDR S&P 500 ETF',
-      price: 1,
-      change: 0,
-      changePercent: 0,
-      earningsDate: null,
-      updatedAt: '2026-09-16T13:30:00.000Z',
-    })
-    expect(empty).not.toHaveProperty('earningsDate')
-
-    const populated = slimPublicTicker({
-      symbol: 'NVDA',
-      name: 'NVIDIA',
-      price: 1,
-      change: 0,
-      changePercent: 0,
-      earningsDate: '2026-11-18',
-      updatedAt: '2026-09-16T13:30:00.000Z',
-    })
-    expect(populated).toEqual(expect.objectContaining({
-      earningsDate: '2026-11-18',
-    }))
-  })
-
   it('ships the catalyst calendar without description or source', () => {
-    const snapshot = PublicMarketSnapshotSchema.parse(slimPublicSnapshot({
-      ...marketSnapshotFixture(),
-      watchlists: [{ id: 'public-options-watch', kind: 'public', name: 'Options Watch', symbols: ['NVDA'] }],
-    }))
+    const snapshot = MarketSnapshotSchema.parse(slimPublicSnapshot(marketSnapshotFixture()))
     expect(snapshot.catalysts[0]).toEqual(snapshotCatalyst(marketSnapshotFixture().catalysts[0]!))
     expect(snapshot.catalysts[0]).not.toHaveProperty('description')
     expect(snapshot.catalysts[0]).not.toHaveProperty('source')

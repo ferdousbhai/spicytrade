@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { SignOut } from './icons'
+import { Plug, SignOut } from './icons'
 
 import { useLiveFeedIndicator } from '../data/live-market'
+import { disconnectTastytrade, useConnectionAction, useTastytradeConnected } from '../data/member-quotes'
 import { type MarketState } from '../domain/market'
 
 import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
@@ -147,7 +148,7 @@ export function liveFeedSourceLabel(source: 'live' | 'snapshot'): LiveFeedSource
   if (source === 'live') {
     return { label: 'Live', title: 'Live quotes from the dxLink feed' }
   }
-  return { label: 'Snapshot', title: 'Last stored print; live feed is off' }
+  return { label: 'Snapshot', title: 'Last quotes read; live feed is off' }
 }
 
 /**
@@ -158,6 +159,8 @@ export function liveFeedSourceLabel(source: 'live' | 'snapshot'): LiveFeedSource
  */
 function ViewerMenu({ viewerImage, viewerName }: { viewerImage?: string; viewerName: string }) {
   const [phase, setPhase] = useState<'idle' | 'signing-out' | 'failed'>('idle')
+  const connected = useTastytradeConnected()
+  const disconnect = useConnectionAction(disconnectTastytrade)
   const signOut = async () => {
     setPhase('signing-out')
     try {
@@ -185,6 +188,12 @@ function ViewerMenu({ viewerImage, viewerName }: { viewerImage?: string; viewerN
           <DropdownMenuLabel>Signed in as <strong className="viewer-menu-name">{viewerName}</strong></DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        {connected && (
+          <DropdownMenuItem closeOnClick={false} disabled={disconnect.phase === 'working'} onClick={disconnect.run}>
+            <Plug aria-hidden="true" size={14} />
+            {disconnect.phase === 'failed' ? 'Disconnect failed. Try again' : 'Disconnect tastytrade'}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem closeOnClick={false} disabled={phase === 'signing-out'} onClick={() => void signOut()}>
           <SignOut aria-hidden="true" size={14} />
           {phase === 'signing-out' ? 'Signing out…' : phase === 'failed' ? 'Sign out failed. Try again' : 'Sign out'}
@@ -199,6 +208,7 @@ export function TopBar({
   marketClosesAt,
   marketOpensAt,
   marketState,
+  quotesConnected,
   viewerImage,
   viewerName,
 }: {
@@ -206,6 +216,7 @@ export function TopBar({
   marketClosesAt?: string
   marketOpensAt?: string
   marketState?: MarketState
+  quotesConnected: boolean
   viewerImage?: string
   viewerName?: string
 }) {
@@ -255,13 +266,13 @@ export function TopBar({
                 {status.detail}
               </TooltipContent>
             </Tooltip>
-            <span
+            {quotesConnected && <span
               className="quote-source"
               data-live={source === 'live' ? 'true' : undefined}
               title={feed.title}
             >
               {feed.label}
-            </span>
+            </span>}
           </div>
         )}
         {/* The age matters while quotes move; outside the session each reading's own age is stated on the card that shows it. */}

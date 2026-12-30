@@ -5,14 +5,15 @@ import { Gauge, Newspaper, Plug, Tag } from './icons'
 import { Alert, AlertDescription, AlertTitle } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader } from '#/components/ui/empty'
-import { selectLiveMarketSymbols, type SnapshotAudience } from '../data/collections'
+import { defaultMarketSymbol, selectLiveMarketSymbols } from '../data/collections'
 import { type DailyBrief } from '../domain/brief'
 import { type Catalyst } from '../domain/catalyst'
-import { mostActiveSymbol, type PublicSymbolLookup, type Ticker, type Watchlist } from '../domain/market'
+import { type PublicSymbolLookup, type PublicTicker, type Ticker } from '../domain/market'
 import { type PublicThesesResponse } from '../domain/thesis'
 import { useLiveMarket } from '../data/live-market'
 import { useTheses } from '../data/theses'
-import { useAudienceMarket } from '../data/use-audience-market'
+import { useMemberQuotes } from '../data/member-quotes'
+import { useMarket } from '../data/use-market'
 import { useWorkspaceFavorites } from '../data/use-workspace-favorites'
 import { hasWebMcpRegistry } from '../lib/webmcp'
 import { type Viewer, useViewer } from './auth-gate'
@@ -23,6 +24,7 @@ import type { AppView, WebMcpWorkspace } from './webmcp-tools'
 /** Where the application itself lives: `/` redirects here, and a symbol chosen anywhere lands here. */
 const WATCH_PATH = '/watch'
 const EMPTY_CATALYSTS: readonly Catalyst[] = []
+const EMPTY_TICKERS: readonly PublicTicker[] = []
 
 /**
  * Everything the three views share, computed once by the layout route and handed down. The
@@ -32,14 +34,15 @@ const EMPTY_CATALYSTS: readonly Catalyst[] = []
  * every tab change.
  */
 type Workspace = {
-  activeWatchlist?: Watchlist
   authError?: string
   bootstrapComplete: boolean
   brief?: DailyBrief
   catalysts: readonly Catalyst[]
   chooseSymbol: (symbol: string, lookup?: PublicSymbolLookup) => void
   favorites: ReturnType<typeof useWorkspaceFavorites>
-  owner: boolean
+  /** Whether this browser holds a tastytrade login, the only source of quotes. */
+  connected: boolean
+  quotesFailed: boolean
   selected?: Ticker
   selectionError?: string
   snapshotReady: boolean
@@ -81,22 +84,16 @@ function useLazyWebMcpTools(workspace: WebMcpWorkspace) {
 export function SpiceApp() {
   const auth = useViewer()
   const viewer: Viewer | null = auth.phase === 'ready' ? auth.user : null
-  const owner = viewer?.role === 'owner'
-  // The audience stays unknown until the session check answers. Booting the public surface on
-  // a guess discarded the owner's stored snapshot on every refresh: the record belongs to one
-  // audience, and restoring for the other throws it away, so a page that already had the
-  // market on disk went blank and fetched it again, twice.
-  const audience: SnapshotAudience | undefined = auth.phase === 'ready' ? (owner ? 'owner' : 'public') : undefined
   const authError = auth.phase === 'error' ? auth.message : undefined
   const router = useRouter()
   const matchRoute = useMatchRoute()
-  const market = useAudienceMarket(audience)
+  const market = useMarket()
   const thesesRead = useTheses()
-  const { chooseSymbol: saveSelectedSymbol, preference, snapshot, tickers } = market
+  const { chooseSymbol: saveSelectedSymbol, preference, snapshot } = market
+  const { connected, failed: quotesFailed, tickers } = useMemberQuotes(snapshot?.tickers ?? EMPTY_TICKERS)
   const favorites = useWorkspaceFavorites(viewer?.id, preference)
   const snapshotReady = Boolean(snapshot)
-  const activeWatchlist = snapshot?.watchlists[0]
-  const fallbackSymbol = mostActiveSymbol(tickers, activeWatchlist?.symbols)
+  const fallbackSymbol = snapshot && defaultMarketSymbol(snapshot)
   const selected = tickers.find((ticker) => ticker.symbol === preference?.selectedSymbol)
     ?? tickers.find((ticker) => ticker.symbol === fallbackSymbol)
   // Favorites stream in the table's default order (volume, busiest first), so when there are more
@@ -108,11 +105,10 @@ export function SpiceApp() {
     return selectLiveMarketSymbols(
       selected?.symbol,
       pinnedByVolume,
-      activeWatchlist?.symbols ?? [],
-      tickers.map((ticker) => ticker.symbol),
+      tickers.flatMap((ticker) => (ticker.price === undefined ? [] : [ticker.symbol])),
     )
-  }, [activeWatchlist?.symbols, favorites.pinnedSymbols, selected?.symbol, tickers])
-  useLiveMarket(streamSymbols, snapshotReady ? audience : undefined)
+  }, [favorites.pinnedSymbols, selected?.symbol, tickers])
+  useLiveMarket(streamSymbols, connected)
   const collectionFailed = market.collectionFailed || favorites.collectionFailed
   // Reconnect is the feed healing itself. The top bar says Live or Snapshot; a banner
   // for the in-between states would flash on every tab wake.
@@ -120,15 +116,10 @@ export function SpiceApp() {
     collectionFailed ? 'Browser storage failed; reload the page.' : undefined,
     market.warning,
   ].filter((warning): warning is string => Boolean(warning)).join(' ') || undefined
-  // Live ticks move a ticker's own instant past the snapshot's, so the freshest reading in
-  // hand is what the reader is actually looking at.
-  const lastUpdatedAt = useMemo(() => {
-    let latest = snapshot?.syncedAt
-    for (const ticker of tickers) {
-      if (ticker.updatedAt && (!latest || ticker.updatedAt > latest)) latest = ticker.updatedAt
-    }
-    return latest
-  }, [snapshot?.syncedAt, tickers])
+  // The freshest quote in hand is what the reader is looking at; without quotes nothing is dated.
+  const lastUpdatedAt = useMemo(() => tickers.reduce<string | undefined>((latest, { updatedAt }) => (
+    updatedAt && (!latest || updatedAt > latest) ? updatedAt : latest
+  ), undefined), [tickers])
 
   // Stable row callbacks keep the memoized market rows from re-rendering on every
   // workspace render. The selection itself stays in the market preference, not the URL; this
@@ -141,14 +132,14 @@ export function SpiceApp() {
 
   const catalysts = snapshot?.catalysts ?? EMPTY_CATALYSTS
   const workspace = useMemo<Workspace>(() => ({
-    activeWatchlist,
     authError,
     bootstrapComplete: market.bootstrapComplete,
     brief: snapshot?.brief,
     catalysts,
     chooseSymbol,
+    connected,
     favorites,
-    owner,
+    quotesFailed,
     selected,
     selectionError: market.selectionError,
     snapshotReady,
@@ -156,14 +147,14 @@ export function SpiceApp() {
     tickers,
     viewer,
   }), [
-    activeWatchlist,
     authError,
     catalysts,
     chooseSymbol,
+    connected,
     favorites,
     market.bootstrapComplete,
     market.selectionError,
-    owner,
+    quotesFailed,
     selected,
     snapshot?.brief,
     snapshotReady,
@@ -198,6 +189,7 @@ export function SpiceApp() {
           marketClosesAt={snapshot?.marketClosesAt}
           marketOpensAt={snapshot?.marketOpensAt}
           marketState={snapshot?.marketState}
+          quotesConnected={connected}
           viewerImage={viewer?.image}
           viewerName={viewer?.name}
         />
@@ -241,12 +233,7 @@ function PrimaryLink({ icon, label, to }: { icon: ReactNode; label: string; to: 
   )
 }
 
-/**
- * A failed session check never names an audience, so nothing bootstraps and no sync is ever
- * attempted. Saying so, on every market-reading view, not only on Connect, is what keeps the
- * reader off a spinner that cannot end. The audience is still not guessed: restoring for the
- * wrong one would discard the stored snapshot.
- */
+/** What a market-reading view shows until the snapshot arrives, and whether the session check failed. */
 export function SnapshotPending({ skeleton }: { skeleton: ReactNode }) {
   const { authError, bootstrapComplete, snapshotReady } = useWorkspace()
   return (
@@ -258,7 +245,7 @@ export function SnapshotPending({ skeleton }: { skeleton: ReactNode }) {
           <Button onClick={() => window.location.reload()} size="sm" type="button" variant="outline">Try again</Button>
         </Alert>
       )}
-      {!snapshotReady && !authError && (bootstrapComplete
+      {!snapshotReady && (bootstrapComplete
         ? <SnapshotUnavailable />
         : skeleton)}
     </>

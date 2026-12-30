@@ -1,39 +1,29 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { PublicMarketSnapshotSchema } from '../src/domain/market'
+import { MarketSnapshotSchema } from '../src/domain/market'
 import { isWatchDocument, readPublicSnapshotForDocument, renderWatchSummary, SUMMARY_TIMEOUT_MS } from '../src/server/watch-summary'
 import { marketSnapshotFixture } from './fixtures/market'
 
 const fixture = marketSnapshotFixture()
-const [first, second] = fixture.tickers
-const snapshot = PublicMarketSnapshotSchema.parse({
+const snapshot = MarketSnapshotSchema.parse({
   ...fixture,
   marketState: 'closed',
   syncedAt: '2026-10-15T08:12:59.466Z',
-  watchlists: [{ id: 'public', kind: 'public', name: 'Options Watch', symbols: [] }],
-  tickers: [
-    { ...first, changePercent: 0.5089, ivRank: 24.5881, name: 'American Airlines <Group>', price: 11.85, symbol: 'AAL' },
-    { ...second, changePercent: -1.2, ivRank: undefined, price: 250, symbol: 'AAPL' },
-  ],
+  tickers: [{ name: 'American Airlines <Group>', symbol: 'AAL' }, { name: 'Apple', symbol: 'AAPL' }],
 })
 
 describe('watch summary', () => {
-  it('renders market state, update time and ticker rows from the public snapshot', () => {
+  it('renders market state, update time and names from the public snapshot', () => {
     const html = renderWatchSummary(snapshot)
     expect(html).toContain('Market closed · updated <time datetime="2026-10-15T08:12:59.466Z">')
-    expect(html).toContain('<th scope="row"><a href="/options/AAL">AAL</a></th>')
-    expect(html).toContain('$11.85</td><td>+0.51%</td><td>24.6</td>')
-    expect(html).toContain('-1.20%</td><td>—</td>')
-    expect(html).toContain('Showing 2 of 2 symbols')
+    expect(html).toContain('<th scope="row"><a href="/options/AAL">AAL</a></th><td>American Airlines &lt;Group&gt;</td>')
+    // The summary is the most public surface there is: names only, never a figure.
+    expect(html).not.toMatch(/\$|%/)
   })
 
   it('links a share-class symbol to its page with the slash percent-encoded', () => {
-    const shareClass = PublicMarketSnapshotSchema.parse({ ...snapshot, tickers: [{ ...snapshot.tickers[0], symbol: 'BRK/B' }] })
+    const shareClass = MarketSnapshotSchema.parse({ ...snapshot, tickers: [{ ...snapshot.tickers[0], symbol: 'BRK/B' }] })
     expect(renderWatchSummary(shareClass)).toContain('<a href="/options/BRK%2FB">BRK/B</a>')
-  })
-
-  it('escapes provider text', () => {
-    expect(renderWatchSummary(snapshot)).toContain('American Airlines &lt;Group&gt;')
   })
 
   it('applies to the watch document only', () => {

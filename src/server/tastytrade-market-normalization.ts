@@ -1,11 +1,6 @@
-import { z } from 'zod'
-
 import { EquitySymbolSchema, type InstrumentCatalogItem } from '../domain/instrument'
 import { isValidIsoDate } from '../domain/iso-date'
-import {
-  type MarketSnapshot,
-  type Ticker,
-} from '../domain/market'
+import { type MarketQuote, type MarketSnapshot, type PublicTicker } from '../domain/market'
 import {
   envelopeRows,
   jsonNumber,
@@ -16,11 +11,6 @@ import {
   type JsonValue,
 } from '../domain/json-payload'
 import { marketDate } from '../domain/catalyst'
-import { earningsDateFromMetric } from './catalysts'
-import {
-  type TastytradeMarketMetricRecord,
-  type TastytradeMarketQuoteRecord,
-} from './tastytrade-market-store'
 import { CallerVisibleError } from './caller-visible-error'
 
 function numeric(value: JsonValue, field: string): number {
@@ -69,13 +59,6 @@ function optionalText(value: JsonValue, field: string): string | undefined {
   return parsed
 }
 
-function optionalBoolean(value: JsonValue, field: string): boolean | undefined {
-  if (unreported(value)) return undefined
-  const parsed = z.boolean().safeParse(value)
-  if (!parsed.success) throw new CallerVisibleError(`TastytradeSnapshot:invalid-${field}`)
-  return parsed.data
-}
-
 /*
  * tastytrade market metrics mix two units, established from production D1 rows
  * rather than documentation: `implied-volatility-index`, its rank, percentile,
@@ -111,22 +94,6 @@ function projected(value: number): number {
   return Math.round(value * scale) / scale
 }
 
-/**
- * The same rounding for a value on its way back out of the store.
- *
- * Applied only to the figures `percentagePoints` produced before they were written -- IV rank,
- * percentile, index, its five-day change and the term IVs -- so storage only delays the
- * publication of the same digits. A figure stored as the provider reported it (30-day HV, the
- * IV-HV difference, liquidity) is never rounded here, or the stored read would publish digits
- * the live read does not. For the converted figures, a row written before that rounding
- * existed keeps `18.371153200000002` until its symbol next reaches the provider, which outside
- * market hours is deliberately a long time. Rounding again here is a no-op on a row written
- * since, and cleans one written before.
- */
-function projectedMetric(value: number | undefined): number | undefined {
-  return value === undefined ? undefined : projected(value)
-}
-
 function percentagePoints(value: JsonValue, field: string): number {
   return projected(numeric(value, field) * 100)
 }
@@ -140,7 +107,7 @@ function optionTermStructure(
   metrics: JsonObject,
   symbol: string,
   observationDay: string,
-): Ticker['ivTermStructure'] {
+): MarketQuote['ivTermStructure'] {
   const value = metrics['option-expiration-implied-volatilities'] ?? metrics.optionExpirationImpliedVolatilities
   if (unreported(value)) return undefined
   if (!Array.isArray(value)) throw new CallerVisibleError(`TastytradeSnapshot:invalid-option-term-structure:${symbol}`)
@@ -187,16 +154,6 @@ function optionTermStructure(
   } : undefined
 }
 
-function assetType(instrument: JsonObject | undefined): Ticker['assetType'] {
-  if (!instrument) return undefined
-  const isIndex = optionalBoolean(instrument['is-index'] ?? instrument.isIndex, 'is-index')
-  const isEtf = optionalBoolean(instrument['is-etf'] ?? instrument.isEtf, 'is-etf')
-  if (isIndex && isEtf) throw new CallerVisibleError('TastytradeSnapshot:conflicting-asset-type')
-  if (isIndex) return 'index'
-  if (isEtf) return 'etf'
-  return isIndex === false && isEtf === false ? 'stock' : undefined
-}
-
 export function strictTastytradeRows(payload: JsonValue, label: string): JsonObject[] {
   const candidate = envelopeRows(payload)
   const rows = candidate && JsonObjectArraySchema.safeParse(candidate).data
@@ -227,20 +184,7 @@ export function tastytradeRowsByRequestedSymbol(
   return bySymbol
 }
 
-type NormalizedTastytradeMarketTicker = {
-  metricRecord: TastytradeMarketMetricRecord
-  quoteRecord: TastytradeMarketQuoteRecord
-  ticker: Ticker
-}
-
-export function normalizeTastytradeMarketTicker(
-  symbol: string,
-  metrics: JsonObject | undefined,
-  quote: JsonObject | undefined,
-  instrument?: JsonObject,
-): NormalizedTastytradeMarketTicker {
-  if (!metrics) throw new CallerVisibleError(`TastytradeSnapshot:missing-metrics:${symbol}`)
-  if (!quote) throw new CallerVisibleError(`TastytradeSnapshot:missing-quote:${symbol}`)
+export function normalizeTastytradeMarketQuote(symbol: string, metrics: JsonObject, quote: JsonObject): MarketQuote {
   const price = positive(quote.mark ?? quote['mark-price'] ?? quote.last ?? quote['last-price'] ?? quote.close, 'price')
   const previousClose = positive(
     quote.prevClose
@@ -284,10 +228,6 @@ export function normalizeTastytradeMarketTicker(
   const quoteTime = Date.parse(quoteUpdatedAt ?? '')
   if (!Number.isFinite(quoteTime)) throw new CallerVisibleError('TastytradeSnapshot:invalid-updated-at')
   const updatedAt = new Date(quoteTime).toISOString()
-  // Borrow status is read from the instrument catalog alone, as the stored read reads it: the
-  // metrics table keeps no lendability, so preferring the metrics value here showed a live
-  // reader a status the stored snapshot of the same name could not.
-  const lendability = optionalText(instrument?.lendability, 'lendability')
   const ivIndex5DayChange = optionalPercentagePoints(
     metrics['implied-volatility-index-5-day-change'] ?? metrics.impliedVolatilityIndex5DayChange,
     'implied-volatility-index-5-day-change',
@@ -313,130 +253,36 @@ export function normalizeTastytradeMarketTicker(
   const metricsDay = metricsUpdatedAt === undefined ? quoteDay : marketDate(new Date(metricsUpdatedAt))
   const observationDay = quoteDay >= metricsDay ? quoteDay : metricsDay
   const ivTermStructure = optionTermStructure(metrics, symbol, observationDay)
-  const earningsDate = earningsDateFromMetric(metrics)
-  const metricRecord: TastytradeMarketMetricRecord = {
-    // The same upcoming, provider-visible date the live ticker carries. Storing the raw
-    // reported value instead let a stored read show an earnings date the live path filtered
-    // out, so the two read models are written from one derivation. Every other field the two
-    // share comes from one source too; lendability, which neither record stores, is the
-    // catalog's in both.
-    earningsDate,
-    historicalVolatility30Day,
-    ivHistoricalVolatility30DayDifference,
-    ivIndex,
-    ivIndex5DayChange,
-    ivPercentile,
-    ivRank,
-    ivTermStructure,
-    liquidity,
-    marketCap,
-    providerUpdatedAt: metricsUpdatedAt,
-    symbol,
-  }
-  const quoteRecord: TastytradeMarketQuoteRecord = {
-    previousClose,
-    price,
-    providerUpdatedAt: updatedAt,
-    symbol,
-    volume,
-    yearHigh,
-    yearLow,
-  }
-  return { metricRecord, quoteRecord, ticker: {
-    symbol,
-    name: optionalText(
-      instrument?.description ?? instrument?.['short-description'] ?? quote.description,
-      'instrument-name',
-    ) ?? symbol,
-    assetType: assetType(instrument),
-    lendability,
-    marketCap,
-    price,
+  return {
     change,
     changePercent,
-    ivRank,
-    ivPercentile,
-    ivIndex,
-    ivIndex5DayChange,
     historicalVolatility30Day,
     ivHistoricalVolatility30DayDifference,
+    ivIndex,
+    ivIndex5DayChange,
+    ivPercentile,
+    ivRank,
     ivTermStructure,
     liquidity,
+    marketCap,
+    metricsUpdatedAt,
+    price,
+    symbol,
+    updatedAt,
     volume,
     yearHigh,
     yearLow,
-    earningsDate,
-    updatedAt,
-    metricsUpdatedAt,
-  } }
-}
-
-/**
- * Rebuild the UI read model from what the store already holds, so a visitor can be served a
- * snapshot without any call reaching the provider. The stored records are the normalized facts
- * `normalizeTastytradeMarketTicker` produced, so this re-derives only what the tables do not
- * carry: the instrument identity, and the move against the previous close.
- */
-export function tickerFromStoredRecords(
-  symbol: string,
-  metric: TastytradeMarketMetricRecord | undefined,
-  quote: TastytradeMarketQuoteRecord,
-  instrument?: JsonObject,
-  yearAgoClose?: number,
-  now = new Date(),
-): Ticker {
-  const change = projected(quote.price - quote.previousClose)
-  const today = marketDate(now)
-  return {
-    symbol,
-    name: optionalText(
-      instrument?.description ?? instrument?.['short-description'],
-      'instrument-name',
-    ) ?? symbol,
-    assetType: assetType(instrument),
-    lendability: optionalText(instrument?.lendability, 'lendability'),
-    marketCap: metric?.marketCap,
-    price: quote.price,
-    change,
-    changePercent: projected((change / quote.previousClose) * 100),
-    yearAgoClose,
-    ivRank: projectedMetric(metric?.ivRank),
-    ivPercentile: projectedMetric(metric?.ivPercentile),
-    ivIndex: projectedMetric(metric?.ivIndex),
-    ivIndex5DayChange: projectedMetric(metric?.ivIndex5DayChange),
-    historicalVolatility30Day: metric?.historicalVolatility30Day,
-    ivHistoricalVolatility30DayDifference: metric?.ivHistoricalVolatility30DayDifference,
-    // A stored term pair outlives its front expiration once that contract hits expiry day (0DTE)
-    // or passes, so drop it unless frontExpiration is strictly ahead of today -- matching the
-    // live normalization filter and `frontExpectedMove`.
-    ivTermStructure: metric?.ivTermStructure && metric.ivTermStructure.frontExpiration > today
-      ? {
-          ...metric.ivTermStructure,
-          backIv: projected(metric.ivTermStructure.backIv),
-          frontIv: projected(metric.ivTermStructure.frontIv),
-        }
-      : undefined,
-    liquidity: metric?.liquidity,
-    volume: quote.volume,
-    yearHigh: quote.yearHigh,
-    yearLow: quote.yearLow,
-    // A stored row outlives the date it holds, so an earnings date the store was right about
-    // when it was written is dropped once it is past -- the same filter the live path applies.
-    earningsDate: metric?.earningsDate && metric.earningsDate >= today ? metric.earningsDate : null,
-    updatedAt: quote.providerUpdatedAt,
-    metricsUpdatedAt: metric?.providerUpdatedAt,
   }
 }
 
-export function catalogTickerInstrument(item: InstrumentCatalogItem | undefined): JsonObject | undefined {
-  if (!item) return undefined
-  return {
-    description: item.description,
-    'is-etf': item.isEtf,
-    'is-index': item.isIndex,
-    lendability: item.lendability,
-    'short-description': item.shortDescription,
-  }
+/** The one shape a catalog row takes on the public wire: what the symbol is, and nothing more. */
+export function publicTickerFromCatalog(item: InstrumentCatalogItem): PublicTicker {
+  if (item.isIndex && item.isEtf) throw new CallerVisibleError('InstrumentCatalog:conflicting-asset-type')
+  const ticker: PublicTicker = { name: item.description ?? item.shortDescription ?? item.symbol, symbol: item.symbol }
+  if (item.isIndex) ticker.assetType = 'index'
+  else if (item.isEtf) ticker.assetType = 'etf'
+  else if (item.isIndex === false && item.isEtf === false) ticker.assetType = 'stock'
+  return ticker
 }
 
 /** The session object, whether the provider wrapped it in `data` or sent it bare. */

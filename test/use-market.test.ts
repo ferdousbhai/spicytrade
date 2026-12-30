@@ -3,68 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { DEPLOYMENT_RELOAD_STORAGE_KEY, DeploymentMismatchError } from '../src/data/deployment'
-import {
-  applySnapshotQueryResult,
-  audienceMarketView,
-  latestSelectionReporter,
-  SNAPSHOT_REFETCH_MS,
-  startSnapshotPoller,
-} from '../src/data/use-audience-market'
-import { marketSnapshotFixture } from './fixtures/market'
-
-const OWNER_SNAPSHOT = marketSnapshotFixture()
-const PRIVATE_TICKER = OWNER_SNAPSHOT.tickers[0]
-if (!PRIVATE_TICKER) throw new Error('Fixture requires at least one ticker')
-const PUBLIC_SNAPSHOT = marketSnapshotFixture()
-const PUBLIC_TICKER = PUBLIC_SNAPSHOT.tickers[0]
-if (!PUBLIC_TICKER) throw new Error('Fixture requires a public ticker')
-
-describe('audience market projection', () => {
-
-  it('keeps the old audience hidden across a transition and reveals only the matching replacement', () => {
-    const owner = audienceMarketView(
-      'owner',
-      [{ audience: 'owner', id: 'snapshot', snapshot: OWNER_SNAPSHOT }],
-      [PRIVATE_TICKER],
-    )
-    expect(owner.tickers).toEqual([PRIVATE_TICKER])
-
-    const transitioning = audienceMarketView(
-      'public',
-      [{ audience: 'owner', id: 'snapshot', snapshot: OWNER_SNAPSHOT }],
-      [PRIVATE_TICKER],
-    )
-    expect(transitioning.snapshot).toBeUndefined()
-    expect(transitioning.tickers).toEqual([])
-
-    const replaced = audienceMarketView(
-      'public',
-      [{ audience: 'public', id: 'snapshot', snapshot: PUBLIC_SNAPSHOT }],
-      [PUBLIC_TICKER],
-    )
-    expect(replaced.tickers).toEqual([PUBLIC_TICKER])
-  })
-})
-
-describe('snapshot sync while a tab stays open', () => {
-  it('refetches a visible tab on the public cache lifetime without a focus event', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    const sync = vi.fn(async () => undefined)
-    const stop = startSnapshotPoller(sync, () => undefined)
-    try {
-      await vi.advanceTimersByTimeAsync(0)
-      expect(sync).toHaveBeenCalledTimes(1)
-      await vi.advanceTimersByTimeAsync(SNAPSHOT_REFETCH_MS - 1)
-      expect(sync).toHaveBeenCalledTimes(1)
-      await vi.advanceTimersByTimeAsync(1)
-      expect(sync).toHaveBeenCalledTimes(2)
-    } finally {
-      stop()
-      vi.useRealTimers()
-    }
-  })
-})
+import { applySnapshotQueryResult, latestSelectionReporter } from '../src/data/use-market'
 
 describe('the newer-version notice', () => {
   it('clears once a newer build\'s snapshot hydrates, even while the reload is cooling down', () => {

@@ -80,24 +80,30 @@ describe('request-scoped broker credential', () => {
     expect(brokerGate.namespace.getByName).not.toHaveBeenCalled()
   })
 
-  it('allows encoded share-class symbols like BRK/B on allowlisted market paths', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => (
-      String(input).endsWith('/oauth/token')
-        ? Response.json({ access_token: 'worker-market-token', expires_in: 900 })
-        : Response.json({ data: {} })
-    ))
+  it('never prices anything on the Worker credential', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ data: {} }))
     vi.stubGlobal('fetch', fetchMock)
     const { tastyRequest } = await import('../src/server/tastytrade')
-    const brokerGate = stubBrokerGate()
-    const workerSecret: SecretsStoreSecret = { get: async () => 'worker-secret' }
-
-    await tastyRequest({
-      BROKER_GATE: brokerGate.namespace,
+    const { BrokerCredentialMissingError } = await import('../src/server/broker-credential')
+    const workerSecret: SecretsStoreSecret = { get: vi.fn().mockResolvedValue('worker-secret') }
+    const env = {
+      BROKER_GATE: stubBrokerGate().namespace,
       TASTYTRADE_CLIENT_SECRET: workerSecret,
       TASTYTRADE_REFRESH_TOKEN: workerSecret,
-    }, '/instruments/equities/BRK%2FB')
-
-    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/instruments/equities/BRK%2FB'))).toBe(true)
+    }
+    for (const path of [
+      '/api-quote-tokens',
+      '/market-data/by-type?equity=NVDA',
+      '/market-data/NVDA',
+      '/option-chains/NVDA/nested',
+      '/instruments/equity-options?symbol[]=NVDA',
+      '/instruments/equities/NVDA',
+      '/market-metrics/historic-corporate-events/dividends/NVDA',
+    ]) {
+      await expect(tastyRequest(env, path)).rejects.toBeInstanceOf(BrokerCredentialMissingError)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(workerSecret.get).not.toHaveBeenCalled()
   })
 
   it('never reads the Worker credential for an account path', async () => {

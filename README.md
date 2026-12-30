@@ -1,6 +1,6 @@
 # spicytrade
 
-An options app your AI agent can drive. Orders go through your tastytrade account and are restricted to defined-risk trades. Your long-lived broker credential stays in your OS keyring, never on spicytrade's servers.
+An options app your AI agent can drive. Orders go through your tastytrade account and are restricted to defined-risk trades. Your agent's long-lived broker credential stays in your OS keyring, never on spicytrade's servers.
 
 Live at [spicy.trade](https://spicy.trade/watch).
 
@@ -8,7 +8,7 @@ Live at [spicy.trade](https://spicy.trade/watch).
 
 ## What it does
 
-- [Watch](https://spicy.trade/watch) is a public market table for tracked US equities and ETFs with quotes, implied-volatility metrics (IV rank, percentile, and term structure), liquidity, a catalyst calendar, and per-symbol detail. No account required.
+- [Watch](https://spicy.trade/watch) is a public watchlist of US equities and ETFs with a catalyst calendar, theses, and per-symbol research. No account required. Signed-in members who connect tastytrade also see quotes and implied-volatility metrics (IV rank, percentile, and term structure), read on their own login.
 - Signed-in members can pin and sync their own favorite symbols.
 - [Daily brief](https://spicy.trade/brief) (with an [archive](https://spicy.trade/briefs)) publishes an options brief written automatically by an AI model in a separate private workflow. Most days it opens nothing and explains which names it reviewed and passed on. It is not personal advice.
 - **Two MCP versions:**
@@ -25,7 +25,7 @@ Every check runs on the server and outranks whatever the model suggests:
 - The limit price is checked against the live bid and ask and against the broker's required tick size.
 - A tastytrade dry-run must succeed without warnings before submission, which also checks buying power.
 - Ambiguous submissions and replacements are never retried automatically; the account is quarantined from further orders until reconciled against order history.
-- The Worker keeps its own tastytrade credential for market data only. Account paths require the caller's credential and never fall back to the Worker's grant.
+- The Worker's own tastytrade credential reads instrument names, the trading session, and earnings dates. Quotes, chains, and account paths require the caller's credential and never fall back to the Worker's grant.
 
 spicytrade has no confirmation step of its own; any prompt before an order comes from the agent you run. These checks limit mistakes; they do not make a trade sound. See [risk disclosures](https://spicy.trade/disclosures).
 

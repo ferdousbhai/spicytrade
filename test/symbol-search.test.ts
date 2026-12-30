@@ -119,8 +119,8 @@ describe('public symbol lookup', () => {
     return store
   }
 
-  /** `quoted: false` resolves every instrument but has the provider quote none of them. */
-  function marketFetch({ quoted = true } = {}): ReturnType<typeof vi.fn> {
+  /** `metrics: false` resolves every instrument but fails the earnings read behind it. */
+  function marketFetch({ metrics = true } = {}): ReturnType<typeof vi.fn> {
     return vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input))
       if (url.pathname.endsWith('/oauth/token')) {
@@ -133,20 +133,13 @@ describe('public symbol lookup', () => {
             active: true, description: `${symbol} Corporation`, 'instrument-type': 'Equity', symbol,
           })) } })
       }
-      if (url.pathname.endsWith('/market-metrics')) {
+      if (metrics && url.pathname.endsWith('/market-metrics')) {
         return Response.json({ data: { items: (url.searchParams.get('symbols') ?? '').split(',').map((symbol) => ({
           symbol,
           'implied-volatility-index': '0.42',
           'implied-volatility-index-rank': '0.55',
           'implied-volatility-percentile': '0.61',
           'liquidity-rating': '4',
-        })) } })
-      }
-      if (url.pathname.endsWith('/market-data/by-type')) {
-        if (!quoted) return Response.json({ data: { items: [] } })
-        return Response.json({ data: { items: url.searchParams.getAll('equity').map((symbol) => ({
-          symbol, mark: '100', 'previous-close': '98', description: symbol,
-          'updated-at': '2026-08-26T13:31:00.000Z',
         })) } })
       }
       return new Response('', { status: 404 })
@@ -169,7 +162,7 @@ describe('public symbol lookup', () => {
     await expect(brokerApi().lookupStoredMarketSymbol(env, 'TQQQ')).resolves.toBeUndefined()
     const lookup = await brokerApi().lookupPublicMarketSymbol(env, 'TQQQ')
 
-    expect(lookup?.ticker).toMatchObject({ name: 'TQQQ Corporation', price: 100, symbol: 'TQQQ' })
+    expect(lookup?.ticker).toEqual({ name: 'TQQQ Corporation', symbol: 'TQQQ' })
     expect(lookup?.watchlisted).toBe(true)
     // A reader's lookup is recorded as exactly that, so it can never outrank a researched name.
     const items = await readInternalWatchlist(env)
@@ -226,11 +219,10 @@ describe('public symbol lookup', () => {
     store.close()
   })
 
-  it('answers not found for a resolved symbol with no quote, and adds nothing', async () => {
+  it('still answers for a resolved symbol whose earnings read failed', async () => {
     const store = await seededStore()
-    // The instrument resolves, but the provider quotes nothing for it.
-    vi.stubGlobal('fetch', marketFetch({ quoted: false }))
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.stubGlobal('fetch', marketFetch({ metrics: false }))
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { brokerApi } = await import('../src/server/tastytrade')
     const secret: SecretsStoreSecret = { get: async () => 'secret' }
     const env = {
@@ -240,8 +232,9 @@ describe('public symbol lookup', () => {
       TASTYTRADE_REFRESH_TOKEN: secret,
     }
 
-    await expect(brokerApi().lookupPublicMarketSymbol(env, 'TQQQ')).resolves.toBeUndefined()
-    expect((await readInternalWatchlist(env)).some((item) => item.symbol === 'TQQQ')).toBe(false)
+    await expect(brokerApi().lookupPublicMarketSymbol(env, 'TQQQ')).resolves
+      .toMatchObject({ catalysts: [], ticker: { symbol: 'TQQQ' }, watchlisted: true })
+    expect(failed).toHaveBeenCalledWith('EarningsDateRefreshFailed', expect.any(String))
     store.close()
   })
 })

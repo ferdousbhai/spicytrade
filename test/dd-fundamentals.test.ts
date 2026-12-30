@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DdWorkbenchPanels } from '../src/components/dd-workbench-panels'
-import { computePriceRegime, type FinancialPeriod, type SymbolDdResearchResponse } from '../src/domain/fundamentals'
+import { type FinancialPeriod, type SymbolDdResearchResponse } from '../src/domain/fundamentals'
 import {
   parseSecCompanyFacts,
   parseSecSubmissions,
@@ -25,30 +25,6 @@ beforeEach(async () => {
 afterEach(() => {
   store.close()
   resetSecTickerIndexForTest()
-})
-
-describe('computePriceRegime', () => {
-  it('computes 1M/3M/6M/1Y returns, 200d SMA, and 52w drawdown from daily candles', () => {
-    const startMs = Date.parse('2025-12-01T00:00:00.000Z')
-    const points = Array.from({ length: 220 }, (_, index) => ({
-      close: 100 + index * 0.5,
-      sequence: 0,
-      time: startMs + index * 86_400_000,
-    }))
-    const regime = computePriceRegime(points, 220, 250)
-    expect(regime).not.toBeNull()
-    expect(regime?.return1yPercent).toBeCloseTo(120, 1)
-    expect(regime?.drawdownFrom52wHighPercent).toBeCloseTo(-12, 1)
-    expect(regime?.sma200).toBeGreaterThan(150)
-    expect(regime?.vsSma200Percent).toBeGreaterThan(0)
-    expect(regime?.return1mPercent).toBeDefined()
-    expect(regime?.return3mPercent).toBeDefined()
-    expect(regime?.return6mPercent).toBeDefined()
-  })
-
-  it('returns null when live price is absent', () => {
-    expect(computePriceRegime([], undefined)).toBeNull()
-  })
 })
 
 describe('SEC EDGAR parsers and attention-funded cache', () => {
@@ -388,7 +364,7 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
     expect(mockClient.quoteSummary).toHaveBeenCalledTimes(1)
 
     // SSR read-only snapshot reads the stored Yahoo payload cleanly.
-    const ssr = await readStoredSymbolDdResearch(store.database, 'TSM', { livePrice: 200, now })
+    const ssr = await readStoredSymbolDdResearch(store.database, 'TSM', { now })
     expect(ssr.positioning.status).toBe('ready')
     expect(ssr.fundamentals.status).toBe('unfetched')
   })
@@ -455,7 +431,6 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
           fetchedAt: '2026-12-19T12:00:00.000Z',
           status: 'ready',
         },
-        regime: null,
         symbol: 'TSM',
       }
       return renderToStaticMarkup(createElement(DdWorkbenchPanels, { initialResearch, symbol: 'TSM' }))

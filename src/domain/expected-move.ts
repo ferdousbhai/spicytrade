@@ -35,8 +35,8 @@ export function expectedMovePercent(volatilityPoints: number | undefined, calend
   return round(volatilityPoints * Math.sqrt(calendarDays / CALENDAR_DAYS_PER_YEAR), 1)
 }
 
-export function expectedMoveDollars(price: number, movePercent: number): number | undefined {
-  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(movePercent) || movePercent <= 0) return undefined
+export function expectedMoveDollars(price: number | undefined, movePercent: number): number | undefined {
+  if (price === undefined || !Number.isFinite(price) || price <= 0 || !Number.isFinite(movePercent) || movePercent <= 0) return undefined
   return round(price * (movePercent / 100), 2)
 }
 

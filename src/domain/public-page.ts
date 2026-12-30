@@ -3,7 +3,7 @@ import { isValidIsoDate } from './calendar-date'
 import type { Catalyst } from './catalyst'
 import { parseEquitySymbol } from './equity-symbol'
 import type { SymbolDdResearchResponse } from './fundamentals'
-import type { MarketState, PublicTicker } from './market'
+import type { PublicTicker } from './market'
 import type { SymbolEvidence } from './symbol-evidence'
 import { thesisSlugFromPageAddress, type ThesisWithUpdates, type WatchingSetup } from './thesis'
 
@@ -17,17 +17,16 @@ export { thesisSlugFromPageAddress }
  * reads -- these shapes add nothing account-derived and nothing about watchlist provenance.
  */
 
-/** One symbol as the stored public snapshot holds it, with what is already stored about it. */
+/** One symbol on the public snapshot, with what is already stored about it. */
 export type SymbolPageData = {
   /** Upcoming dated events already on the calendar, one row per event, nearest first. */
   catalysts: Catalyst[]
   /** Verified evidence cards already on file for this symbol, newest first. */
   evidence?: SymbolEvidence[]
-  marketState: MarketState
-  /** Cached SEC EDGAR fundamentals, filings, Yahoo positioning, and multi-horizon price regime. */
+  /** When the page was read, which its day countdowns are measured from. */
+  readAt: string
+  /** Cached SEC EDGAR fundamentals, filings, and Yahoo positioning. */
   research?: SymbolDdResearchResponse
-  /** The store's instant for this symbol's oldest reading, the same bound a snapshot reports. */
-  syncedAt: string
   /** Durable theses (active first, then historical) published on this symbol. */
   theses?: ThesisWithUpdates[]
   ticker: PublicTicker
@@ -41,13 +40,11 @@ export type ThesisPageData = {
   catalysts: Catalyst[]
   /** Verified evidence cards attached to the thesis's underlying symbol. */
   evidence: SymbolEvidence[]
-  marketState: MarketState | null
-  /** Latest stored SPY quote for computing live excess return against entry SPY price. */
-  spyPrice: number | null
-  syncedAt: string | null
+  /** Whether the underlying is on the public list, and so has a page to link to. */
+  hasSymbolPage: boolean
+  /** When the page was read, which its day countdowns are measured from. */
+  readAt: string
   thesis: ThesisWithUpdates
-  /** Latest stored quote & IV metrics for the underlying if it sits on the public snapshot. */
-  ticker: PublicTicker | null
 }
 
 /** One published brief with the market dates of its archive neighbours, when it has them. */

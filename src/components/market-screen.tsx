@@ -1,4 +1,4 @@
-import { memo, useCallback, useId, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { memo, useCallback, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, MagnifyingGlass, Star, X } from './icons'
 
 import { Button } from '#/components/ui/button'
@@ -19,7 +19,7 @@ import { symbolPagePath, thesisPagePath } from '../domain/site'
 import {
   latestThesisCheckIn,
   THESIS_UPDATE_LABELS,
-  thesisScoreboard,
+  thesisTone,
   type PublicThesesResponse,
   type ThesisWithUpdates,
   type WatchingSetup,
@@ -53,14 +53,11 @@ import {
   formatMarketMetric,
   formatMarketPrice,
   issuerName,
-  tickerFromPublic,
   volatilityVerdict,
-  yearClosesWithLivePrice,
   type IvTermStructure,
   type Ticker,
   type PublicSymbolLookup,
   type VolatilityVerdict,
-  type Watchlist,
 } from '../domain/market'
 import { sourceHost } from '../domain/https-url'
 import { EVIDENCE_STANCE_LABELS } from '../domain/symbol-evidence'
@@ -69,10 +66,10 @@ import { usePublicCatalysts } from '../data/public-catalysts'
 import { loadSymbolEvidence } from '../data/symbol-evidence'
 import { useSymbolRead } from '../data/symbol-read'
 import { Disclaimer } from './disclaimer'
-import { useYearCandles } from '../data/year-candles'
 import { useSymbolSearch, type SymbolSearchState } from '../data/symbol-search'
 import { CatalystStories } from './catalyst-stories'
 import { formatCalendarDay, nyDate } from './ny-time'
+import { ConnectTastytrade } from './tastytrade-connection'
 import { compactElapsedLabel, useElapsedLabel } from './top-bar'
 
 const verdictCopy = {
@@ -104,11 +101,9 @@ function assetLabel(ticker: Pick<Ticker, 'assetType'>): string | undefined {
 }
 
 type SortDirection = 'asc' | 'desc'
-type SortKey = 'marketCap' | 'year' | 'volume' | 'premium' | 'liquidity'
+type SortKey = 'marketCap' | 'volume' | 'premium' | 'liquidity'
 type Sort = { direction: SortDirection; key: SortKey }
 
-/** The breakpoint where the table shows its own 1Y column instead of FocusYearChart. */
-const WIDE_VIEWPORT = '(min-width: 1120px)'
 /**
  * Below this the table gives way to a list. Eight columns need 850px, and a phone showed the
  * first three of them with the price off the right edge; a list keeps every row one screen
@@ -138,14 +133,13 @@ const LIST_METRIC_LABELS = {
   marketCap: 'Market cap',
   premium: 'IV rank',
   volume: 'Volume',
-  year: '1Y return',
   liquidity: 'Liquidity',
 } satisfies Record<ListMetric, string>
 
 type ListPill = { tone: 'down' | 'flat' | 'up' | VolatilityVerdict; value: string }
 
-function changeTone(percent: number): 'up' | 'down' | 'flat' {
-  return signedMetricTone(percent)
+function changeTone(percent: number | undefined): 'up' | 'down' | 'flat' {
+  return percent === undefined ? 'flat' : signedMetricTone(percent)
 }
 
 /**
@@ -174,10 +168,6 @@ function listPill(ticker: Ticker, metric: ListMetric): ListPill {
         value: [verdictCopy[verdict] + (rank === undefined ? '' : ` ${rank}`), age].filter(Boolean).join(' · '),
       }
     }
-    case 'year': {
-      const value = yearReturn(ticker)
-      return { tone: value === undefined ? 'flat' : changeTone(value), value: formatSignedMetric(value, '%') }
-    }
     case 'liquidity':
       return { tone: 'flat', value: liquidityLabel(ticker) ?? '—' }
     case 'volume':
@@ -197,7 +187,6 @@ const MARKET_COLUMNS: MarketColumn[] = [
   { cellClass: 'instrument-cell', defaultDirection: 'asc', key: 'symbol', label: 'Instrument' },
   { cellClass: 'market-cap-cell', defaultDirection: 'desc', key: 'marketCap', label: 'Market cap' },
   { cellClass: 'price-cell', defaultDirection: 'desc', key: 'price', label: 'Price' },
-  { cellClass: 'year-cell', defaultDirection: 'desc', key: 'year', label: '1Y' },
   { cellClass: 'volume-cell', defaultDirection: 'desc', key: 'volume', label: 'Volume' },
   { cellClass: 'premium-cell', defaultDirection: 'desc', key: 'premium', label: 'IV rank' },
   { cellClass: 'liquidity-cell', defaultDirection: 'desc', key: 'liquidity', label: 'Liquidity' },
@@ -207,108 +196,6 @@ const MARKET_COLUMNS: MarketColumn[] = [
 type SortColumn = MarketColumn & { key: SortKey }
 const isSortColumn = (column: MarketColumn): column is SortColumn => column.key !== 'price' && column.key !== 'symbol'
 const SORT_COLUMNS = MARKET_COLUMNS.filter(isSortColumn)
-
-/**
- * Percent move across the cached year. The anchor rides the snapshot and the current price is
- * live, so sorting and the label work without the series the chart draws from.
- */
-function yearReturn(ticker: Pick<Ticker, 'price' | 'yearAgoClose'>): number | undefined {
-  const first = ticker.yearAgoClose
-  if (first === undefined || first <= 0) return undefined
-  return ((ticker.price - first) / first) * 100
-}
-
-/*
- * The 1Y sparkline draws into one 100-wide box stretched to its CSS size. Top and bottom insets
- * keep a close at the high or low from clipping into the SVG edge.
- */
-const SPARK_WIDTH = 100
-const SPARK_HEIGHT = 26
-const SPARK_TOP_INSET = 2
-const SPARK_BOTTOM_INSET = 3
-const SPARK_VIEW_BOX = `0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`
-
-/** Where a close sits in the box, from its place between the series' low and high. */
-function sparkY(value: number, low: number, span: number): number {
-  const drawable = SPARK_HEIGHT - SPARK_TOP_INSET - SPARK_BOTTOM_INSET
-  return SPARK_HEIGHT - SPARK_BOTTOM_INSET - ((value - low) / span) * drawable
-}
-
-/**
- * A year of daily closes (with the ticker's live price at the right edge) stretched across the
- * box with directional area wash. The caller guarantees at least two closes.
- */
-function YearSparkline({ closes, tone }: { closes: readonly number[]; tone?: 'up' | 'down' | 'flat' }) {
-  const gradientId = useId()
-  const step = SPARK_WIDTH / (closes.length - 1)
-  const low = Math.min(...closes)
-  const span = Math.max(...closes) - low || 1
-  const coords = closes.map((close, index) => [index * step, sparkY(close, low, span)] as const)
-  const line = coords.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
-  const first = coords[0]!
-  const last = coords[coords.length - 1]!
-  const area = `${first[0].toFixed(2)},${SPARK_HEIGHT} ${line} ${last[0].toFixed(2)},${SPARK_HEIGHT}`
-  const derived = tone ?? changeTone(closes[closes.length - 1]! - closes[0]!)
-  return (
-    <svg aria-hidden="true" className="sparkline year-sparkline" data-tone={derived} preserveAspectRatio="none" viewBox={SPARK_VIEW_BOX}>
-      <defs>
-        <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon fill={`url(#${gradientId})`} points={area} />
-      <polyline points={line} />
-      <circle cx={last[0]} cy={last[1]} r="1.8" />
-    </svg>
-  )
-}
-
-/**
- * A larger 1Y area chart for the focus inspector, drawn from the cached daily closes plus the
- * live quote tail. Omitted when the series has not loaded rather than showing an empty frame.
- */
-function FocusYearChart({ closes, movePercent }: { closes: readonly number[]; movePercent: number | undefined }) {
-  const gradientId = useId()
-  const width = 320
-  const height = 76
-  const topPad = 6
-  const bottomPad = 6
-  const low = Math.min(...closes)
-  const high = Math.max(...closes)
-  const span = high - low || 1
-  const step = width / (closes.length - 1)
-  const coords = closes.map((close, index) => [
-    index * step,
-    height - bottomPad - ((close - low) / span) * (height - topPad - bottomPad),
-  ] as const)
-  const line = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
-  const last = coords[coords.length - 1]!
-  const area = `0,${height} ${line} ${width},${height}`
-  const tone = movePercent === undefined ? changeTone(closes[closes.length - 1]! - closes[0]!) : changeTone(movePercent)
-  return (
-    <div className="focus-year-chart" data-tone={tone}>
-      <div className="focus-year-head">
-        <span>1Y trajectory</span>
-        <strong data-tone={tone}>{formatSignedMetric(movePercent, '%')}</strong>
-      </div>
-      <svg aria-hidden="true" preserveAspectRatio="none" viewBox={`0 0 ${width} ${height}`}>
-        <defs>
-          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <line className="chart-grid" x1="0" x2={width} y1={height * 0.25} y2={height * 0.25} />
-        <line className="chart-grid" x1="0" x2={width} y1={height * 0.5} y2={height * 0.5} />
-        <line className="chart-grid" x1="0" x2={width} y1={height * 0.75} y2={height * 0.75} />
-        <polygon fill={`url(#${gradientId})`} points={area} />
-        <polyline className="chart-line" points={line} />
-        <circle className="chart-dot" cx={last[0]} cy={last[1]} r="3" />
-      </svg>
-    </div>
-  )
-}
 
 const METER_SEGMENTS = [0, 1, 2, 3, 4] as const
 
@@ -343,7 +230,6 @@ function segmentsFromLiquidity(value: number | undefined): number {
 
 const SORT_METRICS = {
   marketCap: (ticker) => ticker.marketCap,
-  year: yearReturn,
   volume: (ticker) => ticker.volume,
   premium: (ticker) => ticker.ivRank,
   liquidity: (ticker) => ticker.liquidity,
@@ -406,7 +292,7 @@ type TapeCell = {
  * The five options-specific signals NOT already shown in the Watchlist table:
  * implied move, 30-day realized volatility (HV30), 5-day IV shift, IV percentile, and
  * forward term-structure slope. Everything already visible in the table (IV, IV rank, verdict,
- * market cap, volume, liquidity, lendability) stays in the table rather than repeating here.
+ * market cap, volume, liquidity) stays in the table rather than repeating here.
  */
 const FOCUS_TAPE: ReadonlyArray<[label: string, title: string, read: (ticker: Ticker, marketDay: string) => Omit<TapeCell, 'label' | 'title'> | undefined]> = [
   ['Implied move', '1-standard-deviation price move priced into options.', (ticker, marketDay) => {
@@ -446,16 +332,14 @@ const EARNINGS_WINDOW_DAYS = 14
 const DRAWDOWN_THRESHOLD_RATIO = 0.7
 
 type WatchFilter = 'all' | 'brief' | 'drawdown' | 'earnings' | 'cheap' | 'crush'
+/** The filters that read a member's quotes, so exist only with a connection. */
+const QUOTE_FILTERS: ReadonlySet<WatchFilter> = new Set(['cheap', 'crush', 'drawdown'])
 
 function isDeepDrawdown(ticker: Pick<Ticker, 'price' | 'yearHigh'>): boolean {
-  return ticker.yearHigh !== undefined && ticker.yearHigh > 0 && ticker.price <= ticker.yearHigh * DRAWDOWN_THRESHOLD_RATIO
+  return ticker.price !== undefined && ticker.yearHigh !== undefined && ticker.yearHigh > 0 && ticker.price <= ticker.yearHigh * DRAWDOWN_THRESHOLD_RATIO
 }
 
 function hasUpcomingEarnings(ticker: Ticker, catalysts: readonly Catalyst[], marketDay: string): boolean {
-  if (ticker.earningsDate) {
-    const days = calendarDaysBetween(marketDay, ticker.earningsDate)
-    if (days !== undefined && days >= 0 && days <= EARNINGS_WINDOW_DAYS) return true
-  }
   return catalysts.some((catalyst) => {
     if (catalyst.symbol !== ticker.symbol || catalyst.kind !== 'earnings') return false
     const days = calendarDaysBetween(marketDay, catalyst.date)
@@ -485,7 +369,7 @@ const SYMBOL_SEARCH_FAILED = 'Symbol search unavailable; showing loaded list.'
 
 /** What an empty table says depends on how far the search got, not just that it found nothing. */
 function searchEmptyMessage(query: string, status: SymbolSearchState['status'], filter: WatchFilter): string {
-  if (!query) return filter === 'all' ? 'No option metrics for this list.' : 'No symbols match this filter.'
+  if (!query) return filter === 'all' ? 'The watchlist is empty.' : 'No symbols match this filter.'
   if (status === 'searching') return `Searching for "${query}"\u2026`
   if (status === 'failed') return SYMBOL_SEARCH_FAILED
   return 'No listed symbol matches.'
@@ -617,17 +501,11 @@ function CatalystRunway({
 
 /** A durable active thesis for this symbol, shown in the Watch focus inspector across days. */
 function ActiveThesisFocusSection({
-  spyPrice,
   thesis,
-  ticker,
-  today,
 }: {
-  spyPrice?: number
   thesis: ThesisWithUpdates
-  ticker: Ticker
-  today: string
 }) {
-  const score = thesisScoreboard(thesis, ticker.price, spyPrice, today)
+  const { score } = thesis
   const checkIn = latestThesisCheckIn(thesis.updates)
   return (
     <section aria-labelledby="focus-recommendation-title" className="focus-recommendation">
@@ -647,26 +525,16 @@ function ActiveThesisFocusSection({
             {thesis.horizon && <span className="brief-horizon-pill">{thesis.horizon}</span>}
           </div>
         </div>
-        {(score.entryPrice !== undefined || score.underlyingMovePercent !== undefined) && (
+        {score && (
           <div className="thesis-score-strip">
-            {score.entryPrice !== undefined && (
-              <span className="thesis-score-metric">
-                <em>Entry</em>
-                <strong>{formatMarketPrice(score.entryPrice)}</strong>
-              </span>
-            )}
-            {score.underlyingMovePercent !== undefined && (
-              <span className="thesis-score-metric">
-                <em>Move</em>
-                <strong data-tone={score.tone}>{formatSignedMetric(score.underlyingMovePercent, '%')}</strong>
-              </span>
-            )}
-            {score.excessVsSpyPercent !== undefined && (
+            <span className="thesis-score-metric">
+              <em>Move to <time dateTime={score.asOf}>{formatCalendarDay(score.asOf)}</time></em>
+              <strong data-tone={thesisTone(thesis)}>{formatSignedMetric(score.movePercent, '%')}</strong>
+            </span>
+            {score.vsSpyPercent !== null && (
               <span className="thesis-score-metric">
                 <em>vs SPY</em>
-                <strong data-tone={changeTone(score.excessVsSpyPercent)}>
-                  {formatSignedMetric(score.excessVsSpyPercent, '%')}
-                </strong>
+                <strong data-tone={changeTone(score.vsSpyPercent)}>{formatSignedMetric(score.vsSpyPercent, '%')}</strong>
               </span>
             )}
           </div>
@@ -855,14 +723,15 @@ function InstrumentButton({
   onSelect: (symbol: string) => void
   ticker: Ticker
 }) {
-  const copy = verdictCopy[volatilityVerdict(ticker)]
   const type = assetLabel(ticker)
-  const ivRank = ticker.ivRank === undefined ? '—' : formatMarketMetric(ticker.ivRank)
+  const premium = ticker.price === undefined
+    ? ''
+    : `, ${verdictCopy[volatilityVerdict(ticker)]} option premium, IV rank ${formatIfReported(ticker.ivRank, formatMarketMetric) ?? '—'}`
   const issuer = issuerName(ticker.name)
 
   return (
     <Button
-      aria-label={`${ticker.symbol}, ${issuer}, ${copy} option premium, IV rank ${ivRank}`}
+      aria-label={`${ticker.symbol}, ${issuer}${premium}`}
       aria-pressed={isSelected}
       className="ticker-table-button"
       onClick={() => onSelect(ticker.symbol)}
@@ -891,8 +760,6 @@ const MarketTickerRow = memo(function MarketTickerRow({
   onSelectTicker,
   onTogglePinned,
   ticker,
-  yearCandlesAsOf,
-  yearCloses,
 }: {
   catalyst: Catalyst | undefined
   commonMetricsAge?: string
@@ -902,15 +769,10 @@ const MarketTickerRow = memo(function MarketTickerRow({
   onSelectTicker: (symbol: string) => void
   onTogglePinned: (symbol: string) => void
   ticker: Ticker
-  yearCandlesAsOf?: string
-  yearCloses?: readonly number[]
 }) {
   const verdict = volatilityVerdict(ticker)
   const rangePosition = fiftyTwoWeekPosition(ticker)
   const dayTone = changeTone(ticker.changePercent)
-  const oneYear = yearReturn(ticker)
-  const yearTone = oneYear === undefined ? 'flat' : changeTone(oneYear)
-  const plottedYearCloses = yearClosesWithLivePrice(yearCloses, yearCandlesAsOf, ticker.price, ticker.updatedAt)
   const rowMetricsAge = metricsAgeLabel(ticker)
   const distinctMetricsAge = rowMetricsAge && rowMetricsAge !== commonMetricsAge ? rowMetricsAge : undefined
 
@@ -934,7 +796,7 @@ const MarketTickerRow = memo(function MarketTickerRow({
       <TableCell className="price-cell">
         <div className="price-session">
           <span>
-            <strong>{formatMarketPrice(ticker.price)}</strong>
+            <strong>{formatIfReported(ticker.price, formatMarketPrice) ?? '—'}</strong>
             <small data-tone={dayTone}>{formatSignedMetric(ticker.changePercent, '%')}</small>
           </span>
         </div>
@@ -942,12 +804,6 @@ const MarketTickerRow = memo(function MarketTickerRow({
         {rangePosition === undefined
           ? null
           : <Progress className="price-range" aria-label={`${Math.round(rangePosition)}% of 52-week range`} value={rangePosition} />}
-      </TableCell>
-      {/* The series is fetched on its own, only where the column is drawn, so it is absent
-          until that request answers. The move beside it needs only the snapshot's anchor. */}
-      <TableCell className="year-cell">
-        {plottedYearCloses && plottedYearCloses.length > 1 ? <YearSparkline closes={plottedYearCloses} tone={yearTone} /> : null}
-        <strong data-tone={yearTone}>{formatSignedMetric(oneYear, '%')}</strong>
       </TableCell>
       {/* tastytrade reports equity day share volume here, not 24-hour or option-contract
           volume. */}
@@ -986,11 +842,6 @@ const MarketTickerRow = memo(function MarketTickerRow({
           )}
           <strong>{liquidityLabel(ticker) ?? '—'}</strong>
         </span>
-        {ticker.lendability ? (
-          <small data-exception={ticker.lendability.toLowerCase() === 'easy to borrow' ? undefined : 'true'}>
-            {ticker.lendability}
-          </small>
-        ) : null}
       </TableCell>
     </TableRow>
   )
@@ -998,7 +849,8 @@ const MarketTickerRow = memo(function MarketTickerRow({
 
 /**
  * The phone row: what the table says, one screen wide. Symbol, issuer and next catalyst on the
- * left, the 1Y trend sparkline when loaded, and the active sorting metric on the right.
+ * left; the price and the active sorting metric on the right once the reader has quotes. Without
+ * them it is the whole row at every width, since the table's other columns would all be empty.
  * Memoized on the same terms as the table row.
  */
 const MarketListRow = memo(function MarketListRow({
@@ -1010,8 +862,6 @@ const MarketListRow = memo(function MarketListRow({
   onSelectTicker,
   onTogglePinned,
   ticker,
-  yearCandlesAsOf,
-  yearCloses,
 }: {
   catalyst: Catalyst | undefined
   isPinned: boolean
@@ -1021,14 +871,9 @@ const MarketListRow = memo(function MarketListRow({
   onSelectTicker: (symbol: string) => void
   onTogglePinned: (symbol: string) => void
   ticker: Ticker
-  yearCandlesAsOf?: string
-  yearCloses?: readonly number[]
 }) {
   const pill = listPill(ticker, metric)
   const dayTone = changeTone(ticker.changePercent)
-  const oneYear = yearReturn(ticker)
-  const yearTone = oneYear === undefined ? 'flat' : changeTone(oneYear)
-  const plottedYearCloses = yearClosesWithLivePrice(yearCloses, yearCandlesAsOf, ticker.price, ticker.updatedAt)
   const verdict = volatilityVerdict(ticker)
 
   return (
@@ -1041,12 +886,9 @@ const MarketListRow = memo(function MarketListRow({
         onSelect={onSelectTicker}
         ticker={ticker}
       />
-      {plottedYearCloses && plottedYearCloses.length > 1
-        ? <YearSparkline closes={plottedYearCloses} tone={yearTone} />
-        : null}
-      <div className="watch-row-quote">
+      {ticker.price !== undefined && <div className="watch-row-quote">
         <span className="watch-row-price">
-          <strong>{formatMarketPrice(ticker.price)}</strong>
+          <strong>{formatIfReported(ticker.price, formatMarketPrice) ?? '—'}</strong>
           <small data-tone={dayTone}>{formatSignedMetric(ticker.changePercent, '%')}</small>
         </span>
         <span className="watch-row-sub">
@@ -1059,7 +901,7 @@ const MarketListRow = memo(function MarketListRow({
             {pill.value}
           </span>
         </span>
-      </div>
+      </div>}
     </li>
   )
 })
@@ -1135,23 +977,28 @@ function rankMatchedTickers(tickers: readonly Ticker[], query: string): Ticker[]
 }
 
 export function MarketScreen({
-  activeWatchlist,
   catalysts,
+  connected,
   onSelectTicker,
   onTogglePinned,
   pinnedSymbols,
   brief,
+  quotesFailed,
   selected,
+  signedIn,
   theses,
   tickers,
 }: {
-  activeWatchlist: Watchlist
   catalysts: readonly Catalyst[]
+  /** Whether this reader has a tastytrade login here, and so quotes of their own. */
+  connected: boolean
   onSelectTicker: (symbol: string, lookup?: PublicSymbolLookup) => void
   onTogglePinned: (symbol: string, lookup?: PublicSymbolLookup) => void
   pinnedSymbols: readonly string[]
   brief?: DailyBrief
+  quotesFailed: boolean
   selected: Ticker
+  signedIn: boolean
   theses?: PublicThesesResponse
   tickers: readonly Ticker[]
 }) {
@@ -1162,13 +1009,15 @@ export function MarketScreen({
   // anchor reads back as `marketDay`.
   const now = useMemo(() => new Date(`${marketDay}T12:00:00Z`), [marketDay])
   const [sort, setSort] = useState<Sort>({ direction: 'desc', key: 'volume' })
-  const [filter, setFilter] = useState<WatchFilter>('all')
+  const [chosenFilter, setFilter] = useState<WatchFilter>('all')
+  // A disconnect takes a filter's chip away, and must not leave the list filtered by it.
+  const filter = !connected && QUOTE_FILTERS.has(chosenFilter) ? 'all' : chosenFilter
   const [query, setQuery] = useState('')
   const [searchSort, setSearchSort] = useState(false)
   // On a phone the focus card lives in a sheet over the list, so the list is the screen.
   const [detailOpen, setDetailOpen] = useState(false)
   const narrow = useMediaQuery(NARROW_VIEWPORT)
-  const wide = useMediaQuery(WIDE_VIEWPORT)
+  const listed = narrow || !connected
   const pinned = useMemo(() => new Set(pinnedSymbols), [pinnedSymbols])
   const briefSymbols = useMemo(() => new Set([
     ...(theses?.active.map((entry) => entry.symbol) ?? []),
@@ -1185,18 +1034,14 @@ export function MarketScreen({
     return index
   }, [tickers])
   const trimmedQuery = equitySymbolFromModelText(query) ?? query.trim()
-  const baseWatchTickers = useMemo(() => activeWatchlist.symbols.flatMap((symbol) => {
-    const ticker = tickersBySymbol.get(symbol)
-    return ticker ? [ticker] : []
-  }), [activeWatchlist.symbols, tickersBySymbol])
   const matched = useMemo(() => trimmedQuery
     ? rankMatchedTickers(tickers, trimmedQuery)
-    : baseWatchTickers, [baseWatchTickers, tickers, trimmedQuery])
+    : tickers, [tickers, trimmedQuery])
   // A fuzzy local match is not proof that the catalog lacks the exact requested symbol.
   const unlisted = Boolean(trimmedQuery) && !tickersBySymbol.has(trimmedQuery)
   const search = useSymbolSearch(trimmedQuery, unlisted)
   const lookup = search.status === 'found' ? search.lookup : undefined
-  const found = useMemo(() => lookup && tickerFromPublic(lookup.ticker), [lookup])
+  const found: Ticker | undefined = lookup?.ticker
   const relevance = Boolean(trimmedQuery) && !searchSort
   const selectResult = useCallback((symbol: string) => {
     onSelectTicker(symbol, lookup?.ticker.symbol === symbol ? lookup : undefined)
@@ -1208,9 +1053,6 @@ export function MarketScreen({
   // What comes back joins the calendar on this visit rather than waiting for the next snapshot.
   const catalystSearch = useCatalystSearch(selected.symbol)
   const focusedRead = usePublicCatalysts(selected.symbol)
-  // Every viewport renders either the table's 1Y column (wide), the phone row sparkline (narrow),
-  // or the Focus Inspector's 1Y trajectory chart (narrow and medium).
-  const yearCandles = useYearCandles()
   // A tap on a phone both selects and opens the detail, as a stocks app does; a wide screen
   // keeps the card beside the list and only selects.
   const selectFromList = useCallback((symbol: string) => {
@@ -1235,7 +1077,7 @@ export function MarketScreen({
     let earningsCount = 0
     let cheapCount = 0
     let crushCount = 0
-    for (const ticker of baseWatchTickers) {
+    for (const ticker of tickers) {
       if (briefSymbols.has(ticker.symbol)) briefCount += 1
       if (isDeepDrawdown(ticker)) drawdownCount += 1
       if (hasUpcomingEarnings(ticker, visibleCatalysts, marketDay)) earningsCount += 1
@@ -1243,14 +1085,14 @@ export function MarketScreen({
       if (isCrushRisk(ticker)) crushCount += 1
     }
     return {
-      all: baseWatchTickers.length,
+      all: tickers.length,
       brief: briefCount,
       cheap: cheapCount,
       crush: crushCount,
       drawdown: drawdownCount,
       earnings: earningsCount,
     }
-  }, [baseWatchTickers, briefSymbols, marketDay, visibleCatalysts])
+  }, [briefSymbols, marketDay, tickers, visibleCatalysts])
   // Favorites always lead, under every sort and search; the metric or relevance orders within
   // each group. Keeping the reader's own picks on top is the point of favoriting.
   const watchTickers = useMemo(() => {
@@ -1276,7 +1118,6 @@ export function MarketScreen({
   const pinnedTickers = useMemo(() => tickers.filter((ticker) => pinned.has(ticker.symbol)), [pinned, tickers])
   const selectedVerdict = volatilityVerdict(selected)
   const selectedAsset = assetLabel(selected)
-  const spyPrice = tickersBySymbol.get('SPY')?.price
   const activeThesis = theses?.active.find((entry) => entry.symbol === selected.symbol)
   const persistentWatch = activeThesis ? undefined : theses?.watching.find((entry) => entry.symbol === selected.symbol)
   const briefRecommendation = activeThesis ? undefined : brief?.recommendations.find((recommendation) => recommendation.symbol === selected.symbol)
@@ -1291,13 +1132,6 @@ export function MarketScreen({
   const metricsAge = useElapsedLabel(selected.metricsUpdatedAt)
   const selectedRangePosition = fiftyTwoWeekPosition(selected)
   const selectedDayTone = changeTone(selected.changePercent)
-  const selectedYearCloses = yearClosesWithLivePrice(
-    yearCandles.series.get(selected.symbol),
-    yearCandles.asOf,
-    selected.price,
-    selected.updatedAt,
-  )
-  const selectedYearReturn = yearReturn(selected)
   // Factor out the shared IV metrics age into the table header when the majority of visible rows agree,
   // avoiding repeating "· 5h" on every row while still surfacing any row with a different timestamp.
   const commonMetricsAge = useMemo(() => {
@@ -1329,16 +1163,13 @@ export function MarketScreen({
               </div>
               <p>{issuerName(selected.name)}</p>
             </div>
-            <div className="selected-price">
-              <strong>{formatMarketPrice(selected.price)}</strong>
-              <span data-tone={selectedDayTone}>{formatSignedMetric(selected.changePercent, '%')}</span>
-            </div>
+            {selected.price !== undefined && (
+              <div className="selected-price">
+                <strong>{formatMarketPrice(selected.price)}</strong>
+                <span data-tone={selectedDayTone}>{formatSignedMetric(selected.changePercent, '%')}</span>
+              </div>
+            )}
           </div>
-          {/* Wide desktop already shows the 1Y sparkline and 1Y % return in the table's 1Y column;
-              show the larger trajectory chart only on narrow/medium viewports where that column is absent. */}
-          {!wide && selectedYearCloses && selectedYearCloses.length > 1 && (
-            <FocusYearChart closes={selectedYearCloses} movePercent={selectedYearReturn} />
-          )}
           {/* Only show the 52-week dollar range (the table draws only an unlabeled bar). Option
               premium verdict, IV, and IV rank already live in the table's IV rank column. */}
           {selectedRangePosition !== undefined && selected.yearLow !== undefined && selected.yearHigh !== undefined && (
@@ -1366,7 +1197,7 @@ export function MarketScreen({
               numbers in a band beside the instrument instead. */}
           <div className="focus-flow">
             {activeThesis && (
-              <ActiveThesisFocusSection spyPrice={spyPrice} thesis={activeThesis} ticker={selected} today={marketDay} />
+              <ActiveThesisFocusSection thesis={activeThesis} />
             )}
             {persistentWatch && <PersistentWatchFocusSection watch={persistentWatch} />}
             {brief && briefRecommendation && <RecommendationSection marketDate={brief.marketDate} recommendation={briefRecommendation} />}
@@ -1382,7 +1213,7 @@ export function MarketScreen({
             />
             <EvidenceCards symbol={selected.symbol} />
           </div>
-          <section aria-label={`${selected.symbol} metrics`} className="focus-metrics">
+          {selected.price !== undefined && <section aria-label={`${selected.symbol} metrics`} className="focus-metrics">
             {selectedTape.length > 0 && (
               <dl className="focus-tape" data-count={selectedTape.length} style={tapeColumnsStyle(selectedTape.length)}>
                 {selectedTape.map((cell) => (
@@ -1411,7 +1242,7 @@ export function MarketScreen({
                   : 'age not reported'}
               </span>
             </p>
-          </section>
+          </section>}
         </CardContent>
       </Card>
   )
@@ -1429,10 +1260,12 @@ export function MarketScreen({
   const filterChips: ReadonlyArray<{ count: number; id: WatchFilter; label: string }> = [
     { count: filterCounts.all, id: 'all', label: 'All' },
     ...(briefSymbols.size > 0 ? [{ count: filterCounts.brief, id: 'brief' as const, label: "Today's DD" }] : []),
-    { count: filterCounts.drawdown, id: 'drawdown', label: 'Drawdown 30%+' },
+    ...(connected ? [{ count: filterCounts.drawdown, id: 'drawdown' as const, label: 'Drawdown 30%+' }] : []),
     { count: filterCounts.earnings, id: 'earnings', label: `Earnings < ${EARNINGS_WINDOW_DAYS}d` },
-    { count: filterCounts.cheap, id: 'cheap', label: 'Cheap vol' },
-    { count: filterCounts.crush, id: 'crush', label: 'Crush risk' },
+    ...(connected ? [
+      { count: filterCounts.cheap, id: 'cheap' as const, label: 'Cheap vol' },
+      { count: filterCounts.crush, id: 'crush' as const, label: 'Crush risk' },
+    ] : []),
   ]
 
   return (
@@ -1466,11 +1299,10 @@ export function MarketScreen({
 
       <section
         className="watch-table"
-        aria-label={activeWatchlist.kind === 'public' ? activeWatchlist.name : undefined}
-        aria-labelledby={activeWatchlist.kind === 'private' ? 'watch-title' : undefined}
+        aria-labelledby="watch-title"
       >
         <header className="section-header">
-          <h1 className="watchlist-title" id="watch-title">{activeWatchlist.kind === 'public' ? 'Watchlist' : activeWatchlist.name}</h1>
+          <h1 className="watchlist-title" id="watch-title">Watchlist</h1>
           <div className="watch-search">
             <MagnifyingGlass aria-hidden="true" />
             <input
@@ -1485,7 +1317,7 @@ export function MarketScreen({
               value={query}
             />
           </div>
-          {narrow && <SortControl onChange={applySort} sort={sort} relevance={relevance} />}
+          {narrow && connected && <SortControl onChange={applySort} sort={sort} relevance={relevance} />}
           {!trimmedQuery && (
             <div aria-label="Watchlist filters" className="watch-filters" role="group">
               {filterChips.map((chip) => {
@@ -1506,16 +1338,15 @@ export function MarketScreen({
             </div>
           )}
         </header>
+        {!connected && <ConnectTastytrade signedIn={signedIn} />}
+        {quotesFailed && (
+          <p className="watch-status" role="status">Your tastytrade quotes didn’t refresh; prices may be old.</p>
+        )}
         {watchTickers.length > 0 && search.status === 'failed' && (
           <p className="watch-status" role="status">{SYMBOL_SEARCH_FAILED}</p>
         )}
-        {/* The year's move rides the snapshot and stays; only the chart beside it is missing,
-            and an empty chart slot must not read as a year with nothing in it. */}
-        {yearCandles.failed && (
-          <p className="watch-status" role="status">Year charts unavailable.</p>
-        )}
-        {narrow ? (
-          <ol className="watch-list">
+        {listed ? (
+          <ol className="watch-list" data-names={connected ? undefined : 'true'}>
             {watchTickers.map((ticker) => (
               <MarketListRow
                 catalyst={nextCatalysts.get(ticker.symbol)}
@@ -1527,8 +1358,6 @@ export function MarketScreen({
                 onSelectTicker={selectFromList}
                 onTogglePinned={toggleResultPinned}
                 ticker={ticker}
-                yearCandlesAsOf={yearCandles.asOf}
-                yearCloses={yearCandles.series.get(ticker.symbol)}
               />
             ))}
             {!watchTickers.length && (
@@ -1573,8 +1402,6 @@ export function MarketScreen({
                 onSelectTicker={selectResult}
                 onTogglePinned={toggleResultPinned}
                 ticker={ticker}
-                yearCandlesAsOf={yearCandles.asOf}
-                yearCloses={yearCandles.series.get(ticker.symbol)}
               />
             ))}
             {!watchTickers.length && (

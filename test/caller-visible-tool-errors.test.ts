@@ -127,10 +127,6 @@ const cases: [string, string, () => Promise<void> | void][] = [
     const { readInternalWatchlist } = await import('../src/server/internal-watchlist')
     await readInternalWatchlist(noStore)
   }],
-  ['tastytrade-market-store', 'TastytradeMarketStore:unavailable', async () => {
-    const { persistTastytradeMarketSnapshot } = await import('../src/server/tastytrade-market-store')
-    await persistTastytradeMarketSnapshot(noStore, { metrics: [], quotes: [] })
-  }],
   ['tastytrade-market-normalization', 'TastytradeMarketMetrics:invalid-response', async () => {
     const { strictTastytradeRows } = await import('../src/server/tastytrade-market-normalization')
     strictTastytradeRows({}, 'TastytradeMarketMetrics')

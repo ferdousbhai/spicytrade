@@ -27,6 +27,7 @@ import {
   handleTastytradeMcpCallback,
   TASTYTRADE_MCP_STATE_PREFIX,
 } from './tastytrade-oauth-bridge'
+import { finishWebConnection, TASTYTRADE_WEB_STATE_PREFIX } from './tastytrade-web-connection'
 
 /*
  * Connecting tastytrade, started by the member's approval on `/connect/agent` and collected by
@@ -234,6 +235,9 @@ export async function tastytradeCallback(
   const params = new URL(request.url).searchParams
   if (params.get('state')?.startsWith(TASTYTRADE_MCP_STATE_PREFIX)) {
     return handleTastytradeMcpCallback(request, env, now)
+  }
+  if (params.get('state')?.startsWith(TASTYTRADE_WEB_STATE_PREFIX)) {
+    return finishWebConnection(request, env, now, readIdentity)
   }
   const config = connectConfig(env)
   if (!config) return plainNoStore(CALLBACK_UNAVAILABLE, 503)

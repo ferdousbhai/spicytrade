@@ -10,6 +10,6 @@ export const Route = createFileRoute('/_app/connect')({
 })
 
 function ConnectView() {
-  const { authError, owner, viewer } = useWorkspace()
-  return <ConnectScreen authError={authError} owner={owner} signedIn={Boolean(viewer)} />
+  const { authError, viewer } = useWorkspace()
+  return <ConnectScreen authError={authError} owner={viewer?.role === 'owner'} signedIn={Boolean(viewer)} />
 }

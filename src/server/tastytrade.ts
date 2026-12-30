@@ -3,11 +3,8 @@ import { errorName, toError } from '../domain/failure'
 import { EquitySymbolSchema, equitySymbolFromModelText } from '../domain/instrument'
 import {
   MarketSnapshotSchema,
-  PublicMarketSnapshotSchema,
+  type MarketQuote,
   type MarketSnapshot,
-  type PublicMarketSnapshot,
-  type Watchlist,
-  publicTickerFromTicker,
   type PublicSymbolLookup,
   type PublicTicker,
 } from '../domain/market'
@@ -27,11 +24,7 @@ import {
   readUpcomingCatalysts,
   readUpcomingCatalystsForSymbol,
 } from './catalysts'
-import {
-  ensureInternalWatchlistSymbols,
-  readInternalWatchlistCatalogCandidates,
-  readInternalWatchlistFocus,
-} from './internal-watchlist'
+import { ensureInternalWatchlistSymbols, readInternalWatchlistCatalogCandidates } from './internal-watchlist'
 import {
   envelopeRows,
   jsonObject,
@@ -50,19 +43,17 @@ import {
   unresolvedInstrumentCatalogItem,
 } from './instrument-catalog'
 import {
-  catalogTickerInstrument,
   marketClosesAtFromTastytradeSession,
   marketOpensAtFromTastytradeSession,
   marketStateFromTastytradeSession,
-  tickerFromStoredRecords,
-  normalizeTastytradeMarketTicker,
+  normalizeTastytradeMarketQuote,
+  publicTickerFromCatalog,
   strictTastytradeRows,
   tastytradeRowsByRequestedSymbol,
 } from './tastytrade-market-normalization'
 import { defineSeam, type SeamValue } from './seam'
 import { searchInstrumentCatalog } from './symbol-search'
-import { loadStoredPublicMarketUniverse, publishInternalWatchlistUniverse } from './public-market-universe'
-import { readYearAgoCloses } from './year-candle-store'
+import { loadStoredPublicMarketUniverse } from './public-market-universe'
 import { readLatestDailyBrief } from './daily-brief-store'
 import {
   BrokerCredentialMissingError,
@@ -72,11 +63,8 @@ import {
   claimMarketRefresh,
   renewMarketRefresh,
   persistMarketSession,
-  readStoredMarketRecords,
   readStoredMarketSession,
-  persistTastytradeMarketSnapshot,
   releaseMarketRefresh,
-  type TastytradeMarketQuoteRecord,
 } from './tastytrade-market-store'
 import { CallerVisibleError } from './caller-visible-error'
 import { type QuoteToken } from './market-feed-contracts'
@@ -165,23 +153,18 @@ export async function withBrokerMutationLease<T>(
 }
 
 /**
- * Explicit GET-only allowlist of broker endpoints that may spend the Worker's own market-data
- * credential. Every other path or method (accounts, customers, private watchlists, order writes,
- * path traversals) requires a caller-presented credential and can never fall back to the Worker's
- * stored grant.
+ * Explicit GET-only allowlist of broker endpoints that may spend the Worker's own credential:
+ * instrument names, the trading session, and the earnings dates that ride on market metrics.
+ * tastytrade licenses quotes to one customer at a time, so no quote, chain, or quote-token path
+ * is here, and the Worker's login cannot price anything for anyone. Every other path or method
+ * (accounts, customers, private watchlists, order writes, path traversals) requires a
+ * caller-presented credential and can never fall back to the Worker's stored grant.
  */
 const WORKER_MARKET_EXACT_PATHS = new Set([
-  '/api-quote-tokens',
   '/market-metrics',
-  '/market-data/by-type',
   '/market-time/equities/sessions/current',
   '/instruments/equities',
 ])
-const WORKER_MARKET_PREFIXES = [
-  '/instruments/equities/',
-  '/symbols/search/',
-  '/option-chains/',
-] as const
 
 function isWorkerMarketRequest(path: string, method: string | undefined): boolean {
   if (method !== undefined && method.toUpperCase() !== 'GET') return false
@@ -204,7 +187,6 @@ function isWorkerMarketRequest(path: string, method: string | undefined): boolea
     if (decoded === '.' || decoded === '..') return false
   }
   return WORKER_MARKET_EXACT_PATHS.has(resolvedPathname)
-    || WORKER_MARKET_PREFIXES.some((prefix) => resolvedPathname.startsWith(prefix))
 }
 
 function accountNumberFromPath(path: string): string | undefined {
@@ -338,7 +320,7 @@ async function resolveAccountNumber(
   return accounts[0]!.accountNumber
 }
 
-async function loadQuoteToken(env: AppEnv, credential?: BrokerCredential): Promise<QuoteToken> {
+async function loadQuoteToken(env: AppEnv, credential: BrokerCredential): Promise<QuoteToken> {
   const data = jsonObjectOrEmpty(jsonObjectOrEmpty(await tastyRequest(env, '/api-quote-tokens', {}, credential)).data)
   const token = jsonText(data.token)
   const url = jsonText(data['dxlink-url'])
@@ -346,110 +328,70 @@ async function loadQuoteToken(env: AppEnv, credential?: BrokerCredential): Promi
   return { token, url }
 }
 
-/** Both audiences read the same brief; a missing store is a fault, never an empty brief. */
+/** A missing store is a fault, never an empty brief. */
 async function loadStoredBrief(env: AppEnv): Promise<MarketSnapshot['brief']> {
   if (!env.DB) throw new CallerVisibleError('DailyBrief:store-unavailable')
   return readLatestDailyBrief(env.DB)
 }
 
-/** Both market reads name every symbol in the query string, so a long watchlist is
- *  fetched in request-sized chunks rather than in one URL the provider would reject. */
-async function loadMarketRows(
+/**
+ * Quotes and volatility for `symbols` on the member's own login, for that member alone: nothing
+ * here is stored or cached. A symbol tastytrade does not answer for is left out, which the
+ * screen shows as a row with no quote.
+ */
+async function loadMemberQuotes(
   env: AppEnv,
   symbols: readonly string[],
-): Promise<{ metrics: JsonObject[]; quotes: JsonObject[] }> {
+  credential: BrokerCredential,
+): Promise<MarketQuote[]> {
   const metrics: JsonObject[] = []
   const quotes: JsonObject[] = []
+  // Both reads name every symbol in the query string, so a long watchlist is paged.
   for (const chunk of chunked(symbols, BROKER_SYMBOL_CHUNK_SIZE)) {
-    const metricQuery = chunk.map(encodeURIComponent).join(',')
     const marketDataQuery = chunk.map((symbol) => `equity=${encodeURIComponent(symbol)}`).join('&')
-    const [metricsPayload, marketDataPayload] = await Promise.all([
-      tastyRequest(env, `/market-metrics?symbols=${metricQuery}`),
-      tastyRequest(env, `/market-data/by-type?${marketDataQuery}`),
+    const [metricRows, marketDataPayload] = await Promise.all([
+      loadMetricRows(env, chunk, credential),
+      tastyRequest(env, `/market-data/by-type?${marketDataQuery}`, {}, credential),
     ])
-    metrics.push(...strictTastytradeRows(metricsPayload, 'TastytradeMetrics'))
+    metrics.push(...metricRows)
     quotes.push(...strictTastytradeRows(marketDataPayload, 'TastytradeMarketData'))
   }
-  return { metrics, quotes }
+  const metricBySymbol = tastytradeRowsByRequestedSymbol(metrics, symbols, 'TastytradeMetrics')
+  const quoteBySymbol = tastytradeRowsByRequestedSymbol(quotes, symbols, 'TastytradeMarketData')
+  const answered = symbols.flatMap((symbol) => {
+    const metricRow = metricBySymbol.get(symbol)
+    const quoteRow = quoteBySymbol.get(symbol)
+    return metricRow && quoteRow ? [normalizeTastytradeMarketQuote(symbol, metricRow, quoteRow)] : []
+  })
+  if (answered.length < symbols.length) console.warn('MarketSymbolsDropped', symbols.length - answered.length)
+  return answered
 }
 
-async function readOptionalYearCandles(
+async function loadMetricRows(
   env: AppEnv,
   symbols: readonly string[],
-): Promise<Map<string, number>> {
-  if (!env.DB) return new Map()
-  try {
-    return await readYearAgoCloses(env.DB, symbols)
-  } catch (cause) {
-    // The missing chart is visible in the response; keep the live price path available while
-    // recording only the failure class, never a provider or database body.
-    console.error('YearCandleCacheReadFailed', errorName(toError(cause)))
-    return new Map()
-  }
-}
-
-type MarketFacts = Pick<MarketSnapshot, 'catalysts' | 'tickers'>
-
-/** A snapshot build with no symbol answered has nothing to serve, so it fails visibly. */
-async function loadMarketFacts(env: AppEnv, symbols: readonly string[]): Promise<MarketFacts> {
-  const facts = await loadAnsweredMarketFacts(env, symbols)
-  if (!facts) throw new CallerVisibleError('TastytradeSnapshot:empty')
-  return facts
+  credential?: BrokerCredential,
+): Promise<JsonObject[]> {
+  const query = symbols.map(encodeURIComponent).join(',')
+  return strictTastytradeRows(
+    await tastyRequest(env, `/market-metrics?symbols=${query}`, {}, credential),
+    'TastytradeMetrics',
+  )
 }
 
 /**
- * The market facts for `symbols`, or undefined when the provider and catalog answered for none of
- * them. Nothing is persisted in that case. A snapshot treats it as a failure; a single-symbol
- * lookup treats it as "no quote", which is a different answer from "unavailable".
+ * Refresh the stored earnings dates for `symbols`, the one thing this Worker keeps from market
+ * metrics. Only a symbol the provider answered for can retire its stored date.
  */
-async function loadAnsweredMarketFacts(
-  env: AppEnv,
-  symbols: readonly string[],
-): Promise<MarketFacts | undefined> {
-  const [{ metrics, quotes }, instrumentCatalog] = await Promise.all([
-    loadMarketRows(env, symbols),
-    readInstrumentCatalog(env, symbols),
-  ])
-  const metricBySymbol = tastytradeRowsByRequestedSymbol(metrics, symbols, 'TastytradeMetrics')
-  const quoteBySymbol = tastytradeRowsByRequestedSymbol(quotes, symbols, 'TastytradeMarketData')
-  const normalized = symbols.flatMap((symbol) => {
-    const metricsRow = metricBySymbol.get(symbol)
-    const quoteRow = quoteBySymbol.get(symbol)
-    const instrument = instrumentCatalog.get(symbol)
-    if (!metricsRow || !quoteRow || !instrument || instrument.resolutionStatus !== 'resolved' || instrument.active === false) {
-      return []
-    }
-    return [normalizeTastytradeMarketTicker(symbol, metricsRow, quoteRow, catalogTickerInstrument(instrument))]
-  })
-  // A symbol the provider or catalog could not answer for is left out of this build and keeps
-  // its previous stored row. That is the product's best-effort contract, so the drop is counted
-  // rather than hidden: a name that never normalizes shows up here long before a reader notices.
-  if (normalized.length < symbols.length) {
-    console.warn('MarketSymbolsDropped', symbols.length - normalized.length)
+export async function refreshEarningsDates(env: AppEnv, symbols: readonly string[]): Promise<number> {
+  let answeredCount = 0
+  for (const chunk of chunked(symbols, BROKER_SYMBOL_CHUNK_SIZE)) {
+    const metrics = await loadMetricRows(env, chunk)
+    const answered = [...tastytradeRowsByRequestedSymbol(metrics, chunk, 'TastytradeMetrics').keys()]
+    await persistAndLoadCatalysts(env, catalystsFromMarketMetrics(metrics), { answered, requested: chunk })
+    answeredCount += answered.length
   }
-  if (!normalized.length) return undefined
-  // Read-only: the year series is refreshed on the schedule, so a symbol the refresh has not
-  // reached yet simply carries no year chart rather than delaying the whole market read.
-  const yearCandles = await readOptionalYearCandles(env, symbols)
-  for (const item of normalized) {
-    const cached = yearCandles.get(item.ticker.symbol)
-    if (cached !== undefined) item.ticker.yearAgoClose = cached
-  }
-  // Only a symbol whose metrics row arrived can retire its stored earnings date; the rest keep
-  // their previous row, the same as their ticker does.
-  const catalysts = await persistAndLoadCatalysts(
-    env,
-    catalystsFromMarketMetrics(metrics),
-    { answered: symbols.filter((symbol) => metricBySymbol.has(symbol)), requested: symbols },
-  )
-  await persistTastytradeMarketSnapshot(env, {
-    metrics: normalized.map((item) => item.metricRecord),
-    quotes: normalized.map((item) => item.quoteRecord),
-  })
-  return {
-    tickers: normalized.map((item) => item.ticker),
-    catalysts,
-  }
+  return answeredCount
 }
 
 function equityInstrumentPath(symbols: readonly string[]): string {
@@ -480,15 +422,6 @@ async function persistLoadedCatalog(
     ...loaded.items,
     ...loaded.missingSymbols.map((symbol) => unresolvedInstrumentCatalogItem(symbol, now)),
   ])
-}
-
-/** The one list a public snapshot carries, and the one the owner's own snapshot carries. */
-function publicOptionsWatch(symbols: string[]): Watchlist {
-  return { id: 'public-options-watch', kind: 'public', name: 'Options Watch', symbols }
-}
-
-function ownerWatchlist(symbols: string[]): Watchlist {
-  return { id: 'watchlist', kind: 'private', name: 'Watchlist', symbols }
 }
 
 export async function refreshTastytradeInstrumentCatalog(
@@ -545,43 +478,21 @@ async function refreshMissingTastytradeInstruments(env: AppEnv, symbols: readonl
   if (missing.length) await refreshTastytradeInstrumentCatalog(env, missing, now)
 }
 
-async function loadMarketSnapshot(env: AppEnv): Promise<MarketSnapshot> {
-  const sessionPayload = await tastyRequest(env, '/market-time/equities/sessions/current')
-  // Held names reach the watchlist through the trade-intent write at placement; snapshots no
-  // longer read positions. Every write to the list already holds it to its cap in the same
-  // batch, so this path only reads the focus. The one publish of the public universe is below,
-  // after the build succeeds.
-  const symbols = await readInternalWatchlistFocus(env)
-  const watchlists = [ownerWatchlist(symbols)]
-  // New owner and agent symbols get an authoritative name immediately; an unresolved row is put
-  // to the broker again by the first snapshot after `UNRESOLVED_INSTRUMENT_RETRY_MS` lapses.
-  await refreshMissingTastytradeInstruments(env, symbols)
-  const { catalysts, tickers } = await loadMarketFacts(env, symbols)
-  const session = await cacheProviderSession(env, sessionPayload)
-
-  const syncedAt = new Date().toISOString()
-  const snapshot = MarketSnapshotSchema.parse({
-    source: 'tastytrade',
-    syncedAt,
-    ...session,
-    watchlists,
-    tickers,
-    catalysts,
-    brief: await loadStoredBrief(env),
+/** The listed, tradable symbols among `symbols`, named from the instrument catalog. */
+async function readPublicTickers(env: AppEnv, symbols: readonly string[]): Promise<PublicTicker[]> {
+  const catalog = await readInstrumentCatalog(env, symbols)
+  return symbols.flatMap((symbol) => {
+    const item = catalog.get(symbol)
+    return item && item.resolutionStatus === 'resolved' && item.active !== false
+      ? [publicTickerFromCatalog(item)]
+      : []
   })
-  await publishInternalWatchlistUniverse(env, new Date(syncedAt))
-  return snapshot
 }
 
 /**
- * Resolve a symbol the loaded watchlist does not carry yet: the instrument catalog
- * answers first, an unknown ticker is put to the broker once, and whatever resolves and
- * quotes is admitted to the maintained list so the row keeps arriving with every later
- * snapshot. Account-free like the public snapshot around it.
- *
- * The quote is read before the admission. A resolved instrument the provider will not quote
- * is answered as not found -- the honest answer for "no quote" -- and is not added, since a
- * list entry nothing can price would only be dropped from every later build.
+ * Resolve a symbol the loaded watchlist does not carry yet: the instrument catalog answers
+ * first, an unknown ticker is put to the broker once, and whatever resolves to a tradable name is
+ * admitted to the maintained list so the row keeps arriving with every later snapshot.
  */
 async function lookupPublicMarketSymbol(
   env: AppEnv,
@@ -590,20 +501,17 @@ async function lookupPublicMarketSymbol(
 ): Promise<PublicSymbolLookup | undefined> {
   const symbol = await resolveSearchedSymbol(env, query)
   if (!symbol) return undefined
-  const facts = await loadAnsweredMarketFacts(env, [symbol])
-  const ticker = facts?.tickers[0]
-  if (!facts || !ticker) return undefined
-  if (!admitToWatchlist) {
-    return {
-      catalysts: facts.catalysts,
-      ticker: publicTickerFromTicker(ticker),
-      watchlisted: false,
-    }
-  }
-  const retained = await ensureInternalWatchlistSymbols(env, [symbol], 'visitor-search')
+  const [ticker] = await readPublicTickers(env, [symbol])
+  if (!ticker) return undefined
+  // A name nobody has looked up before has no earnings date on file yet; the daily refresh keeps
+  // it current from here. The lookup is still an answer without one.
+  await refreshEarningsDates(env, [symbol]).catch((cause: unknown) => {
+    console.error('EarningsDateRefreshFailed', errorName(toError(cause)))
+  })
+  const retained = admitToWatchlist ? await ensureInternalWatchlistSymbols(env, [symbol], 'visitor-search') : []
   return {
-    catalysts: facts.catalysts,
-    ticker: publicTickerFromTicker(ticker),
+    catalysts: await readUpcomingCatalystsForSymbol(env, symbol),
+    ticker,
     watchlisted: retained.includes(symbol),
   }
 }
@@ -623,11 +531,7 @@ async function catalogSymbolForQuery(
   return { candidate, symbol: match?.symbol }
 }
 
-/**
- * The same lookup, answered from the store. Every successful live lookup persists its symbol
- * through `loadAnsweredMarketFacts`, so a symbol anyone has already searched can be served again
- * without a provider call.
- */
+/** The same lookup, answered from the store without a provider call. */
 async function lookupStoredMarketSymbol(
   env: AppEnv,
   query: string,
@@ -635,28 +539,14 @@ async function lookupStoredMarketSymbol(
   if (!env.DB) return undefined
   const { symbol } = await catalogSymbolForQuery(env, query)
   if (!symbol) return undefined
-  const [records, catalog, yearCandles, catalysts] = await Promise.all([
-    readStoredMarketRecords(env, [symbol]),
-    readInstrumentCatalog(env, [symbol]),
-    readYearAgoCloses(env.DB, [symbol]),
+  const [[ticker], catalysts] = await Promise.all([
+    readPublicTickers(env, [symbol]),
     readUpcomingCatalystsForSymbol(env, symbol),
   ])
-  const quote = records.quotes.get(symbol)
-  if (!quote) return undefined
-  const ticker = tickerFromStoredRecords(
-    symbol,
-    records.metrics.get(symbol),
-    quote,
-    catalogTickerInstrument(catalog.get(symbol)),
-    yearCandles.get(symbol),
-  )
-  return {
-    catalysts,
-    ticker: publicTickerFromTicker(ticker),
-    // A stored answer says nothing about maintained-list membership, which only the live
-    // lookup decides; claiming otherwise would tell the reader their search was retained.
-    watchlisted: false,
-  }
+  if (!ticker) return undefined
+  // A stored answer says nothing about maintained-list membership, which only the live
+  // lookup decides; claiming otherwise would tell the reader their search was retained.
+  return { catalysts, ticker, watchlisted: false }
 }
 
 async function resolveSearchedSymbol(env: AppEnv, query: string): Promise<string | undefined> {
@@ -669,196 +559,81 @@ async function resolveSearchedSymbol(env: AppEnv, query: string): Promise<string
   return resolved
 }
 
-/**
- * Account-free public surface. Its read-only watchlist universe is published by owner/server sync;
- * this path never calls account, position, or private-watchlist endpoints.
- */
-export async function loadPublicMarketSnapshot(
-  env: AppEnv,
-): Promise<PublicMarketSnapshot> {
-  const storedUniverse = await loadStoredPublicMarketUniverse(env)
-  const publicSymbols = [...new Set(storedUniverse.symbols)]
-  // Resolve newly admitted symbols absent from the catalog (e.g. a trade-intent or member-added
-  // IPO) before fetching facts; resolved rows and fresh unresolved placeholders cost zero broker calls.
-  await refreshMissingTastytradeInstruments(env, publicSymbols)
-  const [sessionResult, marketFacts, brief] = await Promise.all([
-    tastyRequest(env, '/market-time/equities/sessions/current'),
-    loadMarketFacts(env, publicSymbols),
-    loadStoredBrief(env),
-  ])
-  const syncedAt = new Date().toISOString()
-  const session = await cacheProviderSession(env, sessionResult)
-  const watchlists = [publicOptionsWatch(storedUniverse.symbols)]
-  return PublicMarketSnapshotSchema.parse({
-    source: 'tastytrade',
-    syncedAt,
-    ...session,
-    watchlists,
-    tickers: marketFacts.tickers.map(publicTickerFromTicker),
-    catalysts: marketFacts.catalysts,
-    brief,
-  })
-}
-
-/** Session only: overnight `after` becomes `pre` without rebuilding quotes. */
-async function refreshPublicMarketSession(
-  env: AppEnv,
-  snapshot: PublicMarketSnapshot,
-): Promise<PublicMarketSnapshot> {
-  const payload = await tastyRequest(env, '/market-time/equities/sessions/current')
-  return { ...snapshot, ...await cacheProviderSession(env, payload) }
-}
+/** What a stored snapshot still needs from the provider before the next reader. */
+export type PublicMarketRefresh = { session: boolean }
 
 /**
- * Caching the session is best-effort: it is a read optimization for later visitors, never a
- * reason to fail the live build that already has the answer in hand.
+ * Bring the store behind the public snapshot up to date: resolve any symbol admitted without a
+ * catalog row, and re-read the trading session when it is due. Resolved rows cost no broker call.
  */
-async function cacheProviderSession(env: AppEnv, payload: JsonValue) {
+async function refreshPublicMarket(env: AppEnv, due: PublicMarketRefresh): Promise<void> {
+  const { symbols } = await loadStoredPublicMarketUniverse(env)
+  await refreshMissingTastytradeInstruments(env, symbols)
+  if (due.session) await cacheProviderSession(env, await tastyRequest(env, '/market-time/equities/sessions/current'))
+}
+
+async function cacheProviderSession(env: AppEnv, payload: JsonValue): Promise<void> {
   const now = new Date()
-  const session = {
-    marketClosesAt: marketClosesAtFromTastytradeSession(payload, now),
-    marketOpensAt: marketOpensAtFromTastytradeSession(payload, now),
-    marketState: marketStateFromTastytradeSession(payload),
-  }
-  try {
-    await persistMarketSession(env, session.marketState, session.marketOpensAt, session.marketClosesAt)
-  } catch (error) {
-    console.error('MarketSessionCacheWriteFailed', errorName(toError(error)))
-  }
-  return session
+  await persistMarketSession(
+    env,
+    marketStateFromTastytradeSession(payload),
+    marketOpensAtFromTastytradeSession(payload, now),
+    marketClosesAtFromTastytradeSession(payload, now),
+  )
 }
 
 /**
- * Everything a stored snapshot is assembled from, for one symbol list. Both audiences read the
- * same tables and build the same rows; only the symbol list, the watchlist descriptor and the
- * schema that parses the result differ, so the stored read model is derived in one place and a
- * fix to it cannot land on one audience and miss the other.
- */
-async function storedSnapshotParts(env: AppEnv, symbols: readonly string[], includeBrief = true) {
-  if (!env.DB || !symbols.length) return undefined
-  const [records, catalog, yearCandles, catalysts, session, brief] = await Promise.all([
-    readStoredMarketRecords(env, symbols),
-    readInstrumentCatalog(env, symbols),
-    readYearAgoCloses(env.DB, symbols),
-    readUpcomingCatalysts(env, symbols),
-    readStoredMarketSession(env),
-    includeBrief ? loadStoredBrief(env) : Promise.resolve(undefined),
-  ])
-  // A quote is what makes a row renderable; a symbol the store has never seen is left out
-  // rather than shown at a price of zero.
-  const tickers = symbols
-    .map((symbol) => ({ quote: records.quotes.get(symbol), symbol }))
-    .filter((entry): entry is { quote: TastytradeMarketQuoteRecord; symbol: string } => Boolean(entry.quote))
-    .map(({ quote, symbol }) => tickerFromStoredRecords(
-      symbol,
-      records.metrics.get(symbol),
-      quote,
-      catalogTickerInstrument(catalog.get(symbol)),
-      yearCandles.get(symbol),
-    ))
-  if (!tickers.length || !records.observedAt || !records.latestObservedAt) return undefined
-  return {
-    brief,
-    catalysts,
-    latestObservedAt: records.latestObservedAt,
-    observedAt: records.observedAt,
-    sessionFields: {
-      marketState: session?.state ?? 'unknown',
-      marketOpensAt: session?.opensAt,
-      marketClosesAt: session?.closesAt,
-    },
-    tickers,
-  }
-}
-
-/**
- * A public snapshot read from the store, with the instant the store was last written for it.
- * The snapshot's own `syncedAt` is the oldest reading, the honest staleness bound a reader sees;
- * `lastWrittenAt` is the newest, which is what says whether the provider was asked lately. It
- * stays beside the snapshot rather than in it, because the snapshot is the public wire contract.
+ * A snapshot read from the store, with the instant its session was last asked for. That stays
+ * beside the snapshot rather than in it, because the snapshot is the public wire contract.
  */
 export type StoredPublicMarketSnapshot = {
-  lastWrittenAt: string
-  snapshot: PublicMarketSnapshot
+  /** Absent when no session has ever been stored. */
+  sessionObservedAt?: string
+  snapshot: MarketSnapshot
 }
 
-/**
- * Build the public snapshot entirely from the store, so an ordinary visitor never causes a
- * provider request. Absence is returned rather than thrown: a cold store has nothing to serve
- * and the caller falls back to one guarded live build.
- */
-async function loadStoredPublicMarketSnapshot(env: AppEnv): Promise<StoredPublicMarketSnapshot | undefined> {
-  if (!env.DB) return undefined
-  const storedUniverse = await loadStoredPublicMarketUniverse(env)
-  const parts = await storedSnapshotParts(env, [...new Set(storedUniverse.symbols)])
-  if (!parts) return undefined
-  const snapshot = PublicMarketSnapshotSchema.parse({
-    source: 'tastytrade',
-    syncedAt: parts.observedAt,
-    ...parts.sessionFields,
-    watchlists: [publicOptionsWatch(storedUniverse.symbols)],
-    tickers: parts.tickers.map(publicTickerFromTicker),
-    catalysts: parts.catalysts,
-    brief: parts.brief,
+/** Build the public snapshot entirely from the store: no visitor's read reaches a provider. */
+async function loadStoredPublicMarketSnapshot(env: AppEnv, now = new Date()): Promise<StoredPublicMarketSnapshot> {
+  const { symbols } = await loadStoredPublicMarketUniverse(env)
+  const [tickers, catalysts, session, brief] = await Promise.all([
+    readPublicTickers(env, symbols),
+    readUpcomingCatalysts(env, symbols),
+    readStoredMarketSession(env),
+    loadStoredBrief(env),
+  ])
+  const snapshot = MarketSnapshotSchema.parse({
+    brief,
+    catalysts,
+    marketClosesAt: session?.closesAt,
+    marketOpensAt: session?.opensAt,
+    marketState: session?.state ?? 'unknown',
+    syncedAt: now.toISOString(),
+    tickers,
   })
-  return { lastWrittenAt: parts.latestObservedAt, snapshot }
+  return session ? { sessionObservedAt: session.observedAt, snapshot } : { snapshot }
 }
 
-/** One symbol of the stored public snapshot: its row, its calendar, and the store's instants. */
-type StoredPublicSymbol = {
-  catalysts: PublicMarketSnapshot['catalysts']
-  marketState: PublicMarketSnapshot['marketState']
-  syncedAt: string
-  ticker: PublicTicker
+/** Which of `symbols` the public snapshot lists, and so which have a page of their own. */
+export async function readListedPublicTickers(env: AppEnv, symbols: readonly string[]): Promise<PublicTicker[]> {
+  const { symbols: listed } = await loadStoredPublicMarketUniverse(env)
+  const universe = new Set(listed)
+  return readPublicTickers(env, [...new Set(symbols)].filter((symbol) => universe.has(symbol)))
 }
 
 /**
  * One symbol as the stored public snapshot carries it, for that symbol's own document
  * (`/options/$symbol`), which every crawler requests for every name.
  *
- * Read-only by construction, and it must stay so: SELECTs over the published universe and the
- * market store, nothing else. It never asks the provider, claims no refresh lease, admits no
- * symbol to the watchlist, records no reader attention and schedules no refresh -- a crawler
- * walking the sitemap is not a reader, and attention is what buys a search. That is also why
- * this is not `lookupStoredMarketSymbol` (which answers for any catalogued name, on the list or
- * not) nor `servePublicSnapshot` (which schedules a provider refresh behind a stale copy).
- *
- * `undefined` is a symbol the public snapshot would not show: one the published universe does
- * not list, or one it lists that the store holds no quote for. The row is built by
- * `storedSnapshotParts`, the same derivation the whole snapshot uses, so the page and the
- * snapshot cannot disagree about a ticker.
+ * Read-only by construction, and it must stay so: it never asks the provider, admits no symbol
+ * to the watchlist, records no reader attention and schedules no refresh -- a crawler walking
+ * the sitemap is not a reader, and attention is what buys a search.
  */
-export async function loadStoredPublicSymbol(env: AppEnv, symbol: string): Promise<StoredPublicSymbol | undefined> {
-  if (!env.DB) throw new CallerVisibleError('PublicMarketSnapshot:store-unavailable')
-  const wanted = EquitySymbolSchema.parse(symbol)
-  const universe = await loadStoredPublicMarketUniverse(env)
-  if (!universe.symbols.includes(wanted)) return undefined
-  const parts = await storedSnapshotParts(env, [wanted], false)
-  const ticker = parts?.tickers[0]
-  if (!parts || !ticker) return undefined
-  return {
-    catalysts: parts.catalysts,
-    marketState: parts.sessionFields.marketState,
-    syncedAt: parts.observedAt,
-    ticker: publicTickerFromTicker(ticker),
-  }
-}
-
-/** The owner's default view, served entirely from the market store. */
-async function loadStoredMarketSnapshot(env: AppEnv): Promise<MarketSnapshot | undefined> {
-  if (!env.DB) return undefined
-  const focusSymbols = await readInternalWatchlistFocus(env)
-  const parts = await storedSnapshotParts(env, focusSymbols)
-  if (!parts) return undefined
-  return MarketSnapshotSchema.parse({
-    source: 'tastytrade',
-    syncedAt: parts.observedAt,
-    ...parts.sessionFields,
-    watchlists: [ownerWatchlist(focusSymbols)],
-    tickers: parts.tickers,
-    catalysts: parts.catalysts,
-    brief: parts.brief,
-  })
+export async function loadStoredPublicSymbol(
+  env: AppEnv,
+  symbol: string,
+): Promise<Pick<PublicSymbolLookup, 'catalysts' | 'ticker'> | undefined> {
+  const [ticker] = await readListedPublicTickers(env, [EquitySymbolSchema.parse(symbol)])
+  return ticker && { catalysts: await readUpcomingCatalystsForSymbol(env, ticker.symbol), ticker }
 }
 
 /**
@@ -868,16 +643,14 @@ async function loadStoredMarketSnapshot(env: AppEnv): Promise<MarketSnapshot | u
  * implementation above, so the contract type cannot drift from the real signatures.
  */
 const brokerApiSeam = defineSeam(() => ({
-  loadMarketSnapshot,
-  loadPublicMarketSnapshot,
   claimMarketRefresh,
   renewMarketRefresh,
-  loadStoredMarketSnapshot,
   loadStoredPublicMarketSnapshot,
   lookupPublicMarketSymbol,
   lookupStoredMarketSymbol,
+  loadMemberQuotes,
   loadQuoteToken,
-  refreshPublicMarketSession,
+  refreshPublicMarket,
   releaseMarketRefresh,
   listCustomerAccounts,
   resolveAccountNumber,

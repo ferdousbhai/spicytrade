@@ -53,7 +53,7 @@ const PRUNABLE_ORIGINS_SQL = `(${PRUNABLE_ORIGINS.map((origin) => `'${origin}'`)
  * Ties break by options-volume rank, then most recently touched, then symbol. The text binds no
  * parameter, so a statement built on it binds only its own.
  */
-const RANKED_ITEMS_CTE = `WITH private_symbols AS (
+export const RANKED_ITEMS_CTE = `WITH private_symbols AS (
        SELECT DISTINCT upper(e.broker_symbol) AS symbol
        FROM internal_watchlist_seed_entries e
        JOIN internal_watchlist_seed_sources s ON s.id = e.source_id
@@ -87,7 +87,7 @@ const RANKED_ITEMS_CTE = `WITH private_symbols AS (
        LEFT JOIN private_symbols p ON p.symbol = i.symbol
        LEFT JOIN volume_symbols v ON v.symbol = i.symbol
      )`
-const RANK_ORDER = 'tier ASC, coalesce(volume_rank, 9223372036854775807) ASC, updated_at DESC, symbol ASC'
+export const RANK_ORDER = 'tier ASC, coalesce(volume_rank, 9223372036854775807) ASC, updated_at DESC, symbol ASC'
 const MAX_CATALOG_CANDIDATES = MAX_INSTRUMENT_CATALOG_ITEMS
 /*
  * Nothing writes the seed tables any more: every row is what the retired importer wrote, and it
@@ -327,32 +327,6 @@ export async function readInternalWatchlist(env: AppEnv): Promise<InternalWatchl
       updatedAt: parsed.updated_at,
     }
   })
-}
-
-/**
- * Select the source-neutral working set: the head of the one ranking, at most `limit` names.
- * The retained broker provenance supplies the ranking, but neither the rank nor its source
- * crosses the server boundary — the caller gets bare symbols.
- *
- * Excludes names the broker has stopped trading (`instrument_catalog.active = 0`), matching
- * `public_market_universe` so signed-in and public snapshots never disagree over delisted rows.
- * Names absent from the catalog stay eligible so newly admitted symbols can still resolve.
- */
-export async function readInternalWatchlistFocus(
-  env: AppEnv,
-  limit = MAX_WATCHLIST_SYMBOLS,
-): Promise<string[]> {
-  if (!Number.isSafeInteger(limit) || limit < 0) throw new CallerVisibleError('InternalWatchlist:invalid-focus-limit')
-  const result = await requiredDatabase(env).prepare(
-    `${RANKED_ITEMS_CTE}
-     SELECT symbol FROM ranked
-     WHERE NOT EXISTS (
-       SELECT 1 FROM instrument_catalog c
-       WHERE c.symbol = ranked.symbol AND c.active = 0
-     )
-     ORDER BY ${RANK_ORDER} LIMIT ?`,
-  ).bind(limit).all<{ symbol: string }>()
-  return z.array(z.object({ symbol: EquitySymbolSchema })).max(limit).parse(result.results).map((row) => row.symbol)
 }
 
 export async function readInternalWatchlistSymbolDetails(

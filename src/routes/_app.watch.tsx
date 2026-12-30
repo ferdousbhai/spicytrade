@@ -37,16 +37,18 @@ function WatchSkeleton() {
 
 function WatchView() {
   const {
-    activeWatchlist,
     brief,
     catalysts,
     chooseSymbol,
+    connected,
     favorites,
+    quotesFailed,
     selected,
     selectionError,
     snapshotReady,
     theses,
     tickers,
+    viewer,
   } = useWorkspace()
   return (
     <>
@@ -63,20 +65,22 @@ function WatchView() {
         </Alert>
       )}
       <SnapshotPending skeleton={<WatchSkeleton />} />
-      {snapshotReady && selected && activeWatchlist && (
+      {snapshotReady && selected && (
         <MarketScreen
-          activeWatchlist={activeWatchlist}
           catalysts={catalysts}
+          connected={connected}
           onSelectTicker={chooseSymbol}
           onTogglePinned={favorites.togglePinned}
           pinnedSymbols={favorites.pinnedSymbols}
           brief={brief}
+          quotesFailed={quotesFailed}
           selected={selected}
+          signedIn={Boolean(viewer)}
           theses={theses}
           tickers={tickers}
         />
       )}
-      {snapshotReady && (!selected || !activeWatchlist) && (
+      {snapshotReady && !selected && (
         <MarketState message="No market symbols are available." />
       )}
     </>

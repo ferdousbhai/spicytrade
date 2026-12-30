@@ -1,10 +1,10 @@
 import { z } from 'zod'
 
 import { errorName, toError } from '../domain/failure'
-import { isOwnerEmail, type AuthenticatedIdentity } from './auth-constants'
+import { isOwnerEmail } from './auth-constants'
 import { readBoundedText } from './bounded-response'
 import { type AppEnv } from './env'
-import { authenticateRequest, jsonNoStore } from './http'
+import { authenticateRequest, type IdentityReader, jsonNoStore } from './http'
 import { ConfigurationError, readBoundSecret } from './secrets'
 
 /*
@@ -118,8 +118,6 @@ export type StripeBillingRuntimeOptions = {
   fetch?: typeof fetch
   now?: Date
 }
-
-type IdentityReader = (request: Request, env: AppEnv) => Promise<AuthenticatedIdentity | null>
 
 export type BillingRouteOptions = StripeBillingRuntimeOptions & {
   readIdentity?: IdentityReader

@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  dailyCandleSubscription,
-  isDailyCandleSymbol,
   isSameOriginWebSocketRequest,
   MarketFeedStatusSchema,
   MAX_OPTION_GREEKS_CONTRACTS,
@@ -72,18 +70,6 @@ describe('market feed subscription boundary', () => {
     expect(isSameOriginWebSocketRequest(new Request('https://spice.test/api/stream', {
       headers: { Origin: 'https://evil.test' },
     }))).toBe(false)
-  })
-
-  it('builds and recognizes daily candle subscriptions only', () => {
-    expect(dailyCandleSubscription('NVDA', 1_765_000_000_000)).toEqual({
-      type: 'Candle',
-      symbol: 'NVDA{=d}',
-      fromTime: 1_765_000_000_000,
-    })
-    expect(isDailyCandleSymbol('NVDA{=d}')).toBe(true)
-    expect(isDailyCandleSymbol('NVDA{=5m,tho=true}')).toBe(false)
-    expect(isDailyCandleSymbol('NVDA{=1h}')).toBe(false)
-    expect(isDailyCandleSymbol('NVDA')).toBe(false)
   })
 
   it('parses complete finite Greeks with explicit event, receipt, source, and IV units', () => {

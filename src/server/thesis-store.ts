@@ -1,9 +1,8 @@
 import { z } from 'zod'
 
-import { type DailyBrief, DailyBriefSchema } from '../domain/brief'
-import { CandlePointSchema, candleUtcDate, MAX_YEAR_CANDLES } from '../domain/candle'
+import { type DailyBrief } from '../domain/brief'
 import { marketDate } from '../domain/catalyst'
-import { calendarDaysBetween } from '../domain/expected-move'
+import { errorName, toError } from '../domain/failure'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { addDays } from '../domain/iso-date'
 import { isAfterCashClose } from '../domain/market'
@@ -14,15 +13,16 @@ import {
   ThesisUpdateSchema,
   WATCHING_STALE_DAYS,
   WatchingSetupSchema,
+  thesisScore,
   thesisSlug,
   thesisUpdateId,
   type PublicThesesResponse,
-  type Thesis,
   type ThesisStatus,
-  type ThesisUpdate,
   type ThesisWithUpdates,
   type WatchingSetup,
 } from '../domain/thesis'
+import { createYahooPriceHistoryProvider } from './market-research-tools'
+import { yahooFinance } from './yahoo-finance-client'
 
 /*
  * Durable thesis store backed by D1 (`theses`, `thesis_updates`, `watching_setups`).
@@ -31,6 +31,9 @@ import {
  * server-side even once member DD authoring opens. Every row is re-parsed through Zod on read.
  * All public read functions execute only `SELECT` statements so SSR pages and sitemaps remain
  * strictly read-only.
+ *
+ * The rows keep the price levels a thesis is scored from; every read below turns them into
+ * percentages before returning, so a level never leaves this module.
  */
 
 const THESIS_SELECT_COLUMNS = `
@@ -56,17 +59,24 @@ const WATCHING_SETUP_SELECT_COLUMNS = `
   status, promoted_thesis_id AS "promotedThesisId", source_brief_id AS "sourceBriefId"
 `
 
-const StoredClosesSchema = z.array(CandlePointSchema).max(MAX_YEAR_CANDLES)
-const CandleRowSchema = z.object({ as_of: z.string(), closes_json: z.string(), symbol: z.string() })
-const QuoteRowSchema = z.object({ price: z.number(), symbol: z.string() })
+const StoredPriceSchema = z.number().finite().positive().nullable()
+const StoredThesisSchema = ThesisSchema.extend({
+  entryPrice: StoredPriceSchema,
+  entrySpyPrice: StoredPriceSchema,
+  exitPrice: StoredPriceSchema,
+  exitSpyPrice: StoredPriceSchema,
+})
+const StoredThesisUpdateSchema = ThesisUpdateSchema.extend({
+  spyPrice: StoredPriceSchema,
+  underlyingPrice: StoredPriceSchema,
+})
+type StoredThesis = z.infer<typeof StoredThesisSchema>
+type StoredThesisUpdate = z.infer<typeof StoredThesisUpdateSchema>
 const IdRowSchema = z.object({ id: z.string() })
-const CountRowSchema = z.object({ count: z.number() })
-const BriefPayloadRowSchema = z.object({ payload_json: z.string() })
 const LatestBriefIdRowSchema = z.object({ id: z.string() })
 
-/** Max calendar days to look back in `year_candles` when matching a market date's close (covers 3-day holiday weekends). */
-const CANDLE_LOOKBACK_MAX_DAYS = 4
-
+/** Calendar days to look back for a market date's close, which covers a three-day holiday weekend. */
+const CLOSE_LOOKBACK_DAYS = 4
 /**
  * The last session whose official close existed when a brief was published. A brief for a market
  * date is usually written before that day's open, so that day's own close is a price nobody could
@@ -80,71 +90,39 @@ function lastSettledDate(targetDate: string, publishedAt: Date): string {
   return day
 }
 
+/** One symbol's daily closes over an inclusive date range, oldest first. */
+export type DailyCloseReader = (
+  symbol: string,
+  range: { endDate: string; startDate: string },
+) => Promise<ReadonlyArray<{ close: number; date: string }>>
+
+/** Yahoo's end-of-day closes, so scoring a thesis never spends a tastytrade login. */
+const readYahooCloses: DailyCloseReader = async (symbol, range) => (
+  (await createYahooPriceHistoryProvider(yahooFinance).readDaily(symbol, range)).prices
+)
+
 /**
- * Looks up the last settled close before publication from `year_candles` (and, ONLY when
- * `targetDate` is today's New York market date and no usable close is stored, falls back to
- * `tastytrade_market_quotes`). Never attaches today's live quote to a past market date. The candle
- * job stamps `as_of` every weekday, holidays included, so a row stamped before the settled date
- * missed a refresh: its newest close is stale, and no price is recorded rather than that one.
+ * The last settled close before publication for each symbol. One that cannot be read is logged
+ * and left out, so its thesis records no price rather than a guessed one; republishing the brief
+ * fills it in.
  */
 async function resolvePricesForDate(
-  db: D1Database,
   symbols: readonly string[],
   targetDate: string,
   publishedAt: Date,
-  now: Date,
+  readCloses: DailyCloseReader,
 ): Promise<Map<string, number>> {
-  const unique = [...new Set(symbols)]
+  const endDate = lastSettledDate(targetDate, publishedAt)
+  const range = { endDate, startDate: addDays(endDate, -CLOSE_LOOKBACK_DAYS) }
   const resolved = new Map<string, number>()
-  if (!unique.length) return resolved
-
-  const settledDate = lastSettledDate(targetDate, publishedAt)
-  const symbolsJson = JSON.stringify(unique)
-  const candles = await db.prepare(
-    `SELECT symbol, as_of, closes_json FROM year_candles WHERE symbol IN (SELECT value FROM json_each(?))`,
-  ).bind(symbolsJson).all()
-  for (const raw of candles.results ?? []) {
-    const row = CandleRowSchema.safeParse(raw)
-    if (!row.success || row.data.as_of < settledDate) continue
-    let parsedCloses
+  await Promise.all(symbols.map(async (symbol) => {
     try {
-      parsedCloses = StoredClosesSchema.safeParse(JSON.parse(row.data.closes_json))
-    } catch {
-      continue
+      const close = (await readCloses(symbol, range)).at(-1)?.close
+      if (close !== undefined && close > 0) resolved.set(symbol, Math.round(close * 100) / 100)
+    } catch (cause) {
+      console.error('ThesisPriceReadFailed', errorName(toError(cause)))
     }
-    if (!parsedCloses.success) continue
-    // Find the latest daily close on or before `settledDate` within a holiday-weekend tolerance.
-    let bestClose: number | undefined
-    let bestDate: string | undefined
-    for (const point of parsedCloses.data) {
-      const pointDay = candleUtcDate(point.time)
-      if (pointDay > settledDate) continue
-      const gap = calendarDaysBetween(pointDay, settledDate)
-      if (gap === undefined || gap > CANDLE_LOOKBACK_MAX_DAYS) continue
-      if (bestDate === undefined || pointDay >= bestDate) {
-        bestDate = pointDay
-        bestClose = point.close
-      }
-    }
-    if (bestClose !== undefined && bestClose > 0) {
-      resolved.set(row.data.symbol, Math.round(bestClose * 100) / 100)
-    }
-  }
-
-  // Only fill missing symbols from current quotes when publishing for today's live market date.
-  const remaining = unique.filter((symbol) => !resolved.has(symbol))
-  if (remaining.length > 0 && targetDate === marketDate(now)) {
-    const quotes = await db.prepare(
-      `SELECT symbol, price FROM tastytrade_market_quotes WHERE symbol IN (SELECT value FROM json_each(?))`,
-    ).bind(JSON.stringify(remaining)).all()
-    for (const raw of quotes.results ?? []) {
-      const row = QuoteRowSchema.safeParse(raw)
-      if (row.success && row.data.price > 0) {
-        resolved.set(row.data.symbol, Math.round(row.data.price * 100) / 100)
-      }
-    }
-  }
-
+  }))
   return resolved
 }
 
@@ -173,9 +151,9 @@ async function findTargetThesesForSymbol(
 export async function syncThesesFromBrief(
   db: D1Database,
   brief: DailyBrief,
-  now = new Date(),
+  readCloses: DailyCloseReader = readYahooCloses,
 ): Promise<void> {
-  const neededPriceSymbols = new Set<string>(['SPY'])
+  const neededPriceSymbols = new Set<string>(brief.spyPrice === undefined ? ['SPY'] : [])
   for (const rec of brief.recommendations) {
     if (rec.underlyingPrice === undefined) neededPriceSymbols.add(rec.symbol)
   }
@@ -185,7 +163,7 @@ export async function syncThesesFromBrief(
   for (const rev of brief.reviewed ?? []) {
     if (rev.decision === 'hold') neededPriceSymbols.add(rev.symbol)
   }
-  const fallbackPrices = await resolvePricesForDate(db, [...neededPriceSymbols], brief.marketDate, new Date(brief.publishedAt), now)
+  const fallbackPrices = await resolvePricesForDate([...neededPriceSymbols], brief.marketDate, new Date(brief.publishedAt), readCloses)
   const spyPrice = brief.spyPrice ?? fallbackPrices.get('SPY') ?? null
 
   const statements: D1PreparedStatement[] = []
@@ -428,40 +406,33 @@ export async function syncThesesFromBrief(
   if (statements.length) await db.batch(statements)
 }
 
-/**
- * Deterministically replays all non-archived `daily_briefs` in chronological market-date order
- * into `theses`, `thesis_updates`, and `watching_setups`. Safe to call multiple times: every
- * write is idempotent on its primary key.
- */
-export async function backfillThesesFromBriefs(db: D1Database, now = new Date()): Promise<number> {
-  const { results } = await db.prepare(
-    'SELECT payload_json FROM daily_briefs WHERE archived = 0 ORDER BY id ASC',
-  ).all()
-  const rows = BriefPayloadRowSchema.array().parse(results ?? [])
-  for (const row of rows) {
-    const brief = DailyBriefSchema.parse(JSON.parse(row.payload_json))
-    await syncThesesFromBrief(db, brief, now)
+/** The score as of the exit, or of the latest review that recorded a price while still active. */
+function scoreOf(thesis: StoredThesis, updates: readonly StoredThesisUpdate[]): ThesisWithUpdates['score'] {
+  const entry = { price: thesis.entryPrice, spyPrice: thesis.entrySpyPrice }
+  if (thesis.closedDate) {
+    return thesisScore(thesis.direction, entry, {
+      date: thesis.closedDate, price: thesis.exitPrice, spyPrice: thesis.exitSpyPrice,
+    })
   }
-  return rows.length
+  const review = updates.find((update) => update.kind !== 'opened' && update.underlyingPrice !== null)
+  return review
+    ? thesisScore(thesis.direction, entry, {
+      date: review.marketDate, price: review.underlyingPrice, spyPrice: review.spyPrice,
+    })
+    : null
 }
 
-/**
- * Ensures non-archived briefs have been materialized into `theses` and `watching_setups` on first
- * read after migration `0062_theses.sql` lands. Runs only when both tables are empty.
- */
-export async function ensureThesesBackfilled(db: D1Database, now = new Date()): Promise<void> {
-  const [thesesCount, watchingCount] = await db.batch([
-    db.prepare('SELECT COUNT(*) AS count FROM theses'),
-    db.prepare('SELECT COUNT(*) AS count FROM watching_setups'),
-  ])
-  const totalTheses = CountRowSchema.parse(thesesCount?.results[0] ?? { count: 0 }).count
-  const totalWatching = CountRowSchema.parse(watchingCount?.results[0] ?? { count: 0 }).count
-  if (totalTheses === 0 && totalWatching === 0) {
-    await backfillThesesFromBriefs(db, now)
+/** The public form: scored, with every price level left behind. */
+function publicThesis(thesis: StoredThesis, updates: readonly StoredThesisUpdate[]): ThesisWithUpdates {
+  const { entryPrice: _entry, entrySpyPrice: _entrySpy, exitPrice: _exit, exitSpyPrice: _exitSpy, ...rest } = thesis
+  return {
+    ...rest,
+    score: scoreOf(thesis, updates),
+    updates: updates.map(({ spyPrice: _spy, underlyingPrice: _underlying, ...update }) => update),
   }
 }
 
-async function attachUpdates(db: D1Database, theses: readonly Thesis[]): Promise<ThesisWithUpdates[]> {
+async function attachUpdates(db: D1Database, theses: readonly StoredThesis[]): Promise<ThesisWithUpdates[]> {
   if (!theses.length) return []
   const ids = theses.map((thesis) => thesis.id)
   const { results } = await db.prepare(
@@ -470,17 +441,14 @@ async function attachUpdates(db: D1Database, theses: readonly Thesis[]): Promise
      WHERE thesis_id IN (SELECT value FROM json_each(?))
      ORDER BY market_date DESC, recorded_at DESC, id ASC`,
   ).bind(JSON.stringify(ids)).all()
-  const updates = ThesisUpdateSchema.array().parse(results ?? [])
-  const byThesis = new Map<string, ThesisUpdate[]>()
+  const updates = StoredThesisUpdateSchema.array().parse(results ?? [])
+  const byThesis = new Map<string, StoredThesisUpdate[]>()
   for (const update of updates) {
     const list = byThesis.get(update.thesisId) ?? []
     list.push(update)
     byThesis.set(update.thesisId, list)
   }
-  return theses.map((thesis) => ({
-    ...thesis,
-    updates: byThesis.get(thesis.id) ?? [],
-  }))
+  return theses.map((thesis) => publicThesis(thesis, byThesis.get(thesis.id) ?? []))
 }
 
 /** Public read of the Living DD Hub: active theses, watching setups, and closed track record. */
@@ -508,8 +476,8 @@ export async function readThesesHub(db: D1Database): Promise<PublicThesesRespons
       `SELECT id FROM daily_briefs WHERE archived = 0 ORDER BY id DESC LIMIT 1`,
     ),
   ])
-  const activeRows = ThesisSchema.array().parse(activeResult?.results ?? [])
-  const closedRows = ThesisSchema.array().parse(closedResult?.results ?? [])
+  const activeRows = StoredThesisSchema.array().parse(activeResult?.results ?? [])
+  const closedRows = StoredThesisSchema.array().parse(closedResult?.results ?? [])
   const watching = WatchingSetupSchema.array().parse(watchingResult?.results ?? [])
   const latestBriefRow = latestBriefResult?.results[0]
     ? LatestBriefIdRowSchema.parse(latestBriefResult.results[0])
@@ -531,7 +499,7 @@ export async function readThesisBySlug(db: D1Database, slug: string): Promise<Th
     `SELECT ${THESIS_SELECT_COLUMNS} FROM theses WHERE id = ? LIMIT 1`,
   ).bind(canonicalSlug).first()
   if (!row) return null
-  const thesis = ThesisSchema.parse(row)
+  const thesis = StoredThesisSchema.parse(row)
   const [withUpdates] = await attachUpdates(db, [thesis])
   return withUpdates ?? null
 }
@@ -556,7 +524,7 @@ export async function readThesesForSymbol(
        LIMIT 1`,
     ).bind(canonicalSymbol),
   ])
-  const theses = await attachUpdates(db, ThesisSchema.array().parse(thesesResult?.results ?? []))
+  const theses = await attachUpdates(db, StoredThesisSchema.array().parse(thesesResult?.results ?? []))
   const watching = watchingResult?.results[0] ? WatchingSetupSchema.parse(watchingResult.results[0]) : null
   return { theses, watching }
 }
@@ -595,7 +563,7 @@ export async function queryTheses(
      ${clause}
      ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, opened_date DESC, id ASC`,
   ).bind(...bindings).all()
-  const theses = await attachUpdates(db, ThesisSchema.array().parse(thesesRows.results ?? []))
+  const theses = await attachUpdates(db, StoredThesisSchema.array().parse(thesesRows.results ?? []))
 
   let watching: WatchingSetup[] = []
   if (!options.status || options.status === 'all' || options.status === 'active') {

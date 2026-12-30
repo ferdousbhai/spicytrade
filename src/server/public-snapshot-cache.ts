@@ -1,53 +1,32 @@
-import {
-  slimPublicSnapshot,
-  type MarketSnapshot,
-  type PublicMarketSnapshot,
-} from '../domain/market'
+import { slimPublicSnapshot, type MarketSnapshot } from '../domain/market'
 import { SPICE_DEPLOYMENT_ID } from '../deployment'
 import { SPICE_DEPLOYMENT_ID_HEADER } from '../domain/deployment'
 import { errorName, toError } from '../domain/failure'
 import { type AppEnv } from './env'
 import { jsonNoStore, jsonPublic, matchesIfNoneMatch, PUBLIC_RESPONSE_CACHE_CONTROL } from './http'
-import { brokerApi, type StoredPublicMarketSnapshot } from './tastytrade'
-import { MARKET_REFRESH_LEASE_MS, withMarketRefreshLease } from './market-refresh-lease'
-import { CallerVisibleError } from './caller-visible-error'
+import { brokerApi, TASTYTRADE_REQUEST_TIMEOUT_MS, type StoredPublicMarketSnapshot } from './tastytrade'
 
-// A provider reading is usable for one minute while the market is open before a refresh is
-// attempted; the retained copy of the store is rebuilt on the same bound, since catalysts,
-// the brief and searched-in symbols reach it through the store at any hour.
+// How long one copy is served before the store is re-read: catalysts, the brief and searched-in
+// symbols reach readers through it at any hour. Also the least time between session requests.
 const SNAPSHOT_FRESH_MS = 60 * 1_000
-// Only reached on a cold store, where the alternative is every concurrent visitor rebuilding
-// from the provider at once. Two short waits, then honest unavailability. The symbol search's
-// lost claim waits on the same schedule for the same reason.
-export const COLD_STORE_RETRY_DELAYS_MS = [1_000, 2_000]
-// A stale copy is served while the refresh behind it runs, so the copy must outlive its own
-// fresh window by one crash-recovery lease. Anything older is rebuilt in the reader's
-// path from the store, which is cheap; only the provider is ever kept off that path.
-const SNAPSHOT_RETENTION_SECONDS = (SNAPSHOT_FRESH_MS + MARKET_REFRESH_LEASE_MS) / 1_000
-/** The provider's own observation instant, as the snapshot body also reports it. */
-export const SNAPSHOT_GENERATED_AT_HEADER = 'X-Snapshot-Generated-At'
-/**
- * When this copy was built from the store. Distinct from the provider instant above: outside
- * market hours the provider reading is deliberately left to age, and a copy's own age is what
- * says whether the store has been re-read for it lately.
- */
+// The waits before a symbol search that lost its claim reads the winner's answer.
+export const SEARCH_RETRY_DELAYS_MS = [1_000, 2_000]
+// A stale copy is served while the refresh behind it runs, so it must outlive its own fresh
+// window by the longest that refresh may take: one provider request.
+const SNAPSHOT_RETENTION_SECONDS = (SNAPSHOT_FRESH_MS + TASTYTRADE_REQUEST_TIMEOUT_MS) / 1_000
+/** When this copy was built from the store; a copy's own age says when to read the store again. */
 export const SNAPSHOT_CACHED_AT_HEADER = 'X-Snapshot-Cached-At'
 
-/** How far before the named open we will ask the provider for session state only. */
+/** How far before the named open an after-hours session is asked whether pre-market has begun. */
 export const PRE_SESSION_REFRESH_MS = 6 * 60 * 60 * 1_000
-/** Closed quotes older than this get one catch-up rebuild so a missed cash session does not stick. */
-export const QUOTE_CATCH_UP_MS = 6 * 60 * 60 * 1_000
 
 /**
- * A weak validator over the whole snapshot. Quotes, session, catalysts and the brief are
- * independent writes, and keying on any one instant hid the others behind 304s: a stored
- * snapshot's `syncedAt` is its oldest reading, so one symbol the provider stopped answering for
- * froze the tag while every other price moved. Hashing the content changes the tag exactly when
- * the answer changes. cyrb53 is a non-cryptographic 53-bit hash; a validator needs only to tell
- * two answers apart, and a collision costs one reader one stale revalidation.
+ * A weak validator over everything in the snapshot but the instant it was read, so the tag
+ * changes exactly when the answer does. cyrb53 is a non-cryptographic 53-bit hash; a validator
+ * needs only to tell two answers apart, and a collision costs one reader one stale revalidation.
  */
-export function snapshotEtag(snapshot: MarketSnapshot | PublicMarketSnapshot): string {
-  const text = JSON.stringify(snapshot)
+export function snapshotEtag({ syncedAt: _syncedAt, ...content }: MarketSnapshot): string {
+  const text = JSON.stringify(content)
   let h1 = 0xdeadbeef
   let h2 = 0x41c6ce57
   for (let index = 0; index < text.length; index += 1) {
@@ -68,10 +47,8 @@ function notModified(request: Request, stored: Response): Response | undefined {
   headers.set('Cache-Control', PUBLIC_RESPONSE_CACHE_CONTROL)
   headers.set('ETag', etag)
   headers.set(SPICE_DEPLOYMENT_ID_HEADER, SPICE_DEPLOYMENT_ID)
-  for (const name of [SNAPSHOT_CACHED_AT_HEADER, SNAPSHOT_GENERATED_AT_HEADER]) {
-    const value = stored.headers.get(name)
-    if (value) headers.set(name, value)
-  }
+  const cachedAt = stored.headers.get(SNAPSHOT_CACHED_AT_HEADER)
+  if (cachedAt) headers.set(SNAPSHOT_CACHED_AT_HEADER, cachedAt)
   return new Response(null, { headers, status: 304 })
 }
 
@@ -118,7 +95,7 @@ function cacheKeyFor(request: Request): Request {
   cacheUrl.search = ''
   // Scope the private Cache API copy to the code that serialized it. The request's
   // query remains untrusted and is discarded, so visitors cannot create cache shards.
-  cacheUrl.searchParams.set('schema', '6')
+  cacheUrl.searchParams.set('schema', '7')
   cacheUrl.searchParams.set('deployment', SPICE_DEPLOYMENT_ID)
   cacheUrl.searchParams.set('copy', 'fresh')
   return new Request(cacheUrl, { method: 'GET' })
@@ -133,68 +110,20 @@ function copyAgeMs(stored: Response, now: number): number {
 }
 
 /**
- * Whether the provider reading behind a stored snapshot is worth refreshing now. Age is measured
- * from the store's last write, not from the snapshot's `syncedAt`: that is the oldest row, and a
- * symbol the provider stopped answering for would otherwise keep every reader's refresh due —
- * a provider rebuild a minute, all night, that could never repair the row that caused it.
- *
- * While the market is open, prices move and the one-minute bound applies. Outside the session
- * nothing trades, so the reading stands until the bell the provider itself named; refreshing
- * every minute through a night or a weekend spent a full provider round trip per visitor to
- * reproduce the same numbers. A session the store never labelled (`unknown`), and a closed,
- * after-hours or pre-market book that names no next open, are refreshed on the open-market
- * bound, so an unlabelled store can only err toward asking: with no bell named, neither the
- * session retag nor the closed-book catch-up would ever move it. A named open that has already passed is not due here: that is a stale
- * session label, which `sessionRefreshDue` retags without a quote rebuild.
+ * Whether the stored trading session is worth asking the provider about again. Nothing else in a
+ * snapshot changes on the provider's clock, so between bells this costs no request at all.
  */
-export function providerRefreshDue(stored: StoredPublicMarketSnapshot, now: number): boolean {
-  const { snapshot } = stored
-  if (now - Date.parse(stored.lastWrittenAt) < SNAPSHOT_FRESH_MS) return false
-  if (snapshot.marketState === 'open' || snapshot.marketState === 'unknown') return true
-  // A store written before the provider's metrics instant was kept has no age to show for any
-  // reading, and a closed market would leave it that way until the next bell. One refresh
-  // repairs every row, so it is bought on the open-market bound. Bounded to a store where no
-  // row carries the instant: a provider that dates most rows and not some is not asked again.
-  if (snapshot.tickers.length && snapshot.tickers.every((ticker) => ticker.metricsUpdatedAt === undefined)) return true
-  // A named open that already rang is a stale session, not a reason to rebuild quotes. The
-  // session-only path retags the bell; quotes wait until the session itself is open.
-  return snapshot.marketOpensAt === undefined
-}
-
-/** A closed book whose last quote predates the previous cash session still needs one rebuild. */
-export function quoteCatchUpDue(stored: StoredPublicMarketSnapshot, now: number): boolean {
-  if (stored.snapshot.marketState !== 'closed') return false
-  const written = Date.parse(stored.lastWrittenAt)
-  return Number.isFinite(written) && now - written >= QUOTE_CATCH_UP_MS
-}
-
-/** Overnight `after` becomes `pre` without a quote rebuild, starting six hours before the bell. */
-export function sessionRefreshDue(
-  snapshot: Pick<PublicMarketSnapshot, 'marketOpensAt' | 'marketState'>,
-  now: number,
-): boolean {
-  if (snapshot.marketState === 'open' || snapshot.marketState === 'unknown') return false
-  const opens = snapshot.marketOpensAt ? Date.parse(snapshot.marketOpensAt) : Number.NaN
-  if (!Number.isFinite(opens)) return false
-  // The named bell already rang and we are still not open: Friday's open sitting on a
-  // Saturday, or a failed cash-open quote rebuild that never retagged the session.
-  if (now >= opens) return true
-  if (snapshot.marketState !== 'after') return false
-  return opens - now <= PRE_SESSION_REFRESH_MS
-}
-
-/** A quote rebuild from the provider: the open-market bound, or a closed book's catch-up. */
-function quoteRefreshDue(stored: StoredPublicMarketSnapshot, now: number): boolean {
-  return providerRefreshDue(stored, now) || quoteCatchUpDue(stored, now)
-}
-
-/**
- * Whether a stored snapshot warrants any background refresh — quotes or the session. Both reader
- * paths decide with this one predicate; the cache-miss path used to leave out the closed-book
- * catch-up, so a store read there never scheduled the rebuild a stale-copy read would have.
- */
-export function refreshDue(stored: StoredPublicMarketSnapshot, now: number): boolean {
-  return quoteRefreshDue(stored, now) || sessionRefreshDue(stored.snapshot, now)
+export function sessionRefreshDue(stored: StoredPublicMarketSnapshot, now: number): boolean {
+  const { sessionObservedAt, snapshot } = stored
+  if (!sessionObservedAt) return true
+  if (now - Date.parse(sessionObservedAt) < SNAPSHOT_FRESH_MS) return false
+  const { marketClosesAt, marketOpensAt, marketState } = snapshot
+  if (marketState === 'unknown') return true
+  // The bell the provider named has rung, or it named none and only asking again can move us on.
+  if (marketState === 'open') return !marketClosesAt || now >= Date.parse(marketClosesAt)
+  if (!marketOpensAt || now >= Date.parse(marketOpensAt)) return true
+  // Overnight `after` becomes `pre` some hours before the bell, with no instant named for it.
+  return marketState === 'after' && Date.parse(marketOpensAt) - now <= PRE_SESSION_REFRESH_MS
 }
 
 function responseForVisitor(stored: Response): Response {
@@ -207,57 +136,15 @@ function responseForVisitor(stored: Response): Response {
   return response
 }
 
-/**
- * One provider rebuild, if this caller wins the claim. A lost claim or a failed build both
- * answer with nothing: the caller keeps serving what the store already holds, and the winner's
- * write reaches it on the next store read.
- */
-async function refreshFromProvider(env: AppEnv): Promise<PublicMarketSnapshot | undefined> {
-  const claimedAt = new Date()
-  const claimed = await brokerApi().claimMarketRefresh(env, MARKET_REFRESH_LEASE_MS, claimedAt)
-  if (!claimed) return undefined
-  try {
-    return await withMarketRefreshLease(env, claimedAt, 'public-snapshot', () => brokerApi().loadPublicMarketSnapshot(env))
-  } catch (error) {
-    console.error('PublicMarketSnapshotRefreshFailed', errorName(toError(error)))
-    return undefined
-  }
-}
-
-/** Give the one caller that won the claim time to land the first write, then read it. */
-async function awaitFirstRefresh(env: AppEnv): Promise<PublicMarketSnapshot | undefined> {
-  for (const delay of COLD_STORE_RETRY_DELAYS_MS) {
-    await new Promise((resolve) => setTimeout(resolve, delay))
-    const stored = await brokerApi().loadStoredPublicMarketSnapshot(env)
-    if (stored) return stored.snapshot
-  }
-  return undefined
-}
-
-/**
- * The one path that reaches the provider in a reader's request: a store with nothing in it.
- * Only the claim winner builds; everyone else waits for that write rather than falling through
- * to the provider, which would be the exact fan-out the claim prevents.
- */
-async function buildFromColdStore(env: AppEnv): Promise<PublicMarketSnapshot> {
-  const claimedAt = new Date()
-  const claimed = await brokerApi().claimMarketRefresh(env, MARKET_REFRESH_LEASE_MS, claimedAt)
-  if (claimed) return withMarketRefreshLease(env, claimedAt, 'public-snapshot', () => brokerApi().loadPublicMarketSnapshot(env))
-  const filled = await awaitFirstRefresh(env)
-  if (filled) return filled
-  throw new CallerVisibleError('PublicMarketSnapshot:store-cold')
-}
-
 async function retain(
   edgeCache: PublicSnapshotCache,
   cacheKey: Request,
-  snapshot: PublicMarketSnapshot,
+  snapshot: MarketSnapshot,
   now: number,
 ): Promise<Response> {
   const headers = new Headers({
     ETag: snapshotEtag(snapshot),
     [SNAPSHOT_CACHED_AT_HEADER]: new Date(now).toISOString(),
-    [SNAPSHOT_GENERATED_AT_HEADER]: snapshot.syncedAt,
   })
   // The retention header governs only the distinct Cache API copy. Visitor cache policy is
   // restored by responseForVisitor.
@@ -272,7 +159,7 @@ async function retain(
 
 /**
  * One refresh at a time per isolate. Every reader of a stale copy schedules one, and letting
- * each run would re-read the store, and race for the provider claim, once per concurrent
+ * each run would re-read the store, and ask the provider, once per concurrent
  * reader for the same answer.
  */
 let refreshInFlight: Promise<void> | undefined
@@ -291,17 +178,10 @@ function refreshRetainedCopy(
   refreshInFlight = (async () => {
     try {
       const stored = await brokerApi().loadStoredPublicMarketSnapshot(env)
-      // A cold store is filled in a reader's own path, where the wait is at least visible.
-      if (!stored) return
-      let snapshot = quoteRefreshDue(stored, now) ? await refreshFromProvider(env) : undefined
-      if (!snapshot && sessionRefreshDue(stored.snapshot, now)) {
-        try {
-          snapshot = await brokerApi().refreshPublicMarketSession(env, stored.snapshot)
-        } catch (error) {
-          console.error('PublicMarketSessionRefreshFailed', errorName(toError(error)))
-        }
-      }
-      await retain(edgeCache, cacheKey, snapshot ?? stored.snapshot, now)
+      await brokerApi().refreshPublicMarket(env, { session: sessionRefreshDue(stored, now) })
+        .catch((cause: unknown) => console.error('PublicMarketRefreshFailed', errorName(toError(cause))))
+      const refreshed = await brokerApi().loadStoredPublicMarketSnapshot(env)
+      await retain(edgeCache, cacheKey, refreshed.snapshot, now)
     } catch (error) {
       console.error('PublicMarketSnapshotRefreshFailed', errorName(toError(error)))
     } finally {
@@ -313,10 +193,7 @@ function refreshRetainedCopy(
 
 /**
  * A reader is answered from whatever is already in hand, and the refresh runs behind the
- * response. A stale price with an honest `syncedAt` is worth more to a reader than a wait
- * measured in provider round trips — and with few readers, the one who arrived after the
- * fresh window had closed was nearly every reader. Only a store with nothing in it makes a
- * reader wait for a build.
+ * response, so no reader waits on a provider.
  */
 export async function servePublicSnapshot(
   request: Request,
@@ -343,15 +220,10 @@ export async function servePublicSnapshot(
 
   try {
     const stored = await brokerApi().loadStoredPublicMarketSnapshot(env)
-    if (stored) {
-      if (refreshDue(stored, now)) {
-        const task = refreshRetainedCopy(env, edgeCache, cacheKey, now)
-        if (task) schedule(task)
-      }
-      const visitor = await retain(edgeCache, cacheKey, stored.snapshot, now)
-      return notModified(request, visitor) ?? visitor
-    }
-    return await retain(edgeCache, cacheKey, await buildFromColdStore(env), now)
+    const task = refreshRetainedCopy(env, edgeCache, cacheKey, now)
+    if (task) schedule(task)
+    const visitor = await retain(edgeCache, cacheKey, stored.snapshot, now)
+    return notModified(request, visitor) ?? visitor
   } catch (error) {
     console.error('PublicMarketSnapshotUnavailable', errorName(toError(error)))
     return jsonNoStore({ error: 'Public market sync is temporarily unavailable' }, { status: 502 })

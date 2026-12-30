@@ -16,7 +16,8 @@ import {
   latestThesisCheckIn,
   THESIS_STATUS_LABELS,
   THESIS_UPDATE_LABELS,
-  thesisScoreboard,
+  thesisHoldingDays,
+  thesisTone,
   type PublicThesesResponse,
   type ThesisWithUpdates,
   type WatchingSetup,
@@ -51,26 +52,25 @@ function directionTone(value: number): 'up' | 'down' | 'flat' {
 
 /**
  * One durable active thesis card on the Living DD Hub: stays visible across days until closed or
- * expired, showing live scoreboard vs SPY, Variant View, Kill Switch, latest monitoring check-in,
+ * expired, showing its scored move vs SPY, Variant View, Kill Switch, latest monitoring check-in,
  * expandable full thesis, and direct links to the permanent dossier (`/dd/$slug`) and Ticker DD
  * Workbench (`/options/$symbol`).
  */
 function ActiveThesisCard({
   listed,
   onSymbol,
-  spyPrice,
   thesis,
   ticker,
   today,
 }: {
   listed: boolean
   onSymbol: (symbol: string) => void
-  spyPrice?: number
   thesis: ThesisWithUpdates
   ticker?: Ticker
   today: string
 }) {
-  const scoreboard = thesisScoreboard(thesis, ticker?.price, spyPrice, today)
+  const { score } = thesis
+  const holdingDays = thesisHoldingDays(thesis, today)
   const checkIn = latestThesisCheckIn(thesis.updates)
   const verdict = ticker ? volatilityVerdict(ticker) : 'unavailable'
   const rangePos = ticker ? fiftyTwoWeekPosition(ticker) : undefined
@@ -85,9 +85,7 @@ function ActiveThesisCard({
           </a>
           <span className="thesis-opened-meta">
             Opened <time dateTime={thesis.openedDate}>{formatCalendarDay(thesis.openedDate)}</time>
-            {scoreboard.holdingDays !== undefined && scoreboard.holdingDays > 0
-              ? ` · ${scoreboard.holdingDays}d`
-              : ''}
+            {holdingDays ? ` · ${holdingDays}d` : ''}
           </span>
         </div>
         <div className="brief-card-tags">
@@ -98,32 +96,24 @@ function ActiveThesisCard({
         </div>
       </div>
 
-      {(scoreboard.entryPrice !== undefined || ticker) && (
-        <div className="thesis-score-strip" aria-label={`${thesis.symbol} live scoreboard`}>
-          {scoreboard.entryPrice !== undefined && (
+      {(score || ticker?.price !== undefined) && (
+        <div className="thesis-score-strip" aria-label={`${thesis.symbol} scoreboard`}>
+          {ticker?.price !== undefined && (
             <span className="thesis-score-metric">
-              <em>Entry</em>
-              <strong>{formatMarketPrice(scoreboard.entryPrice)}</strong>
-            </span>
-          )}
-          {ticker && (
-            <span className="thesis-score-metric">
-              <em>Live</em>
+              <em>Now</em>
               <strong>{formatMarketPrice(ticker.price)}</strong>
             </span>
           )}
-          {scoreboard.underlyingMovePercent !== undefined && (
+          {score && (
             <span className="thesis-score-metric">
-              <em>Move</em>
-              <strong data-tone={scoreboard.tone}>{signedPercent(scoreboard.underlyingMovePercent)}</strong>
+              <em>Move to <time dateTime={score.asOf}>{formatCalendarDay(score.asOf)}</time></em>
+              <strong data-tone={thesisTone(thesis)}>{signedPercent(score.movePercent)}</strong>
             </span>
           )}
-          {scoreboard.excessVsSpyPercent !== undefined && (
+          {score && score.vsSpyPercent !== null && (
             <span className="thesis-score-metric">
               <em>vs SPY</em>
-              <strong data-tone={directionTone(scoreboard.excessVsSpyPercent)}>
-                {signedPercent(scoreboard.excessVsSpyPercent)}
-              </strong>
+              <strong data-tone={directionTone(score.vsSpyPercent)}>{signedPercent(score.vsSpyPercent)}</strong>
             </span>
           )}
           {ticker?.ivRank !== undefined && (
@@ -273,7 +263,8 @@ function TrackRecordSection({ closed }: { closed: readonly ThesisWithUpdates[] }
       </div>
       <ol className="track-record-list">
         {closed.map((thesis) => {
-          const score = thesisScoreboard(thesis)
+          const { score } = thesis
+          const holdingDays = thesisHoldingDays(thesis)
           return (
             <li data-status={thesis.status} key={thesis.id}>
               <div className="track-record-head">
@@ -295,20 +286,11 @@ function TrackRecordSection({ closed }: { closed: readonly ThesisWithUpdates[] }
                   <time dateTime={thesis.openedDate}>{formatCalendarDay(thesis.openedDate)}</time>
                   {' → '}
                   {thesis.closedDate ? <time dateTime={thesis.closedDate}>{formatCalendarDay(thesis.closedDate)}</time> : '—'}
-                  {score.holdingDays !== undefined ? ` (${score.holdingDays}d)` : ''}
+                  {holdingDays !== undefined ? ` (${holdingDays}d)` : ''}
                 </span>
-                {score.entryPrice !== undefined && score.referencePrice !== undefined && (
-                  <span>
-                    {formatMarketPrice(score.entryPrice)} → {formatMarketPrice(score.referencePrice)}
-                  </span>
-                )}
-                {score.underlyingMovePercent !== undefined && (
-                  <strong data-tone={score.tone}>{signedPercent(score.underlyingMovePercent)}</strong>
-                )}
-                {score.excessVsSpyPercent !== undefined && (
-                  <span data-tone={directionTone(score.excessVsSpyPercent)}>
-                    {signedPercent(score.excessVsSpyPercent)} vs SPY
-                  </span>
+                {score && <strong data-tone={thesisTone(thesis)}>{signedPercent(score.movePercent)}</strong>}
+                {score && score.vsSpyPercent !== null && (
+                  <span data-tone={directionTone(score.vsSpyPercent)}>{signedPercent(score.vsSpyPercent)} vs SPY</span>
                 )}
               </div>
               {thesis.closeReason && <p className="track-record-reason">{thesis.closeReason}</p>}
@@ -348,7 +330,6 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
   }
 
   const bySymbol = new Map((tickers ?? []).map((ticker) => [ticker.symbol, ticker]))
-  const spyPrice = bySymbol.get('SPY')?.price
   const today = latest?.marketDate ?? theses?.latestBriefDate ?? marketDate()
   const activeTheses = theses?.active ?? []
   const closedTheses = theses?.closed ?? []
@@ -392,7 +373,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
 
   const renderQuote = (symbol: string) => {
     const ticker = bySymbol.get(symbol)
-    if (!ticker) return null
+    if (ticker?.price === undefined) return null
     const verdict = volatilityVerdict(ticker)
     return (
       <span className="brief-review-quote">
@@ -469,7 +450,6 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
                   key={thesis.id}
                   listed={listed.has(thesis.symbol)}
                   onSymbol={onSymbol}
-                  spyPrice={spyPrice}
                   thesis={thesis}
                   ticker={bySymbol.get(thesis.symbol)}
                   today={today}
@@ -525,7 +505,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
       </div>
       <div className="brief-rail">
         {showBriefIndex && (
-          <section aria-label="DD tickers live snapshot" className="brief-tickers-panel">
+          <section aria-label="DD tickers" className="brief-tickers-panel">
             <div className="brief-section-head">
               <h2>In this DD</h2>
               <span className="brief-count-pill">{mentionedSymbols.length}</span>
@@ -545,6 +525,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
                   )
                 }
                 const verdict = volatilityVerdict(ticker)
+                const quoted = ticker.price !== undefined
                 return (
                   <li key={symbol}>
                     <button
@@ -554,12 +535,14 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
                       type="button"
                     >
                       <span className="brief-ticker-sym" data-tier={decision?.toLowerCase()}>{symbol}</span>
-                      <span className="brief-ticker-price">{formatMarketPrice(ticker.price)}</span>
-                      <span className="brief-ticker-change" data-tone={directionTone(ticker.changePercent)}>
-                        {signedPercent(ticker.changePercent)}
+                      <span className="brief-ticker-price">{quoted && formatMarketPrice(ticker.price)}</span>
+                      <span className="brief-ticker-change" data-tone={quoted ? directionTone(ticker.changePercent) : undefined}>
+                        {quoted && signedPercent(ticker.changePercent)}
                       </span>
-                      <span className={`brief-ticker-iv ${verdict}`}>
-                        {ticker.ivRank !== undefined ? `${formatMarketMetric(ticker.ivRank)} · ${VERDICT_LABELS[verdict]}` : VERDICT_LABELS[verdict]}
+                      <span className={quoted ? `brief-ticker-iv ${verdict}` : 'brief-ticker-muted'}>
+                        {!quoted
+                          ? decision
+                          : ticker.ivRank !== undefined ? `${formatMarketMetric(ticker.ivRank)} · ${VERDICT_LABELS[verdict]}` : VERDICT_LABELS[verdict]}
                       </span>
                     </button>
                   </li>

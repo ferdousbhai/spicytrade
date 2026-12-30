@@ -10,7 +10,6 @@ import {
 import {
   SymbolDdResearchResponseSchema,
   type FinancialPeriod,
-  type PriceRegimeSummary,
   type SecFilingCategory,
   type SymbolDdResearchResponse,
 } from '../domain/fundamentals'
@@ -71,51 +70,6 @@ const FILING_CATEGORY_LABELS = {
   insider: 'Form 4',
   periodic: 'Filing',
 } as const satisfies Record<SecFilingCategory, string>
-
-function PriceRegimeStrip({ regime }: { regime: PriceRegimeSummary | null }) {
-  if (!regime) return null
-  const cells: Array<{ label: string; tone?: 'up' | 'down' | 'flat'; value: string }> = []
-  if (regime.return1mPercent !== undefined) {
-    cells.push({ label: '1M', tone: toneOf(regime.return1mPercent), value: formatSignedPct(regime.return1mPercent) })
-  }
-  if (regime.return3mPercent !== undefined) {
-    cells.push({ label: '3M', tone: toneOf(regime.return3mPercent), value: formatSignedPct(regime.return3mPercent) })
-  }
-  if (regime.return6mPercent !== undefined) {
-    cells.push({ label: '6M', tone: toneOf(regime.return6mPercent), value: formatSignedPct(regime.return6mPercent) })
-  }
-  if (regime.return1yPercent !== undefined) {
-    cells.push({ label: '1Y', tone: toneOf(regime.return1yPercent), value: formatSignedPct(regime.return1yPercent) })
-  }
-  if (regime.vsSma200Percent !== undefined && regime.sma200 !== undefined) {
-    cells.push({
-      label: `vs 200d (${formatMarketPrice(regime.sma200)})`,
-      tone: toneOf(regime.vsSma200Percent),
-      value: formatSignedPct(regime.vsSma200Percent),
-    })
-  }
-  if (regime.drawdownFrom52wHighPercent !== undefined) {
-    cells.push({
-      label: 'Off 52w high',
-      tone: regime.drawdownFrom52wHighPercent <= -20 ? 'down' : 'flat',
-      value: formatSignedPct(regime.drawdownFrom52wHighPercent),
-    })
-  }
-  if (!cells.length) return null
-
-  return (
-    <section aria-label="Price regime and multi-horizon returns" className="symbol-card dd-regime-card">
-      <dl className="dd-regime-strip">
-        {cells.map((cell) => (
-          <div key={cell.label}>
-            <dt>{cell.label}</dt>
-            <dd data-tone={cell.tone}>{cell.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  )
-}
 
 function FinancialsTable({ periods }: { periods: readonly FinancialPeriod[] }) {
   const revenueRows = periods.filter((row) => row.revenue !== undefined)
@@ -259,8 +213,6 @@ export function DdWorkbenchPanels({
 
   return (
     <>
-      <PriceRegimeStrip regime={research?.regime ?? null} />
-
       <section aria-labelledby="symbol-fundamentals-title" className="symbol-card dd-fundamentals-card">
         <div className="symbol-card-head">
           <div>

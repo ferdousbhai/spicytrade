@@ -2,7 +2,7 @@ import { type PublicSymbolLookup } from '../domain/market'
 import { errorName, toError } from '../domain/failure'
 import { type AppEnv } from './env'
 import { jsonNoStore, jsonPublic } from './http'
-import { COLD_STORE_RETRY_DELAYS_MS, storeEdgeCopy, type PublicSnapshotCache } from './public-snapshot-cache'
+import { SEARCH_RETRY_DELAYS_MS, storeEdgeCopy, type PublicSnapshotCache } from './public-snapshot-cache'
 import { searchableQuery } from './symbol-search'
 import { SYMBOL_REFRESH_LEASE_PREFIX } from './tastytrade-market-store'
 import { brokerApi } from './tastytrade'
@@ -26,7 +26,7 @@ const MISSING_RETENTION_SECONDS = 300
 function cacheKeyFor(request: Request, query: string): Request {
   const cacheUrl = new URL(request.url)
   cacheUrl.search = ''
-  cacheUrl.searchParams.set('schema', '1')
+  cacheUrl.searchParams.set('schema', '2')
   cacheUrl.searchParams.set('q', query)
   return new Request(cacheUrl, { method: 'GET' })
 }
@@ -120,7 +120,7 @@ async function awaitClaimWinner(
   leaseId: string,
   readOnly: boolean,
 ): Promise<Response | undefined> {
-  for (const delay of COLD_STORE_RETRY_DELAYS_MS) {
+  for (const delay of SEARCH_RETRY_DELAYS_MS) {
     await new Promise((resolve) => setTimeout(resolve, delay))
     const cached = await readEdgeCopy(edgeCache, cacheKey)
     if (cached) return cached

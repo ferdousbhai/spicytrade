@@ -11,7 +11,6 @@ import {
 import {
   catalystsFromMarketMetrics,
   catalystUpsertStatements,
-  earningsDateFromMetric,
   persistAndLoadCatalysts,
   persistResearchCatalysts,
   readUpcomingCatalysts,
@@ -157,7 +156,6 @@ describe('tastytrade catalyst normalization', () => {
     expect(catalysts).toMatchObject([
       { id: 'tastytrade:NVDA:earnings', date: '2026-08-26', timing: 'after-hours', confidence: 'estimated' },
     ])
-    expect(earningsDateFromMetric({ earnings: { visible: true, 'expected-report-date': '2026-08-26' } }, NOW)).toBe('2026-08-26')
   })
 
   it('does not surface hidden or malformed dates', () => {
@@ -185,9 +183,6 @@ describe('tastytrade catalyst normalization', () => {
       symbol: 'AAPL',
       earnings: { visible: true, estimated: false, 'expected-report-date': '2026-07-30' },
     }], NOW)).toEqual([])
-    expect(earningsDateFromMetric({
-      earnings: { visible: true, 'expected-report-date': '2026-07-30' },
-    }, NOW)).toBeNull()
   })
 
 })

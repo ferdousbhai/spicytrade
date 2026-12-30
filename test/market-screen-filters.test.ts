@@ -4,16 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 
 import type { DailyBrief } from '../src/domain/brief'
-import type { Ticker } from '../src/domain/market'
+import type { QuotedTicker } from '../src/domain/market'
 import { renderMarketScreen } from './fixtures/render-market-screen'
 
 afterEach(cleanup)
 
-function ticker(overrides: Partial<Ticker> & Pick<Ticker, 'symbol'>): Ticker {
+function ticker(overrides: Partial<QuotedTicker> & Pick<QuotedTicker, 'symbol'>): QuotedTicker {
   return {
     change: 1,
     changePercent: 1,
-    earningsDate: null,
     ivIndex: 40,
     ivPercentile: 50,
     ivRank: 50,
@@ -33,7 +32,6 @@ describe('MarketScreen screener filters and expected move', () => {
     vi.setSystemTime(new Date('2026-09-04T15:00:00.000Z'))
     try {
       const nvda = ticker({
-        earningsDate: '2026-09-12',
         ivIndex: 60,
         ivPercentile: 90,
         ivRank: 85,
@@ -66,6 +64,10 @@ describe('MarketScreen screener filters and expected move', () => {
 
       renderMarketScreen({
         brief,
+        catalysts: [{
+          confidence: 'estimated', date: '2026-09-12', id: 'tastytrade:NVDA:earnings', kind: 'earnings',
+          symbol: 'NVDA', timing: 'after-hours', title: 'NVDA earnings', updatedAt: '2026-09-04T15:00:00.000Z',
+        }],
         selected: nvda,
         tickers: [nvda, aapl],
       })

@@ -15,9 +15,22 @@ const StoredArchiveRowSchema = z.object({ archived: z.number(), payload_json: z.
 type StoredRow = z.infer<typeof StoredRowSchema>
 type StoredArchiveRow = z.infer<typeof StoredArchiveRowSchema>
 
-/** D1's row type is a claim, not a check: the row and its payload are both re-parsed on every read. */
+/**
+ * D1's row type is a claim, not a check: the row and its payload are both re-parsed on every
+ * read. The price levels a brief was stored with score its theses and are market data this site
+ * may not republish, so no read returns them.
+ */
 function parseStored(row: StoredRow): DailyBrief {
-  return DailyBriefSchema.parse(JSON.parse(StoredRowSchema.parse(row).payload_json))
+  const { spyPrice: _spyPrice, ...brief } = DailyBriefSchema.parse(JSON.parse(StoredRowSchema.parse(row).payload_json))
+  return {
+    ...brief,
+    recommendations: brief.recommendations.map(withoutPrice),
+    ...(brief.expired && { expired: brief.expired.map(withoutPrice) }),
+  }
+}
+
+function withoutPrice<Entry extends { underlyingPrice?: number }>({ underlyingPrice: _price, ...entry }: Entry) {
+  return entry
 }
 
 /**

@@ -3,8 +3,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { lookupSymbol, useSymbolSearch } from '../src/data/symbol-search'
-import { publicTickerFromTicker } from '../src/domain/market'
-import { marketSnapshotFixture } from './fixtures/market'
 
 afterEach(() => {
   cleanup()
@@ -27,7 +25,7 @@ it('ignores a late response after the reader searches for another ticker', async
   rerender({ query: 'F' })
   await act(async () => {
     finishOld(Response.json({
-      ticker: publicTickerFromTicker({ ...marketSnapshotFixture().tickers[0]!, symbol: 'META' }),
+      ticker: { name: 'Meta Platforms', symbol: 'META' },
       catalysts: [], watchlisted: true,
     }))
   })

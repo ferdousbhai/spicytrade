@@ -49,6 +49,10 @@ async function handleAuth(request: Request) {
       ? new Request(prepared.url, { headers: prepared.headers, method: 'GET' })
       : prepared
     const response = await auth.handler(providerRequest)
+    if (pathname === '/api/auth/sign-out') {
+      const { clearedConnectionCookies, withCookies } = await import('../server/tastytrade-web-connection')
+      return withCookies(new Response(response.body, response), clearedConnectionCookies())
+    }
     if (discovery) return await finalizeOAuthDiscoveryResponse(response, request.method)
     return corsProtocol ? withOAuthCors(response) : response
   } catch (error) {

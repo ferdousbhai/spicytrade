@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
 import { BRIEF_DIRECTION_LABELS } from '../domain/brief'
-import { catalystCountdown, marketDate } from '../domain/catalyst'
+import { catalystCountdown } from '../domain/catalyst'
 import {
   catalystKindName,
   catalystSourceLink,
@@ -18,9 +18,10 @@ import type { ThesisPageData } from '../domain/public-page'
 import {
   THESIS_STATUS_LABELS,
   THESIS_UPDATE_LABELS,
-  thesisScoreboard,
+  thesisTone,
   type Thesis,
 } from '../domain/thesis'
+import { useMemberQuote } from '../data/member-quotes'
 import { AgentDdKit } from './agent-dd-kit'
 import { Disclaimer } from './disclaimer'
 import { EvidenceLocker } from './evidence-locker'
@@ -51,21 +52,20 @@ function defaultKindForThesis(thesis: Pick<Thesis, 'direction' | 'horizon' | 'tr
 }
 
 /**
- * Permanent server-rendered Thesis Dossier (`/dd/$slug`): Variant View, Kill Switch, live
- * performance scoreboard vs SPY, full Markdown thesis, chronological monitoring timeline,
- * upcoming catalysts, verified evidence, and interactive payoff explorer.
+ * Permanent server-rendered Thesis Dossier (`/dd/$slug`): Variant View, Kill Switch,
+ * scored move vs SPY, full Markdown thesis, chronological monitoring timeline,
+ * upcoming catalysts, verified evidence, and, for a reader with
+ * quotes of their own, the current price and an interactive payoff explorer.
  */
 export function ThesisPage({ page }: { page: ThesisPageData }) {
-  const { catalysts, evidence, spyPrice, syncedAt, thesis, ticker } = page
-  const today = syncedAt ? syncedAt.slice(0, 10) : marketDate()
-  const scoreboard = thesisScoreboard(thesis, ticker?.price, spyPrice ?? undefined, today)
-  const expectedMovePct = ticker
-    ? (frontExpectedMove(ticker, today)?.percent ?? thirtyDayExpectedMove(ticker)?.impliedPercent)
-    : undefined
-  const verdict = ticker ? volatilityVerdict(ticker) : 'unavailable'
-  const rangePos = ticker ? fiftyTwoWeekPosition(ticker) : undefined
-  const payoffPrice = ticker?.price ?? thesis.entryPrice ?? undefined
-  const now = syncedAt ? new Date(syncedAt) : new Date(`${today}T12:00:00Z`)
+  const { catalysts, evidence, hasSymbolPage, readAt, thesis } = page
+  const { score } = thesis
+  const ticker = useMemberQuote({ name: thesis.symbol, symbol: thesis.symbol })
+  const today = readAt.slice(0, 10)
+  const expectedMovePct = frontExpectedMove(ticker, today)?.percent ?? thirtyDayExpectedMove(ticker)?.impliedPercent
+  const verdict = volatilityVerdict(ticker)
+  const rangePos = fiftyTwoWeekPosition(ticker)
+  const now = new Date(readAt)
   const sourceBriefDate = thesis.sourceBriefId?.startsWith('brief-')
     ? thesis.sourceBriefId.slice('brief-'.length)
     : undefined
@@ -91,33 +91,25 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
         )}
       </div>
       <div className="thesis-scoreboard" aria-label="Thesis performance scoreboard">
-        {scoreboard.entryPrice !== undefined && (
+        {ticker.price !== undefined && (
           <div className="thesis-score-cell">
-            <span>Entry</span>
-            <strong>{formatMarketPrice(scoreboard.entryPrice)}</strong>
+            <span>Now</span>
+            <strong>{formatMarketPrice(ticker.price)}</strong>
           </div>
         )}
-        {scoreboard.referencePrice !== undefined && (
+        {score && (
           <div className="thesis-score-cell">
-            <span>{thesis.status === 'active' ? 'Live' : 'Exit'}</span>
-            <strong>{formatMarketPrice(scoreboard.referencePrice)}</strong>
+            <span>Move to <time dateTime={score.asOf}>{formatCalendarDay(score.asOf)}</time></span>
+            <strong data-tone={thesisTone(thesis)}>{signedPercent(score.movePercent)}</strong>
           </div>
         )}
-        {scoreboard.underlyingMovePercent !== undefined && (
-          <div className="thesis-score-cell">
-            <span>Stock move</span>
-            <strong data-tone={scoreboard.tone}>{signedPercent(scoreboard.underlyingMovePercent)}</strong>
-          </div>
-        )}
-        {scoreboard.excessVsSpyPercent !== undefined && (
+        {score && score.vsSpyPercent !== null && (
           <div className="thesis-score-cell">
             <span>vs SPY</span>
-            <strong data-tone={signedMetricTone(scoreboard.excessVsSpyPercent)}>
-              {signedPercent(scoreboard.excessVsSpyPercent)}
-            </strong>
+            <strong data-tone={signedMetricTone(score.vsSpyPercent)}>{signedPercent(score.vsSpyPercent)}</strong>
           </div>
         )}
-        {ticker?.ivRank !== undefined && (
+        {ticker.ivRank !== undefined && (
           <div className="thesis-score-cell">
             <span>IV rank</span>
             <strong className={`brief-iv-chip ${verdict}`}>
@@ -145,7 +137,7 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
     >
       <nav aria-label="Thesis links" className="public-brief-nav thesis-nav">
         <Link to="/dd">← All DD</Link>
-        {ticker && (
+        {hasSymbolPage && (
           <Link params={{ symbol: thesis.symbol }} to="/options/$symbol">
             {thesis.symbol} DD Workbench →
           </Link>
@@ -206,11 +198,6 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
                         {THESIS_UPDATE_LABELS[update.kind]}
                       </span>
                       <time dateTime={update.marketDate}>{formatCalendarDay(update.marketDate)}</time>
-                      {update.underlyingPrice !== null && (
-                        <span className="thesis-timeline-price">
-                          {thesis.symbol} {formatMarketPrice(update.underlyingPrice)}
-                        </span>
-                      )}
                     </div>
                     {update.trade && <p className="thesis-timeline-trade">{update.trade}</p>}
                     <p className="thesis-timeline-note">{update.note}</p>
@@ -262,11 +249,11 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
         </div>
 
         <div className="symbol-studio-aside">
-          {payoffPrice !== undefined && payoffPrice > 0 && (
+          {ticker.price !== undefined && ticker.price > 0 && (
             <StructureExplorer
               expectedMovePct={expectedMovePct}
               initialKind={defaultKindForThesis(thesis)}
-              price={payoffPrice}
+              price={ticker.price}
               symbol={thesis.symbol}
             />
           )}

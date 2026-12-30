@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 
 import { type AppEnv } from './env'
 import { MarketFeedCore } from './market-feed-core'
-import { type DailyCandlesReadResult, type OptionGreeksReadResult, type QuoteToken } from './market-feed-contracts'
+import { type OptionGreeksReadResult, type QuoteToken } from './market-feed-contracts'
 
 /**
  * The Durable Object the Workers runtime instantiates. It owns nothing but the
@@ -14,7 +14,7 @@ export class MarketFeed extends DurableObject<AppEnv> {
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     super(ctx, env)
-    this.core = new MarketFeedCore(ctx, env)
+    this.core = new MarketFeedCore(ctx)
   }
 
   override fetch(request: Request): Promise<Response> {
@@ -23,10 +23,6 @@ export class MarketFeed extends DurableObject<AppEnv> {
 
   readOptionGreeks(streamerSymbols: readonly string[], quoteToken: QuoteToken): Promise<OptionGreeksReadResult> {
     return this.core.readOptionGreeks(streamerSymbols, quoteToken)
-  }
-
-  readDailyCandles(symbols: readonly string[]): Promise<DailyCandlesReadResult> {
-    return this.core.readDailyCandles(symbols)
   }
 
   override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {

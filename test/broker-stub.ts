@@ -1,7 +1,7 @@
 import { vi } from 'vitest'
 
 import { type AppEnv } from '../src/server/env'
-import { type BrokerApi, type StoredPublicMarketSnapshot } from '../src/server/tastytrade'
+import { type BrokerApi } from '../src/server/tastytrade'
 import { type BrokerCredential } from '../src/server/broker-credential'
 import { brokerAccountKey } from '../src/server/broker-account-key'
 import {
@@ -15,11 +15,7 @@ import {
   type BrokerId,
 } from '../src/domain/broker'
 import { type BrokerAdapter } from '../src/server/brokers'
-import {
-  type MarketSnapshot,
-  type PublicMarketSnapshot,
-  type PublicSymbolLookup,
-} from '../src/domain/market'
+import { type PublicSymbolLookup } from '../src/domain/market'
 
 /** The secret `broker_submissions` keys account numbers with; spread into a test's env. */
 export const KEYED = { BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-32' } satisfies AppEnv
@@ -80,8 +76,8 @@ export function stubBroker() {
   const renewBrokerMutationLease = vi.fn(async () => undefined)
   const resolveAccountNumber = vi.fn()
   return {
-    loadMarketSnapshot: vi.fn(),
-    loadPublicMarketSnapshot: vi.fn(),
+    loadMemberQuotes: vi.fn<BrokerApi['loadMemberQuotes']>(async () => []),
+    refreshPublicMarket: vi.fn<BrokerApi['refreshPublicMarket']>(async () => undefined),
     renewMarketRefresh: vi.fn<BrokerApi['renewMarketRefresh']>(async () => true),
     lookupPublicMarketSymbol: vi.fn<BrokerApi['lookupPublicMarketSymbol']>(async () => undefined),
     loadQuoteToken: vi.fn(),
@@ -91,9 +87,7 @@ export function stubBroker() {
     tastyRequest: vi.fn(),
     claimMarketRefresh: vi.fn<BrokerApi['claimMarketRefresh']>(async () => true),
     lookupStoredMarketSymbol: vi.fn(async (): Promise<PublicSymbolLookup | undefined> => undefined),
-    loadStoredMarketSnapshot: vi.fn(async (): Promise<MarketSnapshot | undefined> => undefined),
-    loadStoredPublicMarketSnapshot: vi.fn(async (): Promise<StoredPublicMarketSnapshot | undefined> => undefined),
-    refreshPublicMarketSession: vi.fn(async (_env: AppEnv, snapshot: PublicMarketSnapshot) => snapshot),
+    loadStoredPublicMarketSnapshot: vi.fn<BrokerApi['loadStoredPublicMarketSnapshot']>(),
     releaseMarketRefresh: vi.fn<BrokerApi['releaseMarketRefresh']>(async () => undefined),
     withBrokerMutationLease: vi.fn(async (_env, _accountNumber, operation) => operation({ renew: renewBrokerMutationLease })),
   } satisfies BrokerApi & { renewBrokerMutationLease: typeof renewBrokerMutationLease }

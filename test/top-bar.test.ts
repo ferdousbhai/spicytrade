@@ -6,14 +6,14 @@ const NOW = Date.parse('2026-09-01T14:00:00.000Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
 
 describe('quote source', () => {
-  it('names live dxLink versus the stored print', () => {
+  it('names live dxLink versus the last read', () => {
     expect(liveFeedSourceLabel('live')).toEqual({
       label: 'Live',
       title: 'Live quotes from the dxLink feed',
     })
     expect(liveFeedSourceLabel('snapshot')).toEqual({
       label: 'Snapshot',
-      title: 'Last stored print; live feed is off',
+      title: 'Last quotes read; live feed is off',
     })
   })
 })

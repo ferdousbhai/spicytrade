@@ -2,7 +2,7 @@ import { migrationStore, type SqliteD1Store } from './sqlite-d1'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type PublicSymbolLookup } from '../src/domain/market'
-import { COLD_STORE_RETRY_DELAYS_MS, type PublicSnapshotCache } from '../src/server/public-snapshot-cache'
+import { SEARCH_RETRY_DELAYS_MS, type PublicSnapshotCache } from '../src/server/public-snapshot-cache'
 import { claimPublicSearchBudget } from '../src/server/public-search-budget'
 import { MARKET_REFRESH_LEASE_MS } from '../src/server/market-refresh-lease'
 import { servePublicSymbolSearch } from '../src/server/public-symbol-search'
@@ -57,7 +57,7 @@ afterEach(() => {
   resetBrokerApi()
 })
 
-const WAIT_MS = COLD_STORE_RETRY_DELAYS_MS.reduce((total, delay) => total + delay, 0)
+const WAIT_MS = SEARCH_RETRY_DELAYS_MS.reduce((total, delay) => total + delay, 0)
 
 /**
  * The shared lease every location claims against, with the store's semantics: one holder per id
@@ -65,13 +65,13 @@ const WAIT_MS = COLD_STORE_RETRY_DELAYS_MS.reduce((total, delay) => total + dela
  */
 function sharedLease() {
   const held = new Map<string, number>()
-  broker.claimMarketRefresh.mockImplementation(async (_env, leaseMs, now = new Date(), id = 'public-snapshot') => {
+  broker.claimMarketRefresh.mockImplementation(async (_env, leaseMs, now, id) => {
     const expiry = held.get(id)
     if (expiry !== undefined && expiry > now.getTime()) return false
     held.set(id, now.getTime() + leaseMs)
     return true
   })
-  broker.renewMarketRefresh.mockImplementation(async (_env, leaseMs, claimedAt, now = new Date(), id = 'public-snapshot') => {
+  broker.renewMarketRefresh.mockImplementation(async (_env, leaseMs, claimedAt, now, id) => {
     const expiry = held.get(id)
     if (expiry !== claimedAt.getTime() + leaseMs || expiry <= now.getTime()) return false
     held.set(id, now.getTime() + leaseMs)
@@ -219,11 +219,11 @@ describe('public symbol search route', () => {
     sharedLease()
     // The holder is slower than the first wait but done before the last one, and its miss
     // landed only in its own location.
-    const concurrency = slowMiss(COLD_STORE_RETRY_DELAYS_MS[0]! + 500)
+    const concurrency = slowMiss(SEARCH_RETRY_DELAYS_MS[0]! + 500)
 
     const holder = serve('zzzz', new MemoryCache())
     const waiter = serve('zzzz', new MemoryCache())
-    await vi.advanceTimersByTimeAsync(WAIT_MS + COLD_STORE_RETRY_DELAYS_MS[0]! + 500)
+    await vi.advanceTimersByTimeAsync(WAIT_MS + SEARCH_RETRY_DELAYS_MS[0]! + 500)
 
     expect((await holder).status).toBe(404)
     expect((await waiter).status).toBe(404)
@@ -270,7 +270,7 @@ describe('public symbol search route', () => {
     expect(busy.status).toBe(503)
     expect(busy.headers.get('Cache-Control')).toContain('no-store')
     expect(broker.lookupPublicMarketSymbol).not.toHaveBeenCalled()
-    expect(broker.lookupStoredMarketSymbol).toHaveBeenCalledTimes(1 + COLD_STORE_RETRY_DELAYS_MS.length)
+    expect(broker.lookupStoredMarketSymbol).toHaveBeenCalledTimes(1 + SEARCH_RETRY_DELAYS_MS.length)
     expect(cache.putCalls).toBe(0)
   })
 })

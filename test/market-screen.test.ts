@@ -3,25 +3,30 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { MarketScreen } from '../src/components/market-screen'
-import { type MarketSnapshot } from '../src/domain/market'
-import { marketSnapshotFixture } from './fixtures/market'
+import { type MarketSnapshot, type Ticker } from '../src/domain/market'
+import { marketSnapshotFixture, marketTickersFixture } from './fixtures/market'
 
 function renderMarket(
   snapshot: ReturnType<typeof marketSnapshotFixture>,
   overrides: {
+    connected?: boolean
+    tickers?: readonly Ticker[]
     catalysts?: MarketSnapshot['catalysts']
     symbol: string
   },
 ): string {
+  const tickers = overrides.tickers ?? marketTickersFixture
   return renderToStaticMarkup(createElement(MarketScreen, {
-    activeWatchlist: { ...snapshot.watchlists[0]!, kind: 'public' },
     brief: snapshot.brief,
     catalysts: overrides.catalysts ?? snapshot.catalysts,
+    connected: overrides.connected ?? true,
     onSelectTicker: () => undefined,
     onTogglePinned: () => undefined,
     pinnedSymbols: [],
-    selected: snapshot.tickers.find((ticker) => ticker.symbol === overrides.symbol)!,
-    tickers: snapshot.tickers,
+    quotesFailed: false,
+    selected: tickers.find((ticker) => ticker.symbol === overrides.symbol)!,
+    signedIn: true,
+    tickers,
   }))
 }
 
@@ -111,19 +116,19 @@ describe('selected market context', () => {
 })
 
 describe('watchlist market data', () => {
-  it('keeps the 52-week range slider in the price cell without an intraday sparkline', () => {
+  it('keeps the 52-week range slider in the price cell', () => {
     const html = renderMarket(marketSnapshotFixture(), { symbol: 'NVDA' })
-    expect(html).not.toContain('session-sparkline')
     expect(html).toContain('price-range')
     expect(html).toContain('aria-label="96% of 52-week range"')
   })
 
   it('dates the quote and the metrics separately, and says when the metrics carry no date', () => {
     const snapshot = marketSnapshotFixture()
-    const nvda = snapshot.tickers.find((ticker) => ticker.symbol === 'NVDA')!
-    nvda.metricsUpdatedAt = '2026-08-13T05:00:00.000Z'
+    const tickers = marketTickersFixture.map((ticker) => (
+      ticker.symbol === 'NVDA' ? { ...ticker, metricsUpdatedAt: '2026-08-13T05:00:00.000Z' } : ticker
+    ))
 
-    const dated = renderMarket(snapshot, { symbol: 'NVDA' })
+    const dated = renderMarket(snapshot, { symbol: 'NVDA', tickers })
     const freshness = dated.match(/<p class="focus-freshness">(.*?)<\/p>/s)?.[1]
     expect(freshness).toContain('dateTime="2026-08-13T13:31:00.000Z"')
     expect(freshness).toContain('dateTime="2026-08-13T05:00:00.000Z"')
@@ -132,5 +137,18 @@ describe('watchlist market data', () => {
 
     const undated = renderMarket(snapshot, { symbol: 'SPY' })
     expect(undated.match(/<p class="focus-freshness">(.*?)<\/p>/s)?.[1]).toContain('age not reported')
+  })
+})
+
+describe('a reader without a tastytrade connection', () => {
+  it('gets the names, research and calendar, with no figure and no control that sorts by one', () => {
+    const snapshot = marketSnapshotFixture()
+    const html = renderMarket(snapshot, { connected: false, symbol: 'NVDA', tickers: snapshot.tickers })
+    expect(html).toContain('Connect tastytrade')
+    expect(html).toContain('Buy NVDA 205c 10/16/26')
+    expect(html).toContain('data-names="true"')
+    for (const absent of ['<table', 'IV percentile', '52-week', 'Cheap vol', 'Crush risk', 'Drawdown', 'focus-metrics', 'NaN', '—']) {
+      expect(html).not.toContain(absent)
+    }
   })
 })

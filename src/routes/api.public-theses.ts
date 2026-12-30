@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { errorName, toError } from '../domain/failure'
 import { jsonNoStore, jsonPublic } from '../server/http'
-import { ensureThesesBackfilled, readThesesHub } from '../server/thesis-store'
+import { readThesesHub } from '../server/thesis-store'
 import { appEnv } from '../server/worker-env'
 
 /**
@@ -21,7 +21,6 @@ export const Route = createFileRoute('/api/public-theses')({
       GET: async () => {
         if (!appEnv.DB) return jsonNoStore({ error: 'Theses are unavailable' }, { status: 503 })
         try {
-          await ensureThesesBackfilled(appEnv.DB)
           const hub = await readThesesHub(appEnv.DB)
           return jsonPublic(
             hub,

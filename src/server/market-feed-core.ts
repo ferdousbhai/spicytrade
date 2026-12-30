@@ -1,24 +1,10 @@
 import { z } from 'zod'
 
-import {
-  DXLINK_REMOVE_EVENT,
-  DXLINK_SNAPSHOT_BEGIN,
-  DXLINK_SNAPSHOT_END,
-  DXLINK_SNAPSHOT_SNIP,
-  type CandleFrame,
-} from '../domain/candle'
 import { toError } from '../domain/failure'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { MAX_WATCHLIST_SYMBOLS } from '../domain/watchlist'
-import { CallerVisibleError } from './caller-visible-error'
-import { type AppEnv } from './env'
 import {
   CLIENT_HEARTBEAT_MS,
-  DailyCandleRequestRegistry,
-  type DailyCandlesReadResult,
-  DailyCandlesReadResultSchema,
-  dailyCandleSubscription,
-  isDailyCandleSymbol,
   isoFromEpoch,
   type LiveMarketEvent,
   MarketFeedSymbolsSchema,
@@ -28,15 +14,13 @@ import {
   OptionGreeksRequestRegistry,
   optionGreeksFromRow,
   OptionStreamerSymbolSchema,
-  parseDailyCandleSymbols,
   parseRequestedSymbols,
+  quoteTokenFromRequest,
   type QuoteToken,
 } from './market-feed-contracts'
 // dxFeed COMPACT rows encode absent numeric slots as null or empty strings, which
 // `jsonNumber` already reads back as absent.
 import { JsonArraySchema, jsonNumber, JsonObjectSchema, type JsonObject, type JsonValue } from '../domain/json-payload'
-import { loadStoredPublicMarketUniverse } from './public-market-universe'
-import { brokerApi } from './tastytrade'
 
 const SocketAttachmentSchema = z.object({
   seenAt: z.number().int().nonnegative(),
@@ -51,17 +35,16 @@ const SubscriptionFrameSchema = z.object({
 const HeartbeatFrameSchema = z.object({ type: z.literal('heartbeat') }).strict()
 const TextFrameSchema = z.string()
 
-const CHANNELS = { Quote: 1, Trade: 3, Candle: 5, Greeks: 7 } as const
+const CHANNELS = { Quote: 1, Trade: 3, Greeks: 7 } as const
 const FIELDS = {
   Quote: ['eventSymbol', 'eventTime', 'sequence', 'timeNanoPart', 'bidTime', 'bidExchangeCode', 'askTime', 'askExchangeCode', 'bidPrice', 'askPrice', 'bidSize', 'askSize'],
   Trade: ['eventSymbol', 'eventTime', 'time', 'timeNanoPart', 'sequence', 'exchangeCode', 'dayId', 'tickDirection', 'extendedTradingHours', 'price', 'change', 'size', 'dayVolume', 'dayTurnover'],
-  Candle: ['eventSymbol', 'eventTime', 'eventFlags', 'index', 'time', 'sequence', 'count', 'volume', 'vwap', 'bidVolume', 'askVolume', 'impVolatility', 'openInterest', 'open', 'high', 'low', 'close'],
   Greeks: ['eventSymbol', 'eventFlags', 'index', 'time', 'sequence', 'price', 'volatility', 'delta', 'gamma', 'theta', 'rho', 'vega'],
 } as const
 
 type FeedType = keyof typeof FIELDS
 
-const FEED_TYPES = ['Quote', 'Trade', 'Candle', 'Greeks'] as const satisfies readonly FeedType[]
+const FEED_TYPES = ['Quote', 'Trade', 'Greeks'] as const satisfies readonly FeedType[]
 
 /** The feed type a dxLink channel number carries, or undefined for a channel we never open. */
 function feedTypeForChannel(channel: number): FeedType | undefined {
@@ -75,44 +58,23 @@ function feedTypeForChannel(channel: number): FeedType | undefined {
  */
 const CLIENT_IDLE_TIMEOUT_MS = 3 * CLIENT_HEARTBEAT_MS
 /**
- * One connection can still carry too many subscriptions: this bounds the union across readers.
- * It is set to the watchlist's own bound so every listed name can stream to someone; no dxLink
- * or tastytrade figure stands behind it, and none is documented to this repository. A union
- * past it is cut, logged, and reported to the readers who lost symbols as `degraded`.
+ * One connection can still carry too many subscriptions: this bounds the union across one
+ * member's open tabs. It is set to the watchlist's own bound so every listed name can stream; no
+ * dxLink or tastytrade figure stands behind it. A union past it is cut, logged, and reported to
+ * the sockets that lost symbols as `degraded`.
  */
 const MAX_RELAYED_SYMBOLS = MAX_WATCHLIST_SYMBOLS
-/**
- * How long the relay trusts its copy of the published universe when ranking a crowded union. The
- * copy is read only while the union exceeds `MAX_RELAYED_SYMBOLS`, so an uncrowded relay never
- * reads D1 for it. The universe changes only when the maintained list is written, and a stale copy
- * can only misorder names on a relay that is already cutting — it never refuses a symbol — so one
- * read per this interval per crowded relay is the whole cost. A named budget, the owner's choice:
- * the list changes a few times a day at most, so five minutes keeps that to a dozen reads an hour.
- */
-const PUBLISHED_UNIVERSE_REFRESH_MS = 5 * 60 * 1_000
 // These bound one interactive read/setup attempt; the persistent relay reconnects separately.
 const OPTION_GREEKS_TIMEOUT_MS = 10_000
 const UPSTREAM_SETUP_TIMEOUT_MS = 15_000
-// A year of closes plus a week of slack so weekends and holidays never clip the one-year anchor;
-// `normalizeYearCandles` trims the returned series to the exact 1-calendar-year anchor.
-const YEAR_CANDLE_BACKFILL_MS = 372 * 24 * 60 * 60 * 1_000
-// A year of daily bars for a whole watchlist is a large snapshot, so this waits longer than
-// the interactive Greeks read. Nothing blocks on it: the caller is a background refresh.
-const DAILY_CANDLE_TIMEOUT_MS = 60_000
-/**
- * A quote token outlives a single connection, and re-fetching one on every reconnect turns a
- * dropped websocket into a REST call. Held well inside the provider's documented lifetime, and
- * discarded whenever a handshake ends before authorizing, so a stale token costs one failed handshake.
- */
-const QUOTE_TOKEN_TTL_MS = 12 * 60 * 60 * 1_000
 /**
  * How long either end of the dxLink connection waits for the other's KEEPALIVE before treating it
  * as gone. The relay sends its own on the `CLIENT_HEARTBEAT_MS` interval, so this tolerates one
  * missed beat rather than dropping the upstream on a single late frame.
  */
 const DXLINK_KEEPALIVE_TIMEOUT_SECONDS = (2 * CLIENT_HEARTBEAT_MS) / 1_000
-// Durable alarms provide bounded exponential reconnects while any client, Greeks read or
-// daily-candle read remains.
+// Durable alarms provide bounded exponential reconnects while any client or Greeks read
+// remains.
 const RECONNECT_BASE_DELAY_SECONDS = 1
 const RECONNECT_MAX_DELAY_SECONDS = 60
 
@@ -125,10 +87,9 @@ class FeedProtocolError extends Error {}
  *
  * An upstream frame may echo credentials or private payloads, so no value from one reaches the
  * logs — but a value that matches a constant written *here* is this file's vocabulary rather
- * than the frame's, which is the same reading that lets a candle refusal name its field. The
+ * than the frame's. The
  * frame's code is used only to select one of these literals; anything not on the list is
- * reported as unrecognised and never echoed. Without this, every upstream refusal collapsed to
- * one string and the reason a year backfill is rejected could not be read from logs at all.
+ * reported as unrecognised and never echoed.
  */
 const DxlinkErrorSchema = z.enum([
   'BAD_ACTION',
@@ -190,7 +151,7 @@ function compactValueIsAbsent(value: JsonValue): boolean {
 /**
  * The double slots `optionGreeksFromRow` reads. `time` is not among them: dxLink derives it from
  * `index` and writes it as a number, so the empty-snapshot row carries `index`, `time` and
- * `sequence` as 0 rather than "NaN" (the Candle terminator in the feed tests has the same shape).
+ * `sequence` as 0 rather than "NaN".
  */
 const GREEKS_VALUE_SLOTS = ['price', 'volatility', 'delta', 'gamma', 'theta', 'rho', 'vega'] as const
 
@@ -259,49 +220,6 @@ function normalizedSymbol(value: JsonValue): string | undefined {
 }
 
 /**
- * A candle row's four numeric slots, validated. `null` is a row with no instant at all, which is
- * a frame with nothing to place; a present-but-unreadable slot throws `FeedFrameError` naming it.
- */
-function candleFieldsFromRow(row: JsonObject): {
-  candleClose: number | undefined
-  candleTime: number
-  eventFlags: number
-  sequence: number
-} | null {
-  const candleClose = jsonNumber(row.close)
-  // COMPACT encodes an absent numeric slot as null or an empty string, and for a candle those
-  // slots are absent precisely when their value is zero — a quiet bucket carries no sequence
-  // and no flags. Reading absence as damage tore the connection down on the first empty bucket
-  // of every daily backfill, in a reconnect loop that also kept the year store empty.
-  const sequence = jsonNumber(row.sequence) ?? (compactValueIsAbsent(row.sequence) ? 0 : undefined)
-  const eventFlags = jsonNumber(row.eventFlags) ?? (compactValueIsAbsent(row.eventFlags) ? 0 : undefined)
-  const candleTime = jsonNumber(row.time)
-  // A candle with no instant at all is a frame with nothing to place; only a present-but-
-  // unreadable instant breaks the contract.
-  if (candleTime === undefined) {
-    if (compactValueIsAbsent(row.time)) return null
-    throw new FeedFrameError('Malformed upstream Candle row: time.')
-  }
-  // A candle carries four numeric slots this reader depends on, so the refusal names which one
-  // broke rather than condemning the row anonymously. A generic message is what made the
-  // production failure that emptied the year store undiagnosable from logs alone; naming a
-  // field of this file's own vocabulary quotes nothing of the frame.
-  if (candleTime < 0 || !Number.isSafeInteger(candleTime)) {
-    throw new FeedFrameError('Malformed upstream Candle row: time out of range.')
-  }
-  if (sequence === undefined || sequence < 0 || !Number.isSafeInteger(sequence)) {
-    throw new FeedFrameError('Malformed upstream Candle row: sequence.')
-  }
-  if (eventFlags === undefined || eventFlags < 0 || !Number.isSafeInteger(eventFlags)) {
-    throw new FeedFrameError('Malformed upstream Candle row: eventFlags.')
-  }
-  if (candleClose === undefined && !compactValueIsAbsent(row.close)) {
-    throw new FeedFrameError('Malformed upstream Candle row: close.')
-  }
-  return { candleClose, candleTime, eventFlags, sequence }
-}
-
-/**
  * `undefined` means the row broke the contract and the connection cannot be trusted;
  * `null` means the row was well formed and simply carries no price to publish. A quote with
  * no bid or no ask is an ordinary market state — a name that is not quoted right now — and
@@ -335,54 +253,11 @@ function eventFromRow(type: 'Quote' | 'Trade', row: JsonObject): LiveMarketEvent
 }
 
 /**
- * Parse one upstream daily `{=d}` candle row, returning the frame to feed into the snapshot
- * accumulator, or `null` for a quiet bucket with no price and no snapshot boundary flags.
- * Throws `FeedFrameError` naming the broken field if the row violates the wire contract.
- */
-function dailyCandleFrameFromRow(row: JsonObject): { frame: CandleFrame; symbol: string } | null {
-  const streamerSymbol = TextFrameSchema.safeParse(row.eventSymbol).data
-  const symbol = streamerSymbol && isDailyCandleSymbol(streamerSymbol) ? normalizedSymbol(streamerSymbol) : undefined
-  if (!symbol) throw new FeedFrameError('Malformed upstream Candle row.')
-  const fields = candleFieldsFromRow(row)
-  if (!fields) return null
-  const { candleClose, candleTime, eventFlags, sequence } = fields
-  const hasPoint = isoFromEpoch(candleTime) !== undefined
-    && ((eventFlags & DXLINK_REMOVE_EVENT) !== 0 || (candleClose !== undefined && candleClose > 0))
-  if (hasPoint) {
-    return {
-      symbol,
-      frame: {
-        close: candleClose && candleClose > 0 ? candleClose : 0,
-        eventFlags,
-        sequence,
-        time: candleTime,
-      },
-    }
-  }
-  // A row with no price or no instant publishes nothing, but its flags may still open or close
-  // the snapshot: an empty year arrives as one BEGIN|END|REMOVE row with a zero time and every
-  // value NaN. Passing its boundary on as a removal settles the snapshot without placing a point.
-  const boundary = DXLINK_SNAPSHOT_BEGIN | DXLINK_SNAPSHOT_END | DXLINK_SNAPSHOT_SNIP
-  if (eventFlags & boundary) {
-    return {
-      symbol,
-      frame: {
-        close: 0,
-        eventFlags: eventFlags | DXLINK_REMOVE_EVENT,
-        sequence,
-        time: candleTime,
-      },
-    }
-  }
-  return null
-}
-
-/**
- * The single market-data relay: one DXLink socket opened with the Worker's own market-data
- * quote token — no account credential is involved — shared by many same-origin clients and
- * RPC reads. All of the behaviour lives here, free of the Workers runtime
- * base class, so it can be driven with a stand-in `DurableObjectState`; `market-feed.ts`
- * supplies the Durable Object the platform instantiates.
+ * One member's market-data relay: a DXLink socket opened with the quote token their own
+ * tastytrade login minted, shared by that member's open tabs and Greeks reads. The object is
+ * named by that token (`memberFeedInstance`), so no other member can reach it. All of the
+ * behaviour lives here, free of the Workers runtime base class, so it can be driven with a
+ * stand-in `DurableObjectState`; `market-feed.ts` supplies the Durable Object itself.
  */
 export class MarketFeedCore {
   private upstream?: WebSocket
@@ -396,18 +271,14 @@ export class MarketFeedCore {
   private upstreamAuthorization: 'authorized' | 'awaiting' | 'connecting' | 'initial-unauthorized' = 'connecting'
   private keepalive?: ReturnType<typeof setInterval>
   private setupTimeout?: ReturnType<typeof setTimeout>
-  private memberOnly = false
-  private quoteToken?: { credentials: QuoteToken; expiresAt: number }
   private readonly greekRequests = new OptionGreeksRequestRegistry()
-  private readonly dailyRequests = new DailyCandleRequestRegistry()
-  private dailyReadTail?: Promise<void>
   private feedState: MarketFeedStatus['state'] = 'connecting'
   private droppedSymbolCount = 0
-  private publishedUniverse?: { loadedAt: number; symbols: ReadonlySet<string> }
 
   constructor(
     private readonly ctx: FeedContext,
-    private readonly env: AppEnv,
+    /** In memory only. A relay that restarts without one waits for its member to bring it back. */
+    private quoteToken?: QuoteToken,
   ) {
     // Inbound sockets hibernate with the object; the outbound DXLink socket does not.
     if (ctx.getWebSockets().length) this.track(this.reconcile())
@@ -417,6 +288,7 @@ export class MarketFeedCore {
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('WebSocket required', { status: 426 })
     let symbols: string[]
     try {
+      this.quoteToken = quoteTokenFromRequest(request)
       symbols = parseRequestedSymbols(new URL(request.url))
     } catch {
       return new Response('Invalid market feed subscription', { status: 400 })
@@ -431,7 +303,7 @@ export class MarketFeedCore {
   }
 
   async readOptionGreeks(streamerSymbols: readonly string[], quoteToken: QuoteToken): Promise<OptionGreeksReadResult> {
-    this.adoptMemberToken(quoteToken)
+    this.quoteToken = quoteToken
     const lease = this.greekRequests.register(streamerSymbols, OPTION_GREEKS_TIMEOUT_MS)
     try {
       await this.reconcile()
@@ -445,40 +317,6 @@ export class MarketFeedCore {
     } finally {
       lease.release()
       await this.reconcile().catch((cause: unknown) => this.logError('MarketFeedCleanupFailed', toError(cause)))
-    }
-  }
-
-  /**
-   * Read a year of daily closes once, for the caller to cache. This is deliberately not a
-   * streamed series: a daily bar changes once a session, so replaying it to every client on
-   * every connect would cost far more than storing it.
-   */
-  async readDailyCandles(requestedSymbols: readonly string[]): Promise<DailyCandlesReadResult> {
-    const validated = parseDailyCandleSymbols(requestedSymbols)
-    // tastytrade caps a dxLink session at 100 concurrent `Candle` subscriptions, so overlapping
-    // daily reads queue behind one another rather than pushing Channel 5 past that hard limit.
-    const prior = this.dailyReadTail
-    let releaseQueue!: () => void
-    const current = new Promise<void>((resolve) => { releaseQueue = resolve })
-    this.dailyReadTail = current
-    if (prior) await prior
-    try {
-      const lease = this.dailyRequests.register(validated, DAILY_CANDLE_TIMEOUT_MS)
-      try {
-        await this.reconcile()
-        const series = await lease.promise
-        return DailyCandlesReadResultSchema.parse({
-          asOf: new Date().toISOString(),
-          series: [...series].map(([symbol, closes]) => ({ symbol, closes })),
-          source: 'tastytrade-dxlink',
-        })
-      } finally {
-        lease.release()
-        await this.reconcile().catch((cause: unknown) => this.logError('MarketFeedCleanupFailed', toError(cause)))
-      }
-    } finally {
-      if (this.dailyReadTail === current) this.dailyReadTail = undefined
-      releaseQueue()
     }
   }
 
@@ -510,23 +348,14 @@ export class MarketFeedCore {
   }
 
   /**
-   * Each socket is capped on its own, but the union across them was not, so enough readers on
-   * different watchlists could put an unbounded number of subscriptions on the one upstream
-   * connection. The socket is open to any caller that sends a matching Origin, which a
-   * non-browser client can forge, so the cut must not be won by whoever names the most
-   * early-alphabet symbols: names in the published universe — what every reader's market screen
-   * lists — are kept first, then names more sockets ask for, then alphabetical order so the
-   * retained set stays stable across reconciles. A name outside the universe is still relayed
-   * while there is room: a reader's searched or selected symbol may legitimately be one.
+   * Each socket is capped on its own, but the union across them was not. Names more sockets ask
+   * for are kept first, then alphabetical order so the retained set is stable across reconciles.
    */
   private relayedDownstream() {
     const demand = this.downstreamDemand()
     if (demand.size <= MAX_RELAYED_SYMBOLS) return { dropped: 0, symbols: new Set(demand.keys()) }
-    const universe = this.publishedUniverse?.symbols
     const ranked = [...demand].sort(([left, leftCount], [right, rightCount]) => (
-      Number(universe?.has(right) ?? false) - Number(universe?.has(left) ?? false)
-      || rightCount - leftCount
-      || (left < right ? -1 : left > right ? 1 : 0)
+      rightCount - leftCount || (left < right ? -1 : left > right ? 1 : 0)
     ))
     return {
       dropped: demand.size - MAX_RELAYED_SYMBOLS,
@@ -541,29 +370,6 @@ export class MarketFeedCore {
       for (const symbol of this.socketSymbols(socket)) demand.set(symbol, (demand.get(symbol) ?? 0) + 1)
     }
     return demand
-  }
-
-  /** Whether the universe copy needs a read: only when the union is cut, so there is a cut to rank. */
-  private publishedUniverseDue(): boolean {
-    if (this.downstreamDemand().size <= MAX_RELAYED_SYMBOLS) return false
-    const cached = this.publishedUniverse
-    return !cached || Date.now() - cached.loadedAt >= PUBLISHED_UNIVERSE_REFRESH_MS
-  }
-
-  /**
-   * Refresh the universe copy the cut ranks by. A failed read keeps the previous copy (or none,
-   * which ranks by demand alone) and is logged, and it waits the same interval before retrying so
-   * a missing store does not cost a read per reconcile.
-   */
-  private async refreshPublishedUniverse(): Promise<void> {
-    const cached = this.publishedUniverse
-    try {
-      const universe = await loadStoredPublicMarketUniverse(this.env)
-      this.publishedUniverse = { loadedAt: Date.now(), symbols: new Set(universe.symbols) }
-    } catch (error) {
-      this.logError('MarketFeedUniverseReadFailed', toError(error))
-      this.publishedUniverse = { loadedAt: Date.now(), symbols: cached?.symbols ?? new Set() }
-    }
   }
 
   private downstreamSymbols(): Set<string> {
@@ -595,14 +401,10 @@ export class MarketFeedCore {
   private hasDemand(): boolean {
     return this.downstreamSymbols().size > 0
       || this.greekRequests.demandSymbols().size > 0
-      || this.dailyRequests.demandSymbols().size > 0
   }
 
   private desiredSymbols(type: FeedType): Set<string> {
     if (type === 'Greeks') return this.greekRequests.demandSymbols()
-    // Channel 5 carries only one-shot daily `{=d}` reads for the 1Y store; browser sockets never
-    // subscribe to candles, leaving all 100 per-session dxLink Candle slots for daily refreshes.
-    if (type === 'Candle') return this.dailyRequests.demandSymbols()
     return this.downstreamSymbols()
   }
 
@@ -627,8 +429,6 @@ export class MarketFeedCore {
   }
 
   private async reconcileOnce(): Promise<void> {
-    // Checked synchronously so an uncrowded reconcile does not yield before it subscribes.
-    if (this.publishedUniverseDue()) await this.refreshPublishedUniverse()
     if (!this.hasDemand()) {
       await this.stopUpstream(1000, 'No subscribers')
       return
@@ -644,7 +444,15 @@ export class MarketFeedCore {
   private async connectUpstream(): Promise<void> {
     if (this.upstream && this.upstream.readyState <= WebSocket.OPEN) return
     if (this.connectInFlight) return this.connectInFlight
-    const attempt = this.openUpstream()
+    if (!this.quoteToken) {
+      // The object restarted, or tastytrade refused the token. Only the member can bring another,
+      // and a browser does that by reconnecting; retrying here could never succeed.
+      for (const client of this.ctx.getWebSockets()) {
+        try { client.close(1012, 'Quote session ended') } catch { /* Already closed. */ }
+      }
+      return
+    }
+    const attempt = this.openUpstream(this.quoteToken)
     this.connectInFlight = attempt
     try {
       await attempt
@@ -657,29 +465,8 @@ export class MarketFeedCore {
     }
   }
 
-  /**
-   * This instance now serves one member, on the quote token their own login minted. The token
-   * stays in memory only, and from here on the Worker's own login is never asked for another.
-   */
-  private adoptMemberToken(credentials: QuoteToken): void {
-    this.memberOnly = true
-    this.quoteToken = { credentials, expiresAt: Date.now() + QUOTE_TOKEN_TTL_MS }
-  }
-
-  /** Reuse a live token rather than spending a REST call on every reconnect. */
-  private async credentials(): Promise<QuoteToken> {
-    const cached = this.quoteToken
-    if (cached && cached.expiresAt > Date.now()) return cached.credentials
-    if (this.memberOnly) throw new CallerVisibleError('MarketFeed:member-token-expired')
-    const credentials = await brokerApi().loadQuoteToken(this.env)
-    this.quoteToken = { credentials, expiresAt: Date.now() + QUOTE_TOKEN_TTL_MS }
-    return credentials
-  }
-
-  private async openUpstream(): Promise<void> {
+  private async openUpstream(credentials: QuoteToken): Promise<void> {
     this.broadcastStatus('connecting')
-    const credentials = await this.credentials()
-    if (!this.hasDemand() || (this.upstream && this.upstream.readyState <= WebSocket.OPEN)) return
     const socket = new WebSocket(credentials.url)
     this.upstream = socket
     this.upstreamAuthorization = 'connecting'
@@ -777,7 +564,7 @@ export class MarketFeedCore {
         this.upstreamAuthorization = 'initial-unauthorized'
         return
       }
-      // This is the answer to our AUTH: the token was rejected, so the next attempt buys a
+      // This is the answer to our AUTH: the token was rejected, so the member must bring a
       // fresh one. Provider frames are untrusted and may echo credentials or private payloads.
       this.quoteToken = undefined
       throw new FeedProtocolError('Upstream authorization failed')
@@ -847,16 +634,7 @@ export class MarketFeedCore {
    * Keyed by the exact upstream streamer symbol so adds and removes match one-to-one.
    */
   private desiredSubscriptions(type: FeedType): Map<string, JsonObject> {
-    if (type !== 'Candle') {
-      return new Map([...this.desiredSymbols(type)].map((symbol) => [symbol, { symbol, type }]))
-    }
-    const entries = new Map<string, JsonObject>()
-    const yearFromTime = Date.now() - YEAR_CANDLE_BACKFILL_MS
-    for (const symbol of this.dailyRequests.demandSymbols()) {
-      const subscription = dailyCandleSubscription(symbol, yearFromTime)
-      entries.set(subscription.symbol, subscription)
-    }
-    return entries
+    return new Map([...this.desiredSymbols(type)].map((symbol) => [symbol, { symbol, type }]))
   }
 
   private async syncSubscriptions(socket: WebSocket): Promise<void> {
@@ -869,9 +647,6 @@ export class MarketFeedCore {
       const removed = [...current.keys()].filter((symbol) => !next.has(symbol))
       const frame: JsonObject = { type: 'FEED_SUBSCRIPTION', channel }
       if (added.length) frame.add = added.map((symbol) => next.get(symbol)!)
-      // dxLink's FeedTimeSeriesSubscription requires `fromTime` on `remove` as well as `add`;
-      // replaying the stored subscription object satisfies both regular and Candle removals
-      // without triggering `BAD_ACTION`.
       if (removed.length) frame.remove = removed.map((symbol) => current.get(symbol)!)
       if ((added.length || removed.length) && !await this.sendToUpstream(socket, frame)) return
       const retained = new Map<string, JsonObject>()
@@ -913,15 +688,6 @@ export class MarketFeedCore {
       }
       return
     }
-    if (type === 'Candle') {
-      // Validate every row in the batch before delivering any frame so a malformed sibling row
-      // rejects the batch atomically rather than settling a waiter on half-trusted data.
-      const frames = rows.map((row) => dailyCandleFrameFromRow(row))
-      for (const item of frames) {
-        if (item) this.dailyRequests.accept(item.symbol, item.frame)
-      }
-      return
-    }
     const mapped = rows.map((row) => eventFromRow(type, row))
     if (mapped.some((event) => event === undefined)) {
       throw new FeedFrameError(`Malformed upstream ${type} row.`)
@@ -957,13 +723,10 @@ export class MarketFeedCore {
   private async handleUpstreamClose(socket: WebSocket): Promise<void> {
     if (socket !== this.upstream) return
     // However a handshake ends before AUTHORIZED -- a second UNAUTHORIZED, an ERROR frame, the
-    // upstream closing, or setup timing out -- the token is suspect, so the retry buys a fresh
-    // one. A connection that authorized and then dropped keeps its working token.
+    // upstream closing, or setup timing out -- the token is suspect, so the member must bring a
+    // fresh one. A connection that authorized and then dropped keeps its working token.
     if (this.upstreamAuthorization !== 'authorized') this.quoteToken = undefined
     this.resetUpstreamState()
-    // A half-delivered snapshot cannot be resumed across a reconnect; the resubscribe replays
-    // it from the beginning, so the partial run is dropped rather than spliced onto the new one.
-    this.dailyRequests.reset()
     if (this.hasDemand()) {
       this.broadcastStatus('reconnecting')
       await this.scheduleReconnect()

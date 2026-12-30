@@ -42,8 +42,5 @@ describe('the phone list', () => {
     expect(pill('NVDA').textContent).toBe('$4.7T')
     fireEvent.change(sortBy, { target: { value: 'liquidity' } })
     expect(pill('NVDA').textContent).toMatch(/\/5$/)
-    fireEvent.change(sortBy, { target: { value: 'year' } })
-    // This snapshot has no year anchor; missing returns stay visibly unavailable.
-    expect(pill('NVDA').textContent).toBe('—')
   })
 })

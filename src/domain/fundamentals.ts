@@ -1,12 +1,11 @@
 import { z } from 'zod'
 
-import { type CandlePoint } from './candle'
 import { CitedSourceUrlSchema } from './https-url'
 import { EquitySymbolSchema } from './instrument'
 import { IsoDateSchema } from './iso-date'
 
 /*
- * Fundamental, filing, positioning, and price-regime contracts for the Ticker DD Workbench
+ * Fundamental, filing, and positioning contracts for the Ticker DD Workbench
  * (`/options/$symbol`) and MCP research tools (`read_fundamentals`, `read_sec_filings`,
  * `read_positioning`).
  *
@@ -140,17 +139,6 @@ export const YahooPositioningPayloadSchema = z.strictObject({
 })
 export type YahooPositioningPayload = z.infer<typeof YahooPositioningPayloadSchema>
 
-export const PriceRegimeSummarySchema = z.strictObject({
-  drawdownFrom52wHighPercent: z.number().finite().optional(),
-  return1mPercent: z.number().finite().optional(),
-  return1yPercent: z.number().finite().optional(),
-  return3mPercent: z.number().finite().optional(),
-  return6mPercent: z.number().finite().optional(),
-  sma200: z.number().finite().positive().optional(),
-  vsSma200Percent: z.number().finite().optional(),
-})
-export type PriceRegimeSummary = z.infer<typeof PriceRegimeSummarySchema>
-
 export const SymbolDdResearchResponseSchema = z.strictObject({
   filings: z.strictObject({
     data: SecFilingsPayloadSchema.nullable(),
@@ -167,67 +155,6 @@ export const SymbolDdResearchResponseSchema = z.strictObject({
     fetchedAt: z.string().nullable(),
     status: ResearchPanelStatusSchema,
   }),
-  regime: PriceRegimeSummarySchema.nullable(),
   symbol: EquitySymbolSchema,
 })
 export type SymbolDdResearchResponse = z.infer<typeof SymbolDdResearchResponseSchema>
-
-/** Trading-day lookbacks corresponding to standard 1M / 3M / 6M / 1Y equity horizons and 200d SMA. */
-const TRADING_DAYS_1M = 21
-const TRADING_DAYS_3M = 63
-const TRADING_DAYS_6M = 126
-const TRADING_DAYS_SMA200 = 200
-
-function roundOne(value: number): number {
-  return Math.round(value * 10) / 10
-}
-
-function roundTwo(value: number): number {
-  return Math.round(value * 100) / 100
-}
-
-function returnFrom(anchor: number | undefined, current: number): number | undefined {
-  if (anchor === undefined || anchor <= 0 || current <= 0) return undefined
-  return roundOne(((current - anchor) / anchor) * 100)
-}
-
-/**
- * Pure multi-horizon price regime summary derived from stored `year_candles` and the current
- * spot price (zero network cost). Returns `null` when spot price is unavailable.
- */
-export function computePriceRegime(
-  points: readonly CandlePoint[] | undefined,
-  livePrice: number | undefined,
-  yearHigh?: number,
-): PriceRegimeSummary | null {
-  if (livePrice === undefined || !Number.isFinite(livePrice) || livePrice <= 0) return null
-  const closes = (points ?? []).map((point) => point.close).filter((close) => Number.isFinite(close) && close > 0)
-  const summary: PriceRegimeSummary = {}
-
-  if (yearHigh !== undefined && Number.isFinite(yearHigh) && yearHigh > 0) {
-    summary.drawdownFrom52wHighPercent = roundOne(((livePrice - yearHigh) / yearHigh) * 100)
-  }
-
-  if (closes.length >= 2) {
-    const atOffset = (offset: number) => (closes.length > offset ? closes[closes.length - 1 - offset] : undefined)
-    const r1m = returnFrom(atOffset(TRADING_DAYS_1M), livePrice)
-    const r3m = returnFrom(atOffset(TRADING_DAYS_3M), livePrice)
-    const r6m = returnFrom(atOffset(TRADING_DAYS_6M), livePrice)
-    const r1y = returnFrom(closes[0], livePrice)
-    if (r1m !== undefined) summary.return1mPercent = r1m
-    if (r3m !== undefined) summary.return3mPercent = r3m
-    if (r6m !== undefined) summary.return6mPercent = r6m
-    if (r1y !== undefined) summary.return1yPercent = r1y
-
-    if (closes.length >= TRADING_DAYS_SMA200) {
-      const window = closes.slice(-TRADING_DAYS_SMA200)
-      const avg = window.reduce((sum, value) => sum + value, 0) / window.length
-      if (avg > 0) {
-        summary.sma200 = roundTwo(avg)
-        summary.vsSma200Percent = roundOne(((livePrice - avg) / avg) * 100)
-      }
-    }
-  }
-
-  return Object.keys(summary).length > 0 ? summary : null
-}

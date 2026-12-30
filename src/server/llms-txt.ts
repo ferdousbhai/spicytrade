@@ -34,9 +34,9 @@ export function llmsTxt(): string {
   return `
 # ${SITE_NAME}
 
-> Options market data and research for US equities and ETFs -- quotes, implied-volatility
-> metrics, a catalyst calendar, and a daily options brief -- with guarded order placement
-> through a member's own tastytrade account. Agents should use the MCP server at
+> Options research for US equities and ETFs -- a catalyst calendar, SEC filings, and a daily
+> options brief -- with live quotes, volatility, and guarded order placement through a member's
+> own tastytrade account. Agents should use the MCP server at
 > ${MCP_ENDPOINT} rather than scraping the web app.
 
 The web app is client-rendered; its views need JavaScript. Each published brief and each
@@ -59,7 +59,7 @@ server's own guards decide what is admissible.
 
 ## Public JSON
 
-- [Market snapshot](${at('/api/public-snapshot')}): The tracked watchlist's tickers, catalysts, market state, and the latest brief.
+- [Market snapshot](${at('/api/public-snapshot')}): The tracked watchlist's names, catalysts, market state, and the latest brief. It carries no prices.
 - [Symbol search](${at('/api/public-symbol-search')}): \`?q=\` one ticker or company name; a resolved name may be added to the tracked watchlist.
 - [Catalysts](${at('/api/public-catalysts')}): \`?symbol=\` dated events for one symbol, with sources.
 - [Brief archive](${at('/api/public-daily-briefs')}): \`?before=YYYY-MM-DD\` the latest daily brief published before that market date.
@@ -67,12 +67,12 @@ server's own guards decide what is admissible.
 
 ## Pages
 
-- [Watch](${at('/watch')}): The market table and one symbol's detail.
+- [Watch](${at('/watch')}): The watchlist and one symbol's detail, with quotes for members who connect tastytrade.
 - [DD](${at('/dd')}): The living DD hub: active options theses tracked over time, setups on watch with entry triggers, closed track record, and latest daily digest.
-- [Thesis dossiers](${at('/sitemap.xml')}): One permanent server-rendered page per DD thesis at \`${thesisPagePath('symbol-YYYY-MM-DD')}\` -- variant view, kill switch, live scoreboard, monitoring timeline, payoff calculator, and evidence.
+- [Thesis dossiers](${at('/sitemap.xml')}): One permanent server-rendered page per DD thesis at \`${thesisPagePath('symbol-YYYY-MM-DD')}\` -- variant view, kill switch, move vs SPY as of the last review, monitoring timeline, and evidence.
 - [DD & brief archive](${at(BRIEF_ARCHIVE_PATH)}): Every published daily issue by market date, server-rendered, linking to one page per issue at \`${briefPagePath('YYYY-MM-DD')}\`.
 - [Brief Atom feed](${at(BRIEF_FEED_PATH)}): Atom 1.0 feed of published daily options briefs.
-- [Symbol pages](${at('/sitemap.xml')}): One server-rendered Ticker DD Workbench per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- living DD status, price regime & returns, 8-quarter SEC EDGAR financials, short interest & insider positioning, SEC primary filings, IV metrics, payoff calculator, catalysts, and verified evidence; the sitemap lists them all.
+- [Symbol pages](${at('/sitemap.xml')}): One server-rendered Ticker DD Workbench per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- living DD status, 8-quarter SEC EDGAR financials, short interest & insider positioning, SEC primary filings, catalysts, and verified evidence; the sitemap lists them all.
 - [Connect](${at('/connect')}): Setup commands for connecting an agent.
 - [Pricing](${PRICING_URL}): Free ($0: public Watch/DD + 1-broker, 1-account MCP with guarded order execution) and Pro ($10/mo or $99/yr, 14-day free trial: multi-broker & multi-account MCP across tastytrade and Alpaca).
 

@@ -119,10 +119,6 @@ describe('the DD screen', () => {
           closedAt: null,
           closedDate: null,
           direction: 'bullish',
-          entryPrice: 30,
-          entrySpyPrice: 600,
-          exitPrice: null,
-          exitSpyPrice: null,
           horizon: '6-12m LEAPS',
           id: 'chwy-2026-12-17',
           killSwitch: 'Active customers decline YoY.',
@@ -135,6 +131,7 @@ describe('the DD screen', () => {
           symbol: 'CHWY',
           thesisMarkdown: 'Autoship ad margin expansion.',
           trade: 'Buy CHWY 30c 1/15/27',
+          score: { asOf: '2026-12-18', movePercent: 10, vsSpyPercent: 9 },
           updates: [
             {
               id: 'chwy-2026-12-17:2026-12-18:hold',
@@ -143,10 +140,8 @@ describe('the DD screen', () => {
               note: 'Autoship retention confirmed.',
               recordedAt: '2026-12-18T14:30:00.000Z',
               sourceBriefId: 'brief-2026-12-18',
-              spyPrice: 606,
               thesisId: 'chwy-2026-12-17',
               trade: null,
-              underlyingPrice: 33,
             },
           ],
           variant: 'Street misses sponsored ads margin.',
@@ -158,10 +153,6 @@ describe('the DD screen', () => {
           closedAt: '2026-12-18T14:30:00.000Z',
           closedDate: '2026-12-18',
           direction: 'bullish',
-          entryPrice: 175,
-          entrySpyPrice: 600,
-          exitPrice: 210,
-          exitSpyPrice: 606,
           horizon: '6-12m LEAPS',
           id: 'orcl-2026-12-15',
           killSwitch: null,
@@ -174,6 +165,7 @@ describe('the DD screen', () => {
           symbol: 'ORCL',
           thesisMarkdown: 'OCI backlog.',
           trade: 'ORCL 1/15/27: Buy 180c Sell 220c',
+          score: { asOf: '2026-12-18', movePercent: 20, vsSpyPercent: null },
           updates: [],
           variant: null,
         }],
@@ -194,7 +186,9 @@ describe('the DD screen', () => {
     expect(html).toContain('Active DD')
     expect(html).toContain('href="/dd/chwy-2026-12-17"')
     expect(html).toContain('Autoship retention confirmed.')
+    expect(html).toContain('+10%')
     expect(html).toContain('Track record')
+    expect(html).toContain('+20%')
     expect(html).toContain('href="/dd/orcl-2026-12-15"')
     expect(html).toContain('Target reached.')
     expect(html).toContain('Enter on dip below $170.')

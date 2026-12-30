@@ -56,7 +56,7 @@ afterEach(() => {
 
 function renderLiveMarket(symbols: string[]) {
   return renderHook(({ list }) => {
-    useLiveMarket(list, 'public')
+    useLiveMarket(list, true)
     return useLiveFeedIndicator()
   }, { initialProps: { list: symbols } })
 }

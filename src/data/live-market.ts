@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
 import { type JsonValue } from '../domain/json-payload'
-import { applyLiveMarketEvent, type SnapshotAudience } from './collections'
+import { applyLiveMarketEvent } from './member-quotes'
 import { CLIENT_HEARTBEAT_MS, MarketFeedStatusSchema } from '../server/market-feed-contracts'
 
 type LiveFeedIndicator = 'live' | 'snapshot'
@@ -38,7 +38,7 @@ const RECONNECT_BASE_DELAY_MS = 1_000
 const RECONNECT_MAX_DELAY_MS = 30_000
 /**
  * A hidden tab is nobody looking. The relay holds one upstream connection for as long as any
- * same-origin client socket exists. An abandoned overnight tab would otherwise keep dxLink
+ * client socket of this member's exists. An abandoned overnight tab would otherwise keep dxLink
  * up for a market nobody is reading. The grace period keeps a brief alt-tab from cycling it.
  */
 const HIDDEN_DISCONNECT_MS = 90 * 1_000
@@ -54,15 +54,14 @@ const HEARTBEAT_MS = CLIENT_HEARTBEAT_MS
  * Live vs snapshot is published to a store the top bar reads; reconnects must not
  * re-render the quote rows.
  *
- * `audience` is the audience whose snapshot is on screen, or undefined while none is. A change
- * of audience closes the socket and opens another, and each socket's frames carry the audience
- * it was opened for, so a frame queued before the change cannot land in the other audience.
+ * `enabled` waits for the member's first quotes: the stream runs on the same login, and a tick
+ * only updates a quote already on screen.
  */
-export function useLiveMarket(symbols: readonly string[], audience: SnapshotAudience | undefined): void {
+export function useLiveMarket(symbols: readonly string[], enabled: boolean): void {
   const key = [...new Set(symbols)].sort().join(',')
 
   useEffect(() => {
-    if (!audience || !key) {
+    if (!enabled || !key) {
       publishLiveFeedIndicator('snapshot')
       return
     }
@@ -98,7 +97,7 @@ export function useLiveMarket(symbols: readonly string[], audience: SnapshotAudi
             publishLiveFeedIndicator(status.data.state === 'live' ? 'live' : 'snapshot')
             return
           }
-          applyLiveMarketEvent(payload, audience)
+          applyLiveMarketEvent(payload)
         } catch {
           // A frame this bundle cannot read is dropped; the data on screen keeps its own age.
         }
@@ -160,5 +159,5 @@ export function useLiveMarket(symbols: readonly string[], audience: SnapshotAudi
       socket?.close(1000, 'Subscription changed')
       publishLiveFeedIndicator('snapshot')
     }
-  }, [audience, key])
+  }, [enabled, key])
 }

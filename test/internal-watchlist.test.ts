@@ -5,7 +5,8 @@ import {
   ensureInternalWatchlistSymbols,
   readInternalWatchlist,
   readInternalWatchlistCatalogCandidates,
-  readInternalWatchlistFocus,
+  RANK_ORDER,
+  RANKED_ITEMS_CTE,
   readInternalWatchlistSymbolDetails,
   removeInternalWatchlistSymbols,
 } from '../src/server/internal-watchlist'
@@ -31,6 +32,13 @@ beforeEach(async () => {
 })
 
 afterEach(() => store.close())
+
+/** The head of the one ranking the prune drops from the tail of. */
+async function rankedSymbols(env: { DB: D1Database }, limit = MAX_WATCHLIST_SYMBOLS): Promise<string[]> {
+  const { results } = await env.DB.prepare(`${RANKED_ITEMS_CTE} SELECT symbol FROM ranked ORDER BY ${RANK_ORDER} LIMIT ?`)
+    .bind(limit).all<{ symbol: string }>()
+  return results.map((row) => row.symbol)
+}
 
 /** The retained broker lists the provenance reads and the ranking join against. */
 const LISTS: SeededWatchlistSource[] = [
@@ -67,7 +75,7 @@ describe('a database without the one-time seed', () => {
     await expect(readInternalWatchlist(env)).resolves.toEqual([])
     await expect(readInternalWatchlistCatalogCandidates(env)).resolves.toEqual([])
     await expect(ensureInternalWatchlistSymbols(env, ['NVDA'], 'owner')).resolves.toEqual(['NVDA'])
-    await expect(readInternalWatchlistFocus(env)).resolves.toEqual(['NVDA'])
+    await expect(rankedSymbols(env)).resolves.toEqual(['NVDA'])
     await expect(removeInternalWatchlistSymbols(env, ['NVDA'])).resolves.toEqual(['NVDA'])
   })
 })
@@ -93,18 +101,6 @@ describe('the maintained watchlist', () => {
     })
   })
 
-  it('selects a bounded metrics focus without returning its private priority metadata', async () => {
-    const env = { DB: store.database }
-    seedLists()
-    await ensureInternalWatchlistSymbols(env, ['ZZZ'], 'owner', new Date('2026-08-26T11:00:00.000Z'))
-
-    const focus = await readInternalWatchlistFocus(env, 2)
-
-    expect(focus).toEqual(['ZZZ', 'NVDA'])
-    expect(JSON.stringify(focus)).not.toContain('private')
-    expect(JSON.stringify(focus)).not.toContain('tastytrade')
-  })
-
   it('uses retained high-options-volume order only after personal symbols', async () => {
     const env = { DB: store.database }
     const volume = ['TSLA', 'AAPL', 'PLTR']
@@ -119,7 +115,7 @@ describe('the maintained watchlist', () => {
     await ensureInternalWatchlistSymbols(env, ['MSFT'], 'owner', new Date('2026-08-25T10:00:00.000Z'))
     await ensureInternalWatchlistSymbols(env, ['GOOG'], 'trade-intent', new Date('2026-08-25T10:00:00.000Z'))
 
-    await expect(readInternalWatchlistFocus(env, 4)).resolves.toEqual(['MSFT', 'GOOG', 'NVDA', 'TSLA'])
+    await expect(rankedSymbols(env, 4)).resolves.toEqual(['MSFT', 'GOOG', 'NVDA', 'TSLA'])
   })
 
   it('keeps a searched curated name in its curated tier', async () => {
@@ -138,13 +134,10 @@ describe('the maintained watchlist', () => {
     await expect(readInternalWatchlistSymbolDetails(env, 'NVDA')).resolves.toMatchObject({ origin: 'visitor-search' })
 
     // Private list, then volume, then the search that earned its place, then the plain seed.
-    await expect(readInternalWatchlistFocus(env)).resolves.toEqual(['NVDA', 'TSLA', 'PLTR', 'AAPL'])
+    await expect(rankedSymbols(env)).resolves.toEqual(['NVDA', 'TSLA', 'PLTR', 'AAPL'])
   })
 
-  // The prune and the focus used to rank separately, and only the focus capped the volume list at
-  // `MAX_WATCHLIST_SYMBOLS`: a seed member ranked past it kept its volume tier in the prune and
-  // lost it in the focus, where it fell behind a seed member with no volume rank at all.
-  it('ranks a volume member past the list bound the same way in the prune and the focus', async () => {
+  it('keeps the volume tier of a member ranked past the list bound', async () => {
     const env = { DB: store.database }
     const volume = Array.from({ length: MAX_WATCHLIST_SYMBOLS + 1 }, (_, index) => symbolAt(index))
     const deepVolume = volume.at(-1)!
@@ -157,10 +150,10 @@ describe('the maintained watchlist', () => {
       volume,
     ))
 
-    await expect(readInternalWatchlistFocus(env, 1)).resolves.toEqual([deepVolume])
+    await expect(rankedSymbols(env, 1)).resolves.toEqual([deepVolume])
     // An addition runs the prune in the same batch; it ranks the same way and drops nothing.
     await ensureInternalWatchlistSymbols(env, ['MSFT'], 'owner')
-    await expect(readInternalWatchlistFocus(env, 2)).resolves.toEqual(['MSFT', deepVolume])
+    await expect(rankedSymbols(env, 2)).resolves.toEqual(['MSFT', deepVolume])
   })
 
   it('prunes only the maintained list and does not repopulate an explicit deletion', async () => {
@@ -183,7 +176,7 @@ describe('the maintained watchlist', () => {
 
     await removeInternalWatchlistSymbols(env, [symbols[0]!])
     await ensureInternalWatchlistSymbols(env, ['ZZZD'], 'owner')
-    await expect(readInternalWatchlistFocus(env, MAX_WATCHLIST_SYMBOLS))
+    await expect(rankedSymbols(env, MAX_WATCHLIST_SYMBOLS))
       .resolves.toEqual(expect.not.arrayContaining([symbols[0]!]))
     expect(await readInternalWatchlist(env)).toHaveLength(MAX_WATCHLIST_SYMBOLS)
   })
@@ -402,7 +395,7 @@ describe("a member agent's remembered names", () => {
     expect(items).toHaveLength(MAX_WATCHLIST_SYMBOLS)
     expect(items.some((item) => item.symbol === 'ZZZA')).toBe(true)
     expect(items.filter((item) => item.origin === 'visitor-search')).toHaveLength(MAX_WATCHLIST_SYMBOLS - 3)
-    await expect(readInternalWatchlistFocus(env, 3)).resolves.toEqual(['ZZZA', 'ZZZB', 'ZZZC'])
+    await expect(rankedSymbols(env, 3)).resolves.toEqual(['ZZZA', 'ZZZB', 'ZZZC'])
   })
 })
 
@@ -427,8 +420,6 @@ describe('delisted names', () => {
       .symbols
     expect(published).toContain('BE')
     expect(published).not.toContain('ATVI')
-    // Signed-in owner focus excludes the same delisted name so owner and public views match.
-    await expect(readInternalWatchlistFocus(env)).resolves.toEqual(['BE'])
     // Still on the maintained list -- excluded from readers, not deleted from the record.
     expect((await readInternalWatchlist(env)).map((item) => item.symbol)).toContain('ATVI')
   })

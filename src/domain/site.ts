@@ -13,7 +13,7 @@ export const SITE_NAME = WORDMARK.join('')
 /** The one-sentence description the document head and link previews carry. */
 export const SITE_DESCRIPTION = 'Public options intelligence and market research with guarded order placement through your own brokerage credentials.'
 /** Accessible description for the site-wide share card (`public/og-card.png`). */
-export const SITE_OG_IMAGE_ALT = 'spicytrade: options IV, catalysts, daily briefs, and a guarded MCP server for tastytrade.'
+export const SITE_OG_IMAGE_ALT = 'spicytrade: catalysts, SEC filings, daily briefs, and a guarded MCP server for tastytrade.'
 /** Where the MCP surface is served, on this origin and no other. */
 export const MCP_PATH = '/mcp'
 export const MCP_ENDPOINT = `${SITE_ORIGIN}${MCP_PATH}`

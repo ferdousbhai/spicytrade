@@ -18,6 +18,15 @@ import { extractJwtSubjectUnverified, linkBrokerSubject } from './broker-subject
 import { randomBase64Url, sha256Base64Url } from './digest'
 import { type AppEnv } from './env'
 import { MAX_OAUTH_REGISTRATION_BYTES, oauthPreflightResponse } from './oauth-registration'
+import {
+  decodeBase64Url,
+  encodeBase64Url,
+  HKDF_SALT,
+  openArtifact,
+  readCookie,
+  sealArtifact,
+  shortDigest,
+} from './sealed-artifact'
 import { readBoundSecret, readStoredSecret } from './secrets'
 import { createNonce, secureDocument } from './security-headers'
 import { readMemberEntitlement } from './stripe-billing'
@@ -87,18 +96,12 @@ const MAX_CLIENT_STATE_LENGTH = 2048
 /** Minimum master secret length (matches `MIN_AUTH_SECRET_LENGTH` in `auth.ts`). */
 const MIN_MASTER_SECRET_LENGTH = 32
 
-const HKDF_SALT = 'spicytrade:tastytrade-oauth:v1'
-const AES_GCM_IV_BYTES = 12
-const SHORT_DIGEST_BYTES = 16
-
 const CLIENT_PREFIX = 'st_cid.'
 const CLIENT_SECRET_PREFIX = 'st_cs.'
 const COOKIE_PREFIX = 'st_ck.'
 const TX_PREFIX = 'st_tx.'
 const CODE_PREFIX = 'st_code.'
 const REFRESH_PREFIX = 'st_rt.'
-
-type ArtifactPurpose = 'client' | 'cookie' | 'tx' | 'state' | 'code' | 'refresh'
 
 const TokenAuthMethodSchema = z.enum(['none', 'client_secret_basic', 'client_secret_post'])
 type TokenAuthMethod = z.infer<typeof TokenAuthMethodSchema>
@@ -168,47 +171,6 @@ function isValidRedirectUri(value: string): boolean {
   return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol)
 }
 
-function encodeBase64Url(bytes: Uint8Array): string {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
-}
-
-function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> | undefined {
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) return undefined
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (value.length % 4)) % 4)
-  try {
-    const binary = atob(padded)
-    const bytes = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
-    return bytes
-  } catch {
-    return undefined
-  }
-}
-
-async function shortDigest(value: string): Promise<string> {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return encodeBase64Url(new Uint8Array(hash, 0, SHORT_DIGEST_BYTES))
-}
-
-async function deriveAesKey(masterSecret: string, purpose: ArtifactPurpose): Promise<CryptoKey> {
-  const encoder = new TextEncoder()
-  const baseKey = await crypto.subtle.importKey('raw', encoder.encode(masterSecret), 'HKDF', false, ['deriveKey'])
-  return crypto.subtle.deriveKey(
-    {
-      hash: 'SHA-256',
-      info: encoder.encode(purpose),
-      name: 'HKDF',
-      salt: encoder.encode(HKDF_SALT),
-    },
-    baseKey,
-    { length: 256, name: 'AES-GCM' },
-    false,
-    ['encrypt', 'decrypt'],
-  )
-}
-
 async function deriveClientSecretKey(masterSecret: string): Promise<CryptoKey> {
   const encoder = new TextEncoder()
   const baseKey = await crypto.subtle.importKey('raw', encoder.encode(masterSecret), 'HKDF', false, ['deriveKey'])
@@ -245,54 +207,7 @@ async function verifyClientSecret(masterSecret: string, clientId: string, presen
   return crypto.subtle.verify('HMAC', key, mac, new TextEncoder().encode(clientId))
 }
 
-async function sealArtifact(
-  masterSecret: string,
-  purpose: ArtifactPurpose,
-  prefix: string,
-  payload: Record<string, string | number | string[] | undefined>,
-): Promise<string> {
-  const encoder = new TextEncoder()
-  const key = await deriveAesKey(masterSecret, purpose)
-  const iv = crypto.getRandomValues(new Uint8Array(AES_GCM_IV_BYTES))
-  const encrypted = await crypto.subtle.encrypt(
-    { additionalData: encoder.encode(purpose), iv, name: 'AES-GCM' },
-    key,
-    encoder.encode(JSON.stringify(payload)),
-  )
-  const packed = new Uint8Array(iv.length + encrypted.byteLength)
-  packed.set(iv, 0)
-  packed.set(new Uint8Array(encrypted), iv.length)
-  return `${prefix}${encodeBase64Url(packed)}`
-}
-
-async function openArtifact<T>(
-  masterSecret: string,
-  purpose: ArtifactPurpose,
-  prefix: string,
-  token: string,
-  schema: z.ZodType<T>,
-): Promise<T | undefined> {
-  if (!token.startsWith(prefix)) return undefined
-  const packed = decodeBase64Url(token.slice(prefix.length))
-  if (!packed || packed.length <= AES_GCM_IV_BYTES + 16) return undefined
-  const iv = packed.subarray(0, AES_GCM_IV_BYTES)
-  const ciphertext = packed.subarray(AES_GCM_IV_BYTES)
-  const encoder = new TextEncoder()
-  try {
-    const key = await deriveAesKey(masterSecret, purpose)
-    const decrypted = await crypto.subtle.decrypt(
-      { additionalData: encoder.encode(purpose), iv, name: 'AES-GCM' },
-      key,
-      ciphertext,
-    )
-    const parsedJson: unknown = JSON.parse(new TextDecoder().decode(decrypted))
-    return schema.safeParse(parsedJson).data
-  } catch {
-    return undefined
-  }
-}
-
-type BridgeConfig = {
+export type BridgeConfig = {
   masterSecret: string
   origin: string
   resource: string
@@ -301,7 +216,7 @@ type BridgeConfig = {
   tastytradeRedirectUri: string
 }
 
-function readBridgeConfig(env: AppEnv): BridgeConfig | undefined {
+export function readBridgeConfig(env: AppEnv): BridgeConfig | undefined {
   if (!env.TASTYTRADE_OAUTH_CLIENT_SECRET) {
     console.error('TastytradeOAuthBridgeUnconfigured', 'TASTYTRADE_OAUTH_CLIENT_SECRET')
     return undefined
@@ -343,18 +258,6 @@ function oauthError(error: string, description: string, status = 400): Response 
   return oauthJson({ error, error_description: description }, status)
 }
 
-function readCookie(request: Request, name: string): string | undefined {
-  const header = request.headers.get('cookie')
-  if (!header) return undefined
-  for (const part of header.split(';')) {
-    const trimmed = part.trim()
-    const eq = trimmed.indexOf('=')
-    if (eq < 0) continue
-    if (trimmed.slice(0, eq) === name) return trimmed.slice(eq + 1)
-  }
-  return undefined
-}
-
 function setCsrfCookieHeader(nonce: string): string {
   const maxAgeSeconds = Math.floor(CONSENT_TTL_MS / 1_000)
   return `${CSRF_COOKIE_NAME}=${nonce}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`
@@ -387,7 +290,7 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function htmlPage(
+export function htmlPage(
   title: string,
   bodyHtml: string,
   status = 200,

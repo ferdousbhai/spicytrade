@@ -9,13 +9,13 @@ import {
   formatMarketMetric,
   formatMarketPrice,
   formatSignedMarketMetric,
-  MARKET_STATE_LABELS,
 } from '../domain/display-format'
 import { frontExpectedMove, thirtyDayExpectedMove } from '../domain/expected-move'
 import { issuerName } from '../domain/issuer-name'
-import { fiftyTwoWeekPosition, volatilityVerdict, type PublicTicker, type VolatilityVerdict } from '../domain/market'
+import { fiftyTwoWeekPosition, volatilityVerdict, type QuotedTicker, type VolatilityVerdict } from '../domain/market'
 import type { SymbolPageData } from '../domain/public-page'
 import { latestThesisCheckIn, THESIS_STATUS_LABELS, THESIS_UPDATE_LABELS } from '../domain/thesis'
+import { useMemberQuote } from '../data/member-quotes'
 import { Disclaimer } from './disclaimer'
 import { AgentDdKit } from './agent-dd-kit'
 import { DdWorkbenchPanels } from './dd-workbench-panels'
@@ -43,15 +43,14 @@ function Instant({ at, sameDay }: { at: string; sameDay?: string }) {
 
 /**
  * Volatility, liquidity, and fundamental readings beyond the headline figures already shown in
- * the hero bar. A reading the provider did not report is left out rather than printed as a zero
- * or a dash a crawler would index as a value.
+ * the hero bar. A reading the provider did not report is left out rather than printed as a zero.
  */
 function readings(
-  ticker: PublicTicker,
-  syncedDay: string,
+  ticker: QuotedTicker,
+  today: string,
   includeRange: boolean,
 ): Array<[label: string, value: string]> {
-  const frontMove = frontExpectedMove(ticker, syncedDay)
+  const frontMove = frontExpectedMove(ticker, today)
   const thirtyDayMove = thirtyDayExpectedMove(ticker)
   const rows: Array<[string, string | undefined]> = [
     ['Implied volatility', ticker.ivIndex === undefined ? undefined : percent(ticker.ivIndex)],
@@ -72,8 +71,6 @@ function readings(
     ['Share volume', ticker.volume === undefined ? undefined : compact.format(ticker.volume)],
     ['Market cap', ticker.marketCap === undefined ? undefined : `$${compact.format(ticker.marketCap)}`],
     ['52-week range', includeRange && ticker.yearLow !== undefined && ticker.yearHigh !== undefined ? `${formatMarketPrice(ticker.yearLow)}–${formatMarketPrice(ticker.yearHigh)}` : undefined],
-    ['Lendability', ticker.lendability],
-    ['Next earnings', ticker.earningsDate ? formatCalendarDay(ticker.earningsDate) : undefined],
   ]
   return rows.flatMap(([label, value]) => (value === undefined ? [] : [[label, value]]))
 }
@@ -125,35 +122,13 @@ function SymbolSegments({ filled, tone }: { filled: number; tone: 'cheap' | 'fai
   )
 }
 
-/**
- * One symbol's server-rendered page (`/options/$symbol`): what the stored public snapshot holds
- * for it and the dated events already on its calendar. It
- * shows stored state only and says so where the calendar is empty -- an empty calendar here is
- * not a search that found nothing, because this page never runs one.
- */
-export function SymbolPage({ page }: { page: SymbolPageData }) {
-  const { catalysts, ticker } = page
-  const theses = page.theses ?? []
-  const watching = page.watching ?? null
-  const evidence = page.evidence ?? []
-  const activeThesis = theses.find((thesis) => thesis.status === 'active')
-  const priorTheses = theses.filter((thesis) => thesis.status !== 'active')
-  const name = issuerName(ticker.name)
-  const syncedDay = page.syncedAt.slice(0, 10)
-  const expectedMovePct = frontExpectedMove(ticker, syncedDay)?.percent
-    ?? thirtyDayExpectedMove(ticker)?.impliedPercent
+function QuoteHero({ ticker }: { ticker: QuotedTicker }) {
   const verdict = volatilityVerdict(ticker)
   const rangePos = fiftyTwoWeekPosition(ticker)
   const roundedChangePercent = Math.round(ticker.changePercent * 100) / 100
   const dayTone = roundedChangePercent > 0 ? 'up' : roundedChangePercent < 0 ? 'down' : 'flat'
-  const syncedInstant = new Date(page.syncedAt)
   const showHeroRange = rangePos !== undefined && ticker.yearLow !== undefined && ticker.yearHigh !== undefined
-  const readingEntries = readings(ticker, syncedDay, !showHeroRange)
-  // Compute how many 3-col slots remain on the last row so the final metric spans cleanly with zero grey void.
-  const totalSlots = readingEntries.reduce((sum, [, value]) => sum + (value.length > 22 ? 2 : 1), 0)
-  const remainder = totalSlots % 3
-
-  const hero = (
+  return (
     <div className="symbol-hero-metrics">
       <div className="symbol-hero-price">
         <span className="symbol-hero-label">Price</span>
@@ -206,11 +181,62 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
       </div>
     </div>
   )
+}
+
+function QuoteReadings({ ticker, today }: { ticker: QuotedTicker; today: string }) {
+  const readingEntries = readings(ticker, today, fiftyTwoWeekPosition(ticker) === undefined)
+  // Compute how many 3-col slots remain on the last row so the final metric spans cleanly with zero grey void.
+  const totalSlots = readingEntries.reduce((sum, [, value]) => sum + (value.length > 22 ? 2 : 1), 0)
+  const remainder = totalSlots % 3
+  return (
+    <section aria-labelledby="symbol-readings-title" className="symbol-card">
+      <div className="symbol-card-head">
+        <h2 id="symbol-readings-title">Price and volatility</h2>
+        <p className="public-page-meta">
+          {'Quote '}<Instant at={ticker.updatedAt} sameDay={today} />
+          {ticker.metricsUpdatedAt ? <>{' · IV '}<Instant at={ticker.metricsUpdatedAt} sameDay={today} /></> : null}
+        </p>
+      </div>
+      <dl className="public-readings symbol-readings-grid">
+        {readingEntries.map(([label, value], index) => {
+          const isLast = index === readingEntries.length - 1
+          const baseSpan = value.length > 22 ? 2 : 1
+          const span = isLast && remainder !== 0 ? Math.min(3, baseSpan + (3 - remainder)) : baseSpan
+          return (
+            <div data-span={span > 1 ? String(span) : undefined} key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          )
+        })}
+      </dl>
+    </section>
+  )
+}
+
+/**
+ * One symbol's server-rendered page (`/options/$symbol`): its research, theses, and the dated
+ * events already on its calendar. It shows stored state only and says so where the calendar is
+ * empty -- an empty calendar here is not a search that found nothing, because this page never
+ * runs one. Prices appear only for a reader with a tastytrade login in this browser.
+ */
+export function SymbolPage({ page }: { page: SymbolPageData }) {
+  const { catalysts } = page
+  const ticker = useMemberQuote(page.ticker)
+  const theses = page.theses ?? []
+  const watching = page.watching ?? null
+  const evidence = page.evidence ?? []
+  const activeThesis = theses.find((thesis) => thesis.status === 'active')
+  const priorTheses = theses.filter((thesis) => thesis.status !== 'active')
+  const name = issuerName(ticker.name)
+  const today = page.readAt.slice(0, 10)
+  const expectedMovePct = frontExpectedMove(ticker, today)?.percent
+    ?? thirtyDayExpectedMove(ticker)?.impliedPercent
 
   return (
     <SitePage
       activeNav="watch"
-      hero={hero}
+      hero={ticker.price === undefined ? undefined : <QuoteHero ticker={ticker} />}
       intro={name}
       layout="wide"
       title={`${ticker.symbol} options`}
@@ -307,38 +333,14 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
             </section>
           )}
           <DdWorkbenchPanels initialResearch={page.research} symbol={ticker.symbol} />
-          <section aria-labelledby="symbol-readings-title" className="symbol-card">
-            <div className="symbol-card-head">
-              <h2 id="symbol-readings-title">Price and volatility</h2>
-              <p className="public-page-meta">
-                {`${formatCalendarDay(syncedDay)} · ${MARKET_STATE_LABELS[page.marketState]}`}
-                {' · Quote '}<Instant at={ticker.updatedAt} sameDay={syncedDay} />
-                {ticker.metricsUpdatedAt ? <>{' · IV '}<Instant at={ticker.metricsUpdatedAt} sameDay={syncedDay} /></> : null}
-                {page.syncedAt !== ticker.updatedAt ? <>{' · Snapshot '}<Instant at={page.syncedAt} sameDay={syncedDay} /></> : null}
-              </p>
-            </div>
-            <dl className="public-readings symbol-readings-grid">
-              {readingEntries.map(([label, value], index) => {
-                const isLast = index === readingEntries.length - 1
-                const baseSpan = value.length > 22 ? 2 : 1
-                const span = isLast && remainder !== 0 ? Math.min(3, baseSpan + (3 - remainder)) : baseSpan
-                return (
-                  <div data-span={span > 1 ? String(span) : undefined} key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                )
-              })}
-            </dl>
-            <p className="symbol-live-link">Delayed snapshot; <Link to="/watch">open live watchlist</Link>.</p>
-          </section>
+          {ticker.price !== undefined && <QuoteReadings ticker={ticker} today={today} />}
           <section aria-labelledby="symbol-catalysts-title" className="symbol-card">
             <h2 id="symbol-catalysts-title">Upcoming catalysts</h2>
             {catalysts.length
               ? (
                 <ol className="public-catalysts runway">
                   {catalysts.map((catalyst, index) => (
-                    <CatalystRow catalyst={catalyst} index={index} key={catalyst.id} now={syncedInstant} />
+                    <CatalystRow catalyst={catalyst} index={index} key={catalyst.id} now={new Date(page.readAt)} />
                   ))}
                 </ol>
               )
@@ -351,7 +353,7 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
           />
         </div>
         <div className="symbol-studio-aside">
-          {ticker.price > 0 && (
+          {ticker.price !== undefined && ticker.price > 0 && (
             <StructureExplorer expectedMovePct={expectedMovePct} price={ticker.price} symbol={ticker.symbol} />
           )}
           <AgentDdKit

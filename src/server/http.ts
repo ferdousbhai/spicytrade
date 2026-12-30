@@ -6,7 +6,6 @@ import { hasStoragePurge, STORAGE_PURGE_COOKIE, STORAGE_PURGE_GENERATION } from 
 import { errorName, toError } from '../domain/failure'
 import {
   hasSessionCookie,
-  isOwnerEmail,
   type AuthenticatedIdentity,
 } from './auth-constants'
 import { type AppEnv } from './env'
@@ -28,17 +27,6 @@ export function jsonNoStore(value: JsonValue, init: ResponseInit = {}): Response
 export function matchesIfNoneMatch(request: Request, etag: string): boolean {
   const tags = (request.headers.get('If-None-Match') ?? '').split(',').map((part) => part.trim())
   return tags.includes(etag) || tags.includes('*')
-}
-
-/** Owner snapshot: never CDN-cached, but ETag lets a sitting tab 304 instead of re-downloading. */
-export function jsonPrivateRevalidate(request: Request, value: JsonValue, etag: string): Response {
-  const headers = new Headers()
-  headers.set('Cache-Control', 'private, no-cache')
-  headers.set('ETag', etag)
-  headers.set('X-Content-Type-Options', 'nosniff')
-  headers.set(SPICE_DEPLOYMENT_ID_HEADER, SPICE_DEPLOYMENT_ID)
-  if (matchesIfNoneMatch(request, etag)) return new Response(null, { headers, status: 304 })
-  return Response.json(value, { headers })
 }
 
 /**
@@ -101,7 +89,7 @@ export function jsonPublic(value: JsonValue, init: ResponseInit = {}, cacheContr
   return Response.json(value, { ...init, headers })
 }
 
-type IdentityReader = (request: Request, env: AppEnv) => Promise<AuthenticatedIdentity | null>
+export type IdentityReader = (request: Request, env: AppEnv) => Promise<AuthenticatedIdentity | null>
 type AuthenticationResult = { identity: AuthenticatedIdentity } | { response: Response }
 
 export async function authenticateRequest(
@@ -125,23 +113,4 @@ export async function authenticateRequest(
     }
   }
   return { identity }
-}
-
-/**
- * The owner-only gate for a cookie-authenticated route: a signed-in identity whose email is the
- * owner's. It guards the owner's market snapshot (`/api/snapshot`, whose `?live=1` rebuilds from
- * the broker on this Worker's own credential). No owner-only route writes, so it has no write mode;
- * a write route goes through `authenticateRequest(..., true)`, which holds it to its own origin.
- */
-export async function authorizePersonalRequest(
-  request: Request,
-  env: AppEnv,
-  readIdentity: IdentityReader = readSessionIdentity,
-): Promise<Response | undefined> {
-  const authenticated = await authenticateRequest(request, env, false, readIdentity)
-  if ('response' in authenticated) return authenticated.response
-  if (!isOwnerEmail(authenticated.identity.email)) {
-    return jsonNoStore({ error: 'Owner access required' }, { status: 403 })
-  }
-  return undefined
 }

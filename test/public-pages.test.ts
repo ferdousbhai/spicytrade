@@ -6,7 +6,7 @@ import { readBriefArchive, readBriefPage, readSymbolPage, readSymbolPageSymbols,
 import { sitemapResponse } from '../src/server/sitemap'
 import { syncThesesFromBrief } from '../src/server/thesis-store'
 import { type AppEnv } from '../src/server/env'
-import { persistTastytradeMarketSnapshot } from '../src/server/tastytrade-market-store'
+import { instrumentCatalogFromPayload, persistInstrumentCatalog, unresolvedInstrumentCatalogItem } from '../src/server/instrument-catalog'
 import { unsupportedDatabase } from './fake-d1'
 import { dailyBriefFixture } from './fixtures/market'
 import { migrationStore, type SqliteD1Store } from './sqlite-d1'
@@ -14,7 +14,6 @@ import { migrationStore, type SqliteD1Store } from './sqlite-d1'
 const { id: _id, publishedAt: _publishedAt, ...submission } = dailyBriefFixture
 const OBSERVED_AT = new Date('2026-08-13T13:31:00.000Z')
 const NOW = new Date('2026-08-13T15:00:00.000Z')
-const quote = (symbol: string) => ({ previousClose: 200, price: 204.5, providerUpdatedAt: OBSERVED_AT.toISOString(), symbol })
 
 let store: SqliteD1Store
 /** Every statement the code under test prepared, so a read path can be held to reads. */
@@ -27,14 +26,16 @@ function publishUniverse(symbols: readonly string[]): void {
   ).run(JSON.stringify({ symbols }), OBSERVED_AT.toISOString())
 }
 
-/** NVDA and BRK/B are listed and quoted; ZZZQ is listed with no quote; TSLA is quoted but unlisted. */
+/** NVDA and BRK/B are listed and resolved; ZZZQ is listed but unresolved; TSLA is resolved but unlisted. */
 async function seedMarket(): Promise<void> {
   publishUniverse(['BRK/B', 'NVDA', 'ZZZQ'])
-  await persistTastytradeMarketSnapshot(
-    { DB: store.database },
-    { metrics: [], quotes: [quote('NVDA'), quote('BRK/B'), quote('TSLA')] },
-    OBSERVED_AT,
-  )
+  const resolved = ['NVDA', 'BRK/B', 'TSLA']
+  await persistInstrumentCatalog({ DB: store.database }, [
+    ...instrumentCatalogFromPayload(resolved.map((symbol) => ({
+      active: true, description: `${symbol} Inc.`, 'instrument-type': 'Equity', symbol,
+    })), resolved),
+    unresolvedInstrumentCatalogItem('ZZZQ'),
+  ])
   await persistResearchCatalysts({ DB: store.database }, 'gemini', [{
     confidence: 'estimated',
     date: '2026-09-22',
@@ -82,8 +83,8 @@ describe('symbol page read', () => {
     await publishDailyBrief(store.database, submission, new Date('2026-08-13T13:35:00.000Z'))
 
     const page = await readSymbolPage(env, 'NVDA', NOW)
-    expect(page?.ticker).toMatchObject({ change: 4.5, price: 204.5, symbol: 'NVDA' })
-    expect(page?.syncedAt).toBe(OBSERVED_AT.toISOString())
+    expect(page?.ticker).toEqual({ name: 'NVDA Inc.', symbol: 'NVDA' })
+    expect(page?.readAt).toBe(NOW.toISOString())
     expect(page?.catalysts.map((catalyst) => catalyst.id)).toEqual(['gemini:NVDA:investor-event:2026-09-22'])
     expect(page?.catalysts[0]?.description).toBe('Management presents the roadmap.')
     expect(page).not.toHaveProperty('recommendation')
@@ -95,9 +96,9 @@ describe('symbol page read', () => {
 
   it('answers null for a symbol the public snapshot does not show', async () => {
     await seedMarket()
-    // Quoted in the store, but not on the published list: the store holding it is not the page existing.
+    // In the catalog, but not on the published list: the store holding it is not the page existing.
     await expect(readSymbolPage(env, 'TSLA', NOW)).resolves.toBeNull()
-    // Listed, but the store has no quote: the snapshot leaves it out, so there is no page.
+    // Listed, but the catalog could not resolve it: the snapshot leaves it out, so there is no page.
     await expect(readSymbolPage(env, 'ZZZQ', NOW)).resolves.toBeNull()
     await expect(readSymbolPage(env, 'not a symbol', NOW)).rejects.toThrow()
   })
@@ -136,7 +137,7 @@ describe('brief page reads', () => {
       recommendations: [
         ...submission.recommendations,
         { direction: 'neutral', symbol: 'TSLA', thesis: 'Unlisted.', trade: 'TSLA 300c' },
-        { direction: 'bearish', symbol: 'ZZZQ', thesis: 'Unquoted.', trade: 'ZZZQ 5p' },
+        { direction: 'bearish', symbol: 'ZZZQ', thesis: 'Unresolved.', trade: 'ZZZQ 5p' },
       ],
       reviewed: [{ decision: 'pass', reason: 'Too far, too fast.', symbol: 'BRK/B' }, { decision: 'pass', reason: 'Unlisted.', symbol: 'TSLA' }],
     }, new Date('2026-08-13T13:35:00.000Z'))
@@ -172,12 +173,12 @@ describe('sitemap', () => {
     await seedMarket()
     await publishDailyBrief(store.database, { ...submission, marketDate: '2026-08-12' }, new Date('2026-08-12T13:35:00.000Z'))
     const latestBrief = await publishDailyBrief(store.database, submission, new Date('2026-08-13T13:35:00.000Z'))
-    await syncThesesFromBrief(store.database, latestBrief, NOW)
+    await syncThesesFromBrief(store.database, latestBrief, async () => [])
 
     await expect(readSymbolPageSymbols(env)).resolves.toEqual(['BRK/B', 'NVDA'])
     const thesisPage = await readThesisPage(env, 'nvda-2026-08-13', NOW)
     expect(thesisPage?.thesis.symbol).toBe('NVDA')
-    expect(thesisPage?.ticker?.price).toBe(204.5)
+    expect(thesisPage?.hasSymbolPage).toBe(true)
 
     const response = await sitemapResponse(env)
     expect(response.status).toBe(200)
@@ -211,7 +212,7 @@ describe('sitemap', () => {
     expect(unready.headers.get('Cache-Control')).toBe('no-store')
     expect(await unready.text()).not.toContain('<urlset')
 
-    // A universe with nothing quoted is a cold store, likewise not an empty symbol list.
+    // A universe with nothing resolved is a cold store, likewise not an empty symbol list.
     publishUniverse(['NVDA'])
     expect((await sitemapResponse(env)).status).toBe(503)
 

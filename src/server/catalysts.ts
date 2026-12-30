@@ -142,11 +142,6 @@ export function catalystsFromMarketMetrics(metrics: readonly JsonObject[], now =
   })
 }
 
-export function earningsDateFromMetric(metric: JsonObject | undefined, now = new Date()): string | null {
-  const earnings = earningsRecord(metric)
-  return upcomingEarningsDate(earnings, marketDate(now)) ?? null
-}
-
 /**
  * Every row its producer still reports, which is the source every reader selects from.
  *

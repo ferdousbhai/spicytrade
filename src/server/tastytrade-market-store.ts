@@ -1,293 +1,13 @@
 import { z } from 'zod'
 
-import { type IvTermStructure, MarketStateSchema, type MarketSnapshot } from '../domain/market'
-import { chunked } from '../domain/chunked'
+import { MarketStateSchema, type MarketSnapshot } from '../domain/market'
 import { errorName, toError } from '../domain/failure'
 import { type AppEnv } from './env'
-import { d1InListChunks, d1RowPlaceholders, rowsPerD1Statement } from './d1-limits'
-import { CallerVisibleError } from './caller-visible-error'
 import { ConfigurationError } from './secrets'
 
-const METRIC_BOUND_PARAMETERS_PER_ROW = 16
-const QUOTE_BOUND_PARAMETERS_PER_ROW = 8
-const METRIC_ROWS_PER_STATEMENT = rowsPerD1Statement(METRIC_BOUND_PARAMETERS_PER_ROW)
-const QUOTE_ROWS_PER_STATEMENT = rowsPerD1Statement(QUOTE_BOUND_PARAMETERS_PER_ROW)
-
-export type TastytradeMarketMetricRecord = {
-  earningsDate: string | null
-  historicalVolatility30Day?: number
-  ivHistoricalVolatility30DayDifference?: number
-  ivIndex?: number
-  ivIndex5DayChange?: number
-  ivPercentile?: number
-  ivRank?: number
-  ivTermStructure?: IvTermStructure
-  liquidity?: number
-  marketCap?: number
-  /** tastytrade's own instant for these readings; absent only on rows stored before it was kept. */
-  providerUpdatedAt?: string
-  symbol: string
-}
-
-export type TastytradeMarketQuoteRecord = {
-  previousClose: number
-  price: number
-  providerUpdatedAt: string
-  symbol: string
-  volume?: number
-  yearHigh?: number
-  yearLow?: number
-}
-
-export type TastytradeMarketRecords = {
-  metrics: readonly TastytradeMarketMetricRecord[]
-  quotes: readonly TastytradeMarketQuoteRecord[]
-}
-
 /**
- * Persist normalized tastytrade responses into separate metric and quote source
- * tables. The UI Ticker is a read model only; neither table stores mixed facts.
- */
-export async function persistTastytradeMarketSnapshot(
-  env: AppEnv,
-  records: TastytradeMarketRecords,
-  observedAt = new Date(),
-): Promise<void> {
-  if (!env.DB) throw new CallerVisibleError('TastytradeMarketStore:unavailable')
-  if (!records.metrics.length && !records.quotes.length) return
-  const timestamp = observedAt.toISOString()
-  const statements: D1PreparedStatement[] = []
-  for (const chunk of chunked(records.metrics, METRIC_ROWS_PER_STATEMENT)) {
-    statements.push(env.DB.prepare(
-        `INSERT INTO tastytrade_market_metrics (
-          symbol, iv_index_percent, iv_rank_percent, iv_percentile_percent,
-          iv_index_5_day_change_points, historical_volatility_30_day_percent,
-          iv_hv_30_day_difference_points, front_expiration, front_iv_percent,
-          back_expiration, back_iv_percent, liquidity_rating, market_cap,
-          earnings_date, provider_updated_at, observed_at
-        ) VALUES ${chunk.map(() => d1RowPlaceholders(METRIC_BOUND_PARAMETERS_PER_ROW)).join(', ')}
-        ON CONFLICT(symbol) DO UPDATE SET
-          iv_index_percent = excluded.iv_index_percent,
-          iv_rank_percent = excluded.iv_rank_percent,
-          iv_percentile_percent = excluded.iv_percentile_percent,
-          iv_index_5_day_change_points = excluded.iv_index_5_day_change_points,
-          historical_volatility_30_day_percent = excluded.historical_volatility_30_day_percent,
-          iv_hv_30_day_difference_points = excluded.iv_hv_30_day_difference_points,
-          front_expiration = excluded.front_expiration,
-          front_iv_percent = excluded.front_iv_percent,
-          back_expiration = excluded.back_expiration,
-          back_iv_percent = excluded.back_iv_percent,
-          liquidity_rating = excluded.liquidity_rating,
-          market_cap = excluded.market_cap,
-          earnings_date = excluded.earnings_date,
-          provider_updated_at = excluded.provider_updated_at,
-          observed_at = excluded.observed_at`,
-      ).bind(...chunk.flatMap((metric) => {
-        const term = metric.ivTermStructure
-        return [metric.symbol, metric.ivIndex ?? null, metric.ivRank ?? null, metric.ivPercentile ?? null,
-        metric.ivIndex5DayChange ?? null, metric.historicalVolatility30Day ?? null,
-        metric.ivHistoricalVolatility30DayDifference ?? null,
-        term?.frontExpiration ?? null, term?.frontIv ?? null,
-        term?.backExpiration ?? null, term?.backIv ?? null,
-        metric.liquidity ?? null, metric.marketCap ?? null, metric.earningsDate,
-        metric.providerUpdatedAt ?? null, timestamp]
-      })))
-  }
-  for (const chunk of chunked(records.quotes, QUOTE_ROWS_PER_STATEMENT)) {
-    statements.push(env.DB.prepare(
-        `INSERT INTO tastytrade_market_quotes (
-          symbol, price, previous_close, volume, year_low, year_high,
-          provider_updated_at, observed_at
-        ) VALUES ${chunk.map(() => d1RowPlaceholders(QUOTE_BOUND_PARAMETERS_PER_ROW)).join(', ')}
-        ON CONFLICT(symbol) DO UPDATE SET
-          price = excluded.price,
-          previous_close = excluded.previous_close,
-          volume = excluded.volume,
-          year_low = excluded.year_low,
-          year_high = excluded.year_high,
-          provider_updated_at = excluded.provider_updated_at,
-          observed_at = excluded.observed_at`,
-      ).bind(...chunk.flatMap((quote) => [
-        quote.symbol, quote.price, quote.previousClose, quote.volume ?? null,
-        quote.yearLow ?? null, quote.yearHigh ?? null, quote.providerUpdatedAt, timestamp,
-      ])))
-  }
-  await env.DB.batch(statements)
-}
-
-const StoredMetricRowSchema = z.object({
-  symbol: z.string(),
-  iv_index_percent: z.number().nullable(),
-  iv_rank_percent: z.number().nullable(),
-  iv_percentile_percent: z.number().nullable(),
-  iv_index_5_day_change_points: z.number().nullable(),
-  historical_volatility_30_day_percent: z.number().nullable(),
-  iv_hv_30_day_difference_points: z.number().nullable(),
-  front_expiration: z.string().nullable(),
-  front_iv_percent: z.number().nullable(),
-  back_expiration: z.string().nullable(),
-  back_iv_percent: z.number().nullable(),
-  liquidity_rating: z.number().nullable(),
-  market_cap: z.number().nullable(),
-  earnings_date: z.string().nullable(),
-  provider_updated_at: z.string().nullable(),
-  observed_at: z.string(),
-})
-
-const StoredQuoteRowSchema = z.object({
-  symbol: z.string(),
-  price: z.number(),
-  // The move is computed against this, so a zero or negative close has no honest move to
-  // report; the table's CHECK already refuses one, and a row that somehow carries it is skipped
-  // and counted rather than shown as unchanged.
-  previous_close: z.number().positive(),
-  volume: z.number().nullable(),
-  year_low: z.number().nullable(),
-  year_high: z.number().nullable(),
-  provider_updated_at: z.string(),
-  observed_at: z.string(),
-})
-
-function storedMetricRecord(row: z.infer<typeof StoredMetricRowSchema>): TastytradeMarketMetricRecord {
-  const term = row.front_expiration !== null && row.front_iv_percent !== null
-    && row.back_expiration !== null && row.back_iv_percent !== null
-    ? {
-      backExpiration: row.back_expiration,
-      backIv: row.back_iv_percent,
-      frontExpiration: row.front_expiration,
-      frontIv: row.front_iv_percent,
-    }
-    : undefined
-  return {
-    earningsDate: row.earnings_date,
-    historicalVolatility30Day: row.historical_volatility_30_day_percent ?? undefined,
-    ivHistoricalVolatility30DayDifference: row.iv_hv_30_day_difference_points ?? undefined,
-    ivIndex: row.iv_index_percent ?? undefined,
-    ivIndex5DayChange: row.iv_index_5_day_change_points ?? undefined,
-    ivPercentile: row.iv_percentile_percent ?? undefined,
-    ivRank: row.iv_rank_percent ?? undefined,
-    ivTermStructure: term,
-    liquidity: row.liquidity_rating ?? undefined,
-    marketCap: row.market_cap ?? undefined,
-    providerUpdatedAt: row.provider_updated_at ?? undefined,
-    symbol: row.symbol,
-  }
-}
-
-type StoredMarketRecords = {
-  /**
-   * The newest reading in the set: when the store was last written for these symbols. This,
-   * not the oldest, says whether the provider has been asked lately — a symbol the provider
-   * stopped answering for keeps its old row, and must not make the whole set look unrefreshed.
-   */
-  latestObservedAt?: string
-  metrics: Map<string, TastytradeMarketMetricRecord>
-  /** The oldest reading in the set, which is what bounds how stale the snapshot is. */
-  observedAt?: string
-  quotes: Map<string, TastytradeMarketQuoteRecord>
-}
-
-const STORED_METRIC_COLUMNS = `symbol, iv_index_percent, iv_rank_percent, iv_percentile_percent,
-  iv_index_5_day_change_points, historical_volatility_30_day_percent,
-  iv_hv_30_day_difference_points, front_expiration, front_iv_percent,
-  back_expiration, back_iv_percent, liquidity_rating, market_cap,
-  earnings_date, provider_updated_at, observed_at`
-
-const STORED_QUOTE_COLUMNS = `symbol, price, previous_close, volume, year_low, year_high,
-  provider_updated_at, observed_at`
-
-/**
- * Read back what `persistTastytradeMarketSnapshot` wrote. A row that no longer parses is
- * skipped rather than fatal: the caller decides whether the remaining coverage is enough,
- * and one poisoned row must not deny every visitor a snapshot. The skip is counted in the log.
- */
-export async function readStoredMarketRecords(
-  env: AppEnv,
-  symbols: readonly string[],
-): Promise<StoredMarketRecords> {
-  if (!env.DB) throw new CallerVisibleError('TastytradeMarketStore:unavailable')
-  const metrics = new Map<string, TastytradeMarketMetricRecord>()
-  const quotes = new Map<string, TastytradeMarketQuoteRecord>()
-  const chunks = d1InListChunks(symbols)
-  if (!chunks.length) return { metrics, quotes }
-  let observedAt: string | undefined
-  let latestObservedAt: string | undefined
-  let skipped = 0
-  const observe = (value: string): void => {
-    if (observedAt === undefined || value < observedAt) observedAt = value
-    if (latestObservedAt === undefined || value > latestObservedAt) latestObservedAt = value
-  }
-  const statements: D1PreparedStatement[] = []
-  for (const chunk of chunks) {
-    const placeholders = d1RowPlaceholders(chunk.length)
-    statements.push(
-      env.DB.prepare(`SELECT ${STORED_METRIC_COLUMNS} FROM tastytrade_market_metrics WHERE symbol IN ${placeholders}`).bind(...chunk),
-      env.DB.prepare(`SELECT ${STORED_QUOTE_COLUMNS} FROM tastytrade_market_quotes WHERE symbol IN ${placeholders}`).bind(...chunk),
-    )
-  }
-  const results = await env.DB.batch(statements)
-  for (let index = 0; index < results.length; index += 2) {
-    const metricResult = results[index]!
-    const quoteResult = results[index + 1]!
-    for (const result of metricResult.results) {
-      const row = StoredMetricRowSchema.safeParse(result)
-      if (!row.success) {
-        skipped += 1
-        continue
-      }
-      metrics.set(row.data.symbol, storedMetricRecord(row.data))
-      observe(row.data.observed_at)
-    }
-    for (const result of quoteResult.results) {
-      const row = StoredQuoteRowSchema.safeParse(result)
-      if (!row.success) {
-        skipped += 1
-        continue
-      }
-      quotes.set(row.data.symbol, {
-        previousClose: row.data.previous_close,
-        price: row.data.price,
-        providerUpdatedAt: row.data.provider_updated_at,
-        symbol: row.data.symbol,
-        volume: row.data.volume ?? undefined,
-        yearHigh: row.data.year_high ?? undefined,
-        yearLow: row.data.year_low ?? undefined,
-      })
-      observe(row.data.observed_at)
-    }
-  }
-  if (skipped) console.warn('MarketStoreRowsSkipped', skipped)
-  return { latestObservedAt, metrics, observedAt, quotes }
-}
-
-/** Valid stored quote symbols without scanning the metrics table, for symbol-page link checks. */
-export async function readStoredQuotedSymbols(
-  env: AppEnv,
-  symbols: readonly string[],
-): Promise<Set<string>> {
-  if (!env.DB) throw new CallerVisibleError('TastytradeMarketStore:unavailable')
-  const quoted = new Set<string>()
-  const chunks = d1InListChunks(symbols)
-  if (!chunks.length) return quoted
-  const statements = chunks.map((chunk) =>
-    env.DB!.prepare(`SELECT ${STORED_QUOTE_COLUMNS} FROM tastytrade_market_quotes WHERE symbol IN ${d1RowPlaceholders(chunk.length)}`)
-      .bind(...chunk))
-  const results = statements.length === 1
-    ? [await statements[0]!.all()]
-    : await env.DB.batch(statements)
-  for (const batchResult of results) {
-    for (const result of batchResult.results) {
-      const row = StoredQuoteRowSchema.safeParse(result)
-      if (row.success) quoted.add(row.data.symbol)
-    }
-  }
-  return quoted
-}
-
-/**
- * The lease id a per-symbol lookup claims under. Unlike the single public-snapshot lease, the
- * key here is reader-supplied text, so these rows are the ones that accumulate and the prefix
- * is what a sweep recognises them by.
+ * The lease id a per-symbol lookup claims under. The key is reader-supplied text, so these rows
+ * accumulate, and the prefix is what a sweep recognises them by.
  */
 export const SYMBOL_REFRESH_LEASE_PREFIX = 'symbol:'
 
@@ -314,13 +34,11 @@ export async function sweepExpiredSymbolRefreshLeases(env: AppEnv, now = new Dat
 export async function claimMarketRefresh(
   env: AppEnv,
   leaseMs: number,
-  now = new Date(),
-  id = 'public-snapshot',
+  now: Date,
+  id: string,
 ): Promise<boolean> {
-  // The lease is an optimization, so it fails open. A store that cannot answer must not be
-  // able to deny every visitor a snapshot: losing the claim means "serve what you have", and
-  // with nothing stored that ends in a 502. The cost of guessing wrong is one extra provider
-  // refresh; the cost of failing closed is the whole public page.
+  // The lease is an optimization, so it fails open. A store that cannot answer must not be able
+  // to deny every search: the cost of guessing wrong is one extra provider lookup.
   if (!env.DB) return true
   const nowIso = now.toISOString()
   const claimedUntil = new Date(now.getTime() + leaseMs).toISOString()
@@ -344,8 +62,8 @@ export async function renewMarketRefresh(
   env: AppEnv,
   leaseMs: number,
   claimedAt: Date,
-  now = new Date(),
-  id = 'public-snapshot',
+  now: Date,
+  id: string,
 ): Promise<boolean> {
   if (!env.DB) return true
   const result = await env.DB.prepare(
@@ -371,8 +89,6 @@ export async function releaseMarketRefresh(
   env: AppEnv,
   leaseMs: number,
   claimedAt: Date,
-  // Required: the public-snapshot claim is never released, so a default could only free it by
-  // accident.
   id: string,
 ): Promise<void> {
   if (!env.DB) return

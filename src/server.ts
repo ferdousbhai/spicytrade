@@ -87,16 +87,12 @@ export default {
   },
   scheduled(controller: ScheduledController, env: AppEnv, context: ExecutionContext) {
     const scheduledAt = new Date(controller.scheduledTime)
-    // The year chart is decoration over live prices, so a failed refresh leaves the last good
-    // series in place rather than failing the tick. Record the degraded run without logging
-    // symbols or provider content.
+    // A failed refresh leaves the previous list and dates in place rather than failing the tick.
     context.waitUntil(import('./server/scheduled-jobs')
-      .then(({ refreshYearCandles, yearCandleRefreshEvent }) => (
-        refreshYearCandles(env, scheduledAt).then(yearCandleRefreshEvent)
-      ))
+      .then(({ refreshDailyMarket }) => refreshDailyMarket(env, scheduledAt))
       .then((event) => console.info(JSON.stringify(event)))
       .catch((cause: unknown) => console.error(
-        'YearCandleRefreshFailed',
+        'DailyMarketRefreshFailed',
         errorName(toError(cause)),
       )))
     // Each sweep below logs how many rows it dropped, or the error name it failed with.

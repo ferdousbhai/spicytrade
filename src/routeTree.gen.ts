@@ -28,6 +28,7 @@ import { Route as AppWatchRouteImport } from './routes/_app.watch'
 import { Route as ApiAgentLoginsRouteImport } from './routes/api.agent-logins'
 import { Route as ApiFavoritesRouteImport } from './routes/api.favorites'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
+import { Route as ApiMarketQuotesRouteImport } from './routes/api.market-quotes'
 import { Route as ApiMcpTokensRouteImport } from './routes/api.mcp-tokens'
 import { Route as ApiOauthAppsRouteImport } from './routes/api.oauth-apps'
 import { Route as ApiPublicCatalystRefreshRouteImport } from './routes/api.public-catalyst-refresh'
@@ -38,8 +39,6 @@ import { Route as ApiPublicSymbolDdRefreshRouteImport } from './routes/api.publi
 import { Route as ApiPublicSymbolEvidenceRouteImport } from './routes/api.public-symbol-evidence'
 import { Route as ApiPublicSymbolSearchRouteImport } from './routes/api.public-symbol-search'
 import { Route as ApiPublicThesesRouteImport } from './routes/api.public-theses'
-import { Route as ApiPublicYearCandlesRouteImport } from './routes/api.public-year-candles'
-import { Route as ApiSnapshotRouteImport } from './routes/api.snapshot'
 import { Route as ApiStreamRouteImport } from './routes/api.stream'
 import { Route as ApiSymbolEvidenceRouteImport } from './routes/api.symbol-evidence'
 import { Route as ApiViewerRouteImport } from './routes/api.viewer'
@@ -61,6 +60,7 @@ import { Route as ApiStripeWebhookRouteImport } from './routes/api.stripe.webhoo
 import { Route as ApiBrokersTastytradeCallbackRouteImport } from './routes/api.brokers.tastytrade.callback'
 import { Route as ApiBrokersTastytradeExchangeRouteImport } from './routes/api.brokers.tastytrade.exchange'
 import { Route as ApiBrokersTastytradeTokenRouteImport } from './routes/api.brokers.tastytrade.token'
+import { Route as ApiBrokersTastytradeWebRouteImport } from './routes/api.brokers.tastytrade.web'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -156,6 +156,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMarketQuotesRoute = ApiMarketQuotesRouteImport.update({
+  id: '/api/market-quotes',
+  path: '/api/market-quotes',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMcpTokensRoute = ApiMcpTokensRouteImport.update({
   id: '/api/mcp-tokens',
   path: '/api/mcp-tokens',
@@ -206,16 +211,6 @@ const ApiPublicSymbolSearchRoute = ApiPublicSymbolSearchRouteImport.update({
 const ApiPublicThesesRoute = ApiPublicThesesRouteImport.update({
   id: '/api/public-theses',
   path: '/api/public-theses',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiPublicYearCandlesRoute = ApiPublicYearCandlesRouteImport.update({
-  id: '/api/public-year-candles',
-  path: '/api/public-year-candles',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSnapshotRoute = ApiSnapshotRouteImport.update({
-  id: '/api/snapshot',
-  path: '/api/snapshot',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiStreamRoute = ApiStreamRouteImport.update({
@@ -326,6 +321,11 @@ const ApiBrokersTastytradeTokenRoute =
     path: '/api/brokers/tastytrade/token',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiBrokersTastytradeWebRoute = ApiBrokersTastytradeWebRouteImport.update({
+  id: '/api/brokers/tastytrade/web',
+  path: '/api/brokers/tastytrade/web',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -346,6 +346,7 @@ export interface FileRoutesByFullPath {
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/market-quotes': typeof ApiMarketQuotesRoute
   '/api/mcp-tokens': typeof ApiMcpTokensRoute
   '/api/oauth-apps': typeof ApiOauthAppsRoute
   '/api/public-catalyst-refresh': typeof ApiPublicCatalystRefreshRoute
@@ -356,8 +357,6 @@ export interface FileRoutesByFullPath {
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
-  '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
-  '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
@@ -379,6 +378,7 @@ export interface FileRoutesByFullPath {
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
+  '/api/brokers/tastytrade/web': typeof ApiBrokersTastytradeWebRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -398,6 +398,7 @@ export interface FileRoutesByTo {
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/market-quotes': typeof ApiMarketQuotesRoute
   '/api/mcp-tokens': typeof ApiMcpTokensRoute
   '/api/oauth-apps': typeof ApiOauthAppsRoute
   '/api/public-catalyst-refresh': typeof ApiPublicCatalystRefreshRoute
@@ -408,8 +409,6 @@ export interface FileRoutesByTo {
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
-  '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
-  '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
@@ -431,6 +430,7 @@ export interface FileRoutesByTo {
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
+  '/api/brokers/tastytrade/web': typeof ApiBrokersTastytradeWebRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -453,6 +453,7 @@ export interface FileRoutesById {
   '/api/agent-logins': typeof ApiAgentLoginsRouteWithChildren
   '/api/favorites': typeof ApiFavoritesRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/market-quotes': typeof ApiMarketQuotesRoute
   '/api/mcp-tokens': typeof ApiMcpTokensRoute
   '/api/oauth-apps': typeof ApiOauthAppsRoute
   '/api/public-catalyst-refresh': typeof ApiPublicCatalystRefreshRoute
@@ -463,8 +464,6 @@ export interface FileRoutesById {
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
-  '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
-  '/api/snapshot': typeof ApiSnapshotRoute
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
@@ -486,6 +485,7 @@ export interface FileRoutesById {
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
+  '/api/brokers/tastytrade/web': typeof ApiBrokersTastytradeWebRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -508,6 +508,7 @@ export interface FileRouteTypes {
     | '/api/agent-logins'
     | '/api/favorites'
     | '/api/health'
+    | '/api/market-quotes'
     | '/api/mcp-tokens'
     | '/api/oauth-apps'
     | '/api/public-catalyst-refresh'
@@ -518,8 +519,6 @@ export interface FileRouteTypes {
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
-    | '/api/public-year-candles'
-    | '/api/snapshot'
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
@@ -541,6 +540,7 @@ export interface FileRouteTypes {
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
+    | '/api/brokers/tastytrade/web'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -560,6 +560,7 @@ export interface FileRouteTypes {
     | '/api/agent-logins'
     | '/api/favorites'
     | '/api/health'
+    | '/api/market-quotes'
     | '/api/mcp-tokens'
     | '/api/oauth-apps'
     | '/api/public-catalyst-refresh'
@@ -570,8 +571,6 @@ export interface FileRouteTypes {
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
-    | '/api/public-year-candles'
-    | '/api/snapshot'
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
@@ -593,6 +592,7 @@ export interface FileRouteTypes {
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
+    | '/api/brokers/tastytrade/web'
   id:
     | '__root__'
     | '/'
@@ -614,6 +614,7 @@ export interface FileRouteTypes {
     | '/api/agent-logins'
     | '/api/favorites'
     | '/api/health'
+    | '/api/market-quotes'
     | '/api/mcp-tokens'
     | '/api/oauth-apps'
     | '/api/public-catalyst-refresh'
@@ -624,8 +625,6 @@ export interface FileRouteTypes {
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
-    | '/api/public-year-candles'
-    | '/api/snapshot'
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
@@ -647,6 +646,7 @@ export interface FileRouteTypes {
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
+    | '/api/brokers/tastytrade/web'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -665,6 +665,7 @@ export interface RootRouteChildren {
   ApiAgentLoginsRoute: typeof ApiAgentLoginsRouteWithChildren
   ApiFavoritesRoute: typeof ApiFavoritesRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiMarketQuotesRoute: typeof ApiMarketQuotesRoute
   ApiMcpTokensRoute: typeof ApiMcpTokensRoute
   ApiOauthAppsRoute: typeof ApiOauthAppsRoute
   ApiPublicCatalystRefreshRoute: typeof ApiPublicCatalystRefreshRoute
@@ -675,8 +676,6 @@ export interface RootRouteChildren {
   ApiPublicSymbolEvidenceRoute: typeof ApiPublicSymbolEvidenceRoute
   ApiPublicSymbolSearchRoute: typeof ApiPublicSymbolSearchRoute
   ApiPublicThesesRoute: typeof ApiPublicThesesRoute
-  ApiPublicYearCandlesRoute: typeof ApiPublicYearCandlesRoute
-  ApiSnapshotRoute: typeof ApiSnapshotRoute
   ApiStreamRoute: typeof ApiStreamRoute
   ApiSymbolEvidenceRoute: typeof ApiSymbolEvidenceRoute
   ApiViewerRoute: typeof ApiViewerRoute
@@ -695,6 +694,7 @@ export interface RootRouteChildren {
   ApiBrokersTastytradeCallbackRoute: typeof ApiBrokersTastytradeCallbackRoute
   ApiBrokersTastytradeExchangeRoute: typeof ApiBrokersTastytradeExchangeRoute
   ApiBrokersTastytradeTokenRoute: typeof ApiBrokersTastytradeTokenRoute
+  ApiBrokersTastytradeWebRoute: typeof ApiBrokersTastytradeWebRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -832,6 +832,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/market-quotes': {
+      id: '/api/market-quotes'
+      path: '/api/market-quotes'
+      fullPath: '/api/market-quotes'
+      preLoaderRoute: typeof ApiMarketQuotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mcp-tokens': {
       id: '/api/mcp-tokens'
       path: '/api/mcp-tokens'
@@ -900,20 +907,6 @@ declare module '@tanstack/react-router' {
       path: '/api/public-theses'
       fullPath: '/api/public-theses'
       preLoaderRoute: typeof ApiPublicThesesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public-year-candles': {
-      id: '/api/public-year-candles'
-      path: '/api/public-year-candles'
-      fullPath: '/api/public-year-candles'
-      preLoaderRoute: typeof ApiPublicYearCandlesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/snapshot': {
-      id: '/api/snapshot'
-      path: '/api/snapshot'
-      fullPath: '/api/snapshot'
-      preLoaderRoute: typeof ApiSnapshotRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/stream': {
@@ -1063,6 +1056,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBrokersTastytradeTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/brokers/tastytrade/web': {
+      id: '/api/brokers/tastytrade/web'
+      path: '/api/brokers/tastytrade/web'
+      fullPath: '/api/brokers/tastytrade/web'
+      preLoaderRoute: typeof ApiBrokersTastytradeWebRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1124,6 +1124,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAgentLoginsRoute: ApiAgentLoginsRouteWithChildren,
   ApiFavoritesRoute: ApiFavoritesRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ApiMarketQuotesRoute: ApiMarketQuotesRoute,
   ApiMcpTokensRoute: ApiMcpTokensRoute,
   ApiOauthAppsRoute: ApiOauthAppsRoute,
   ApiPublicCatalystRefreshRoute: ApiPublicCatalystRefreshRoute,
@@ -1134,8 +1135,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSymbolEvidenceRoute: ApiPublicSymbolEvidenceRoute,
   ApiPublicSymbolSearchRoute: ApiPublicSymbolSearchRoute,
   ApiPublicThesesRoute: ApiPublicThesesRoute,
-  ApiPublicYearCandlesRoute: ApiPublicYearCandlesRoute,
-  ApiSnapshotRoute: ApiSnapshotRoute,
   ApiStreamRoute: ApiStreamRoute,
   ApiSymbolEvidenceRoute: ApiSymbolEvidenceRoute,
   ApiViewerRoute: ApiViewerRoute,
@@ -1154,6 +1153,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBrokersTastytradeCallbackRoute: ApiBrokersTastytradeCallbackRoute,
   ApiBrokersTastytradeExchangeRoute: ApiBrokersTastytradeExchangeRoute,
   ApiBrokersTastytradeTokenRoute: ApiBrokersTastytradeTokenRoute,
+  ApiBrokersTastytradeWebRoute: ApiBrokersTastytradeWebRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

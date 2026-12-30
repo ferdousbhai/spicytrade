@@ -10,9 +10,9 @@ export { publicPageHead }
 
 export function symbolPageHead(ticker: Pick<PublicTicker, 'name' | 'symbol'>) {
   return publicPageHead({
-    description: `${issuerName(ticker.name)} (${ticker.symbol}) options: IV rank, IV percentile, implied and historical volatility, liquidity, and upcoming catalysts on ${SITE_NAME}.`,
+    description: `${issuerName(ticker.name)} (${ticker.symbol}) options research: upcoming catalysts, SEC filings and financials, short interest, insider trades, and any ${SITE_NAME} thesis.`,
     path: symbolPagePath(ticker.symbol),
-    title: `${ticker.symbol} options: IV rank, implied volatility and catalysts`,
+    title: `${ticker.symbol} options research: catalysts, filings and financials`,
   })
 }
 

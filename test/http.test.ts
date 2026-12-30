@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   authenticateRequest,
-  authorizePersonalRequest,
   finalizeDocumentResponse,
-  jsonPrivateRevalidate,
   jsonPublic,
 } from '../src/server/http'
 import { SPICE_DEPLOYMENT_ID_HEADER } from '../src/domain/deployment'
@@ -67,51 +65,15 @@ describe('document response', () => {
   })
 })
 
-describe('private snapshot revalidation', () => {
-  it('answers 304 when the owner already holds the current observation', async () => {
-    const etag = 'W/"2026-09-18T15:49:52.243Z"'
-    const matched = jsonPrivateRevalidate(
-      new Request('https://spice.test/api/snapshot', { headers: { 'If-None-Match': etag } }),
-      { ok: true },
-      etag,
-    )
-    expect(matched.status).toBe(304)
-    expect(matched.headers.get('etag')).toBe(etag)
-    expect(matched.headers.get('cache-control')).toBe('private, no-cache')
-    expect(await matched.text()).toBe('')
-    const fresh = jsonPrivateRevalidate(new Request('https://spice.test/api/snapshot'), { ok: true }, etag)
-    expect(fresh.status).toBe(200)
-    await expect(fresh.json()).resolves.toEqual({ ok: true })
-  })
-})
-
 describe('personal API authorization', () => {
   it('reports runtime authentication failure as temporary unavailability', async () => {
     // A session cookie is what reaches the runtime at all; without one the answer is a plain 401.
-    const response = await authorizePersonalRequest(new Request('https://spice.test/api/snapshot', {
+    const answer = await authenticateRequest(new Request('https://spice.test/api/favorites', {
       headers: { cookie: '__Secure-better-auth.session_token=abc' },
     }), {})
+    const response = 'response' in answer ? answer.response : undefined
     expect(response?.status).toBe(503)
     await expect(response?.json()).resolves.toEqual({ error: 'Authentication is temporarily unavailable' })
-  })
-
-  it('rejects an authenticated non-owner from owner-only personal routes', async () => {
-    const response = await authorizePersonalRequest(
-      new Request('https://spice.test/api/snapshot'),
-      {},
-      async () => ({ email: 'member@example.com', id: 'member-1', name: 'Member' }),
-    )
-    expect(response?.status).toBe(403)
-    await expect(response?.json()).resolves.toEqual({ error: 'Owner access required' })
-  })
-
-  it('accepts only the exact owner identity on personal routes', async () => {
-    const response = await authorizePersonalRequest(
-      new Request('https://spice.test/api/snapshot'),
-      {},
-      async () => ({ email: 'ferdousbd@gmail.com', id: 'owner-1', name: 'Owner' }),
-    )
-    expect(response).toBeUndefined()
   })
 
   it('allows a signed-in member only through the same-origin authenticated boundary', async () => {

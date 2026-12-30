@@ -71,10 +71,21 @@ export const ThesisUpdateSchema = z.strictObject({
   note: z.string().min(1).max(BRIEF_ENVELOPE.thesis),
   recordedAt: z.string().min(1),
   sourceBriefId: z.string().min(1).nullable(),
-  spyPrice: z.number().finite().positive().nullable(),
   thesisId: ThesisSlugSchema,
   trade: z.string().min(1).max(BRIEF_ENVELOPE.trade).nullable(),
-  underlyingPrice: z.number().finite().positive().nullable(),
+})
+
+/**
+ * How the underlying has moved since the thesis opened, as of the last review that recorded it.
+ * Percentages only: the price levels behind them are market data this site may not republish, so
+ * they stay in the store.
+ */
+export const ThesisScoreSchema = z.strictObject({
+  asOf: IsoDateSchema,
+  /** Raw move of the underlying since entry, not adjusted for the thesis's direction. */
+  movePercent: z.number().finite(),
+  /** Move in the thesis's favour beyond SPY's over the same window; null without both SPY prices. */
+  vsSpyPercent: z.number().finite().nullable(),
 })
 
 export const ThesisSchema = z.strictObject({
@@ -84,10 +95,6 @@ export const ThesisSchema = z.strictObject({
   closedDate: IsoDateSchema.nullable(),
   closeReason: z.string().min(1).max(BRIEF_ENVELOPE.thesis).nullable(),
   direction: z.enum(THESIS_DIRECTIONS),
-  entryPrice: z.number().finite().positive().nullable(),
-  entrySpyPrice: z.number().finite().positive().nullable(),
-  exitPrice: z.number().finite().positive().nullable(),
-  exitSpyPrice: z.number().finite().positive().nullable(),
   horizon: z.string().min(1).max(BRIEF_ENVELOPE.horizon).nullable(),
   id: ThesisSlugSchema,
   killSwitch: z.string().min(1).max(BRIEF_ENVELOPE.killSwitch).nullable(),
@@ -104,6 +111,7 @@ export const ThesisSchema = z.strictObject({
 })
 
 export const ThesisWithUpdatesSchema = ThesisSchema.extend({
+  score: ThesisScoreSchema.nullable(),
   updates: z.array(ThesisUpdateSchema),
 })
 
@@ -131,76 +139,57 @@ export type ThesisUpdateKind = z.infer<typeof ThesisUpdateSchema>['kind']
 export type ThesisUpdate = z.infer<typeof ThesisUpdateSchema>
 export type Thesis = z.infer<typeof ThesisSchema>
 export type ThesisWithUpdates = z.infer<typeof ThesisWithUpdatesSchema>
+export type ThesisScore = z.infer<typeof ThesisScoreSchema>
 export type WatchingSetup = z.infer<typeof WatchingSetupSchema>
 export type PublicThesesResponse = z.infer<typeof PublicThesesResponseSchema>
 
-export type ThesisScoreboard = {
-  /** Underlying price move aligned with thesis direction (`+` = thesis working). */
-  directionalMovePercent?: number
-  entryPrice?: number
-  /** Underlying move minus SPY move over the same window (sign-adjusted for bearish theses). */
-  excessVsSpyPercent?: number
-  holdingDays?: number
-  referencePrice?: number
-  spyMovePercent?: number
-  tone: 'up' | 'down' | 'flat'
-  /** Raw stock move from `entryPrice` to `referencePrice`. */
-  underlyingMovePercent?: number
+/**
+ * Score a thesis from the prices recorded at its entry and at a later review. A missing or
+ * unusable price yields no score rather than a zero one.
+ */
+export function thesisScore(
+  direction: Thesis['direction'],
+  entry: { price: number | null; spyPrice: number | null },
+  reference: { date: string; price: number | null; spyPrice: number | null },
+): ThesisScore | null {
+  if (entry.price === null || reference.price === null) return null
+  const move = percentMove(entry.price, reference.price)
+  const spyMove = entry.spyPrice === null || reference.spyPrice === null
+    ? null
+    : percentMove(entry.spyPrice, reference.spyPrice)
+  const sign = direction === 'bearish' ? -1 : 1
+  return {
+    asOf: reference.date,
+    movePercent: roundPercent(move),
+    vsSpyPercent: spyMove === null ? null : roundPercent(sign * (move - spyMove)),
+  }
 }
 
-/**
- * Pure thesis performance scorecard from entry price to live price (while active) or exit price
- * (once closed/expired), benchmarked against SPY over the exact same window. Missing entry or
- * reference prices remain omitted rather than coerced to zero.
- */
-export function thesisScoreboard(
-  thesis: Pick<Thesis, 'closedDate' | 'direction' | 'entryPrice' | 'entrySpyPrice' | 'exitPrice' | 'exitSpyPrice' | 'openedDate' | 'status'>,
-  livePrice?: number,
-  liveSpyPrice?: number,
+function percentMove(from: number, to: number): number {
+  return ((to - from) / from) * 100
+}
+
+/** Two decimals, with a negative zero normalized so it can never print as a loss. */
+function roundPercent(value: number): number {
+  return Math.round(value * 100) / 100 + 0
+}
+
+/** Whether the move so far favours the thesis: up when it is working, down when it is not. */
+export function thesisTone(thesis: Pick<ThesisWithUpdates, 'direction' | 'score'>): 'up' | 'down' | 'flat' {
+  const move = (thesis.score?.movePercent ?? 0) * (thesis.direction === 'bearish' ? -1 : 1)
+  // Anything that would print as 0.0% is flat, so a colour never claims a move the number does not.
+  if (Math.abs(move) < 0.05) return 'flat'
+  return move > 0 ? 'up' : 'down'
+}
+
+/** Whole days from open to close, or to `asOfDate` while the thesis is still active. */
+export function thesisHoldingDays(
+  thesis: Pick<Thesis, 'closedDate' | 'openedDate'>,
   asOfDate?: string,
-): ThesisScoreboard {
-  const referencePrice = thesis.status === 'active'
-    ? (livePrice !== undefined && Number.isFinite(livePrice) && livePrice > 0 ? livePrice : undefined)
-    : (thesis.exitPrice ?? undefined)
-  const referenceSpyPrice = thesis.status === 'active'
-    ? (liveSpyPrice !== undefined && Number.isFinite(liveSpyPrice) && liveSpyPrice > 0 ? liveSpyPrice : undefined)
-    : (thesis.exitSpyPrice ?? undefined)
-
-  const entryPrice = thesis.entryPrice ?? undefined
-  const underlyingMovePercent = entryPrice !== undefined && referencePrice !== undefined
-    ? ((referencePrice - entryPrice) / entryPrice) * 100
-    : undefined
-  const spyMovePercent = thesis.entrySpyPrice !== null && referenceSpyPrice !== undefined
-    ? ((referenceSpyPrice - thesis.entrySpyPrice) / thesis.entrySpyPrice) * 100
-    : undefined
-  const directionalMovePercent = underlyingMovePercent === undefined
-    ? undefined
-    : thesis.direction === 'bearish'
-      ? -underlyingMovePercent
-      : underlyingMovePercent
-  const excessVsSpyPercent = directionalMovePercent !== undefined && spyMovePercent !== undefined
-    ? directionalMovePercent - (thesis.direction === 'bearish' ? -spyMovePercent : spyMovePercent)
-    : undefined
-
+): number | undefined {
   const endDate = thesis.closedDate ?? asOfDate
-  const rawDays = endDate ? calendarDaysBetween(thesis.openedDate, endDate) : undefined
-  const holdingDays = rawDays !== undefined && rawDays >= 0 ? rawDays : undefined
-
-  const tone: ThesisScoreboard['tone'] = directionalMovePercent === undefined || Math.abs(directionalMovePercent) < 0.05
-    ? 'flat'
-    : directionalMovePercent > 0
-      ? 'up'
-      : 'down'
-
-  const scoreboard: ThesisScoreboard = { tone }
-  if (directionalMovePercent !== undefined) scoreboard.directionalMovePercent = directionalMovePercent
-  if (entryPrice !== undefined) scoreboard.entryPrice = entryPrice
-  if (excessVsSpyPercent !== undefined) scoreboard.excessVsSpyPercent = excessVsSpyPercent
-  if (holdingDays !== undefined) scoreboard.holdingDays = holdingDays
-  if (referencePrice !== undefined) scoreboard.referencePrice = referencePrice
-  if (spyMovePercent !== undefined) scoreboard.spyMovePercent = spyMovePercent
-  if (underlyingMovePercent !== undefined) scoreboard.underlyingMovePercent = underlyingMovePercent
-  return scoreboard
+  const days = endDate ? calendarDaysBetween(thesis.openedDate, endDate) : undefined
+  return days !== undefined && days >= 0 ? days : undefined
 }
 
 /**

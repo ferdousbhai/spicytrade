@@ -21,9 +21,11 @@ scripts and custom lint rules.
 
 - Public, authenticated member, and owner are three separate audiences, not three rungs. Account
   identity, account-derived data, provider watchlist provenance, brokerage state, tokens, and
-  mutations are never public. Live quotes are relayed from the Worker's own market-data feed to
-  any same-origin browser and stay in memory, never stored.
-- Access uses two independent gates. Public market and research reads need no account. Signing in
+  mutations are never public. No public surface carries a tastytrade quote, volatility figure, or
+  a price level derived from one: tastytrade licenses its data to the customer who asks for it.
+  A member's quotes are read on that member's login, relayed only to that member, and stay in
+  memory, never stored.
+- Access uses two independent gates. Public research reads need no account. Signing in
   adds that member's favorites, agent tokens, and research writes. A broker credential *presented
   on the request* (never a membership level) unlocks live quotes, volatility, chains, Greeks,
   account reads, and placement, and only for the customer that credential resolves to: tastytrade
@@ -34,9 +36,14 @@ scripts and custom lint rules.
   cannot work without one does not get added. It stays in the member's OS keyring, and the local
   `spicytrade` CLI exchanges it for a short-lived access token (cached in the keyring until near
   expiry) and attaches only that token per request, so no credential sits in agent configs or
-  environment variables the agent's shell could read. The Worker keeps its own broker credential
-  for **market data only**, reachable from a single line behind a non-account-path check; an
-  account path either carries a caller credential or throws, and must never fall back.
+  environment variables the agent's shell could read. The one other place a login may live is the
+  member's own browser: Connect tastytrade on the site requests the `read` scope alone and keeps
+  the refresh token AEAD-encrypted in an HttpOnly cookie bound to the user id
+  (`src/server/tastytrade-web-connection.ts`); it serves quotes to that browser and must never
+  reach an account or order path. The Worker keeps its own broker credential for instrument
+  names, the trading session, and earnings dates, behind an exact GET allowlist; a quote, chain,
+  quote-token, or account path either carries a caller credential or throws, and must never fall
+  back.
 - Every account read and cancellation goes through a `BrokerAdapter`, selected from the presented
   credential against a registry that fails closed on an unknown id. Provider JSON, REST paths, and
   field names never cross that boundary; readers above it speak only the domain broker types.

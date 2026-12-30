@@ -8,12 +8,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BriefArchivePage, BriefPage } from '../src/components/brief-page'
 import { briefArchiveHead, briefPageHead, publicPageHead, symbolPageHead } from '../src/components/public-page-head'
 import { SymbolPage } from '../src/components/symbol-page'
-import { PublicTickerSchema } from '../src/domain/market'
 import { type SymbolPageData } from '../src/domain/public-page'
 import { Route as RootRoute } from '../src/routes/__root'
-import { dailyBriefFixture, marketSnapshotFixture } from './fixtures/market'
+import { ThesisPage } from '../src/components/thesis-page'
+import { quoteCollection } from '../src/data/member-quotes'
+import { TASTYTRADE_CONNECTED_COOKIE } from '../src/domain/tastytrade-connection'
+import { type ThesisWithUpdates } from '../src/domain/thesis'
+import { dailyBriefFixture, marketSnapshotFixture, memberQuotesFixture } from './fixtures/market'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  document.cookie = `${TASTYTRADE_CONNECTED_COOKIE}=; Max-Age=0`
+  if (quoteCollection.size) quoteCollection.delete([...quoteCollection.keys()])
+})
+
+/** A browser holding a tastytrade login, with NVDA already quoted on it. */
+function connectMember(): void {
+  document.cookie = `${TASTYTRADE_CONNECTED_COOKIE}=1`
+  const quote = memberQuotesFixture().find(({ symbol }) => symbol === 'NVDA')!
+  quoteCollection.insert(quote)
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ quotes: [quote] })))
+}
 
 /**
  * The real tree would pull in every API route, so the page renders under a bare root beside
@@ -37,7 +52,7 @@ async function renderPage(page: ReactElement): Promise<HTMLElement> {
 const hrefs = (container: HTMLElement) => [...container.querySelectorAll('a')].map((link) => link.getAttribute('href'))
 
 const HOSTILE = '<script>alert(1)</script>'
-const nvda = PublicTickerSchema.parse(marketSnapshotFixture().tickers.find((ticker) => ticker.symbol === 'NVDA'))
+const nvda = marketSnapshotFixture().tickers.find((ticker) => ticker.symbol === 'NVDA')!
 
 const symbolPage: SymbolPageData = {
   catalysts: [{
@@ -52,27 +67,32 @@ const symbolPage: SymbolPageData = {
     title: 'Investor <b>day</b>',
     updatedAt: '2026-08-13T13:31:00.000Z',
   }],
-  marketState: 'closed',
-  syncedAt: '2026-08-13T13:31:00.000Z',
+  readAt: '2026-08-13T13:31:00.000Z',
   ticker: { ...nvda, name: 'NVIDIA <i>Corporation</i> - Common Stock' },
 }
 
 describe('symbol page', () => {
-  it('prints the public readings and the stored calendar as text', async () => {
+  it('shows a public reader the calendar and no price, volatility or payoff of any kind', async () => {
     const container = await renderPage(createElement(SymbolPage, { page: symbolPage }))
     const text = container.textContent ?? ''
     expect(container.querySelector('h1')?.textContent).toBe('NVDA options')
-    expect(text).toContain('Market closed')
-    expect(text).toContain('IV rank72')
-    expect(text).toContain('IV percentile81')
-    expect(text).toContain('Price$191.68')
-    expect(text).toContain('Payoff calculator')
-    expect(text).toContain('preview_order')
+    expect(text).not.toMatch(/IV rank|IV percentile|Payoff calculator|52-week/)
+    expect(container.querySelector('.symbol-hero-metrics')).toBeNull()
     expect(text).toContain('Sep 22, 2026 · investor day · estimated · Pre-market')
     expect(text).toContain('Not financial advice.')
     expect(hrefs(container)).toEqual(expect.arrayContaining([
       '/watch', '/briefs', '/disclosures', 'https://glama.ai/mcp/connectors/trade.spicy/mcp', 'https://investor.nvidia.com/events/default.aspx',
     ]))
+  })
+
+  it('adds a connected member\'s own quote and the payoff calculator priced from it', async () => {
+    connectMember()
+    const text = (await renderPage(createElement(SymbolPage, { page: symbolPage }))).textContent ?? ''
+    expect(text).toContain('IV rank72')
+    expect(text).toContain('IV percentile81')
+    expect(text).toContain('Price$191.68')
+    expect(text).toContain('Payoff calculator')
+    expect(text).toContain('preview_order')
   })
 
   it('keeps provider and model text as text, never markup', async () => {
@@ -85,12 +105,41 @@ describe('symbol page', () => {
     expect(container.querySelector('.brief-card')).toBeNull()
   })
 
-  it('says a reading was not reported by leaving it out, and that an empty calendar is not a search', async () => {
-    const { ivRank: _ivRank, ivPercentile: _ivPercentile, ...unranked } = symbolPage.ticker
-    const container = await renderPage(createElement(SymbolPage, { page: { ...symbolPage, catalysts: [], ticker: unranked } }))
-    const text = container.textContent ?? ''
-    expect(text).not.toContain('IV rank')
-    expect(text).toContain('None on file; this page does not run a search.')
+  it('says that an empty calendar is not a search', async () => {
+    const container = await renderPage(createElement(SymbolPage, { page: { ...symbolPage, catalysts: [] } }))
+    expect(container.textContent).toContain('None on file; this page does not run a search.')
+  })
+})
+
+describe('thesis page', () => {
+  const thesis: ThesisWithUpdates = {
+    authorKind: 'house', byline: null, closeReason: null, closedAt: null, closedDate: null, direction: 'bearish',
+    horizon: null, id: 'nvda-2026-08-10', killSwitch: null, lastReviewedDate: '2026-08-13', model: null,
+    openedAt: '2026-08-10T13:35:00.000Z', openedDate: '2026-08-10',
+    score: { asOf: '2026-08-13', movePercent: -4.2, vsSpyPercent: 5.1 },
+    sourceBriefId: 'brief-2026-08-10', status: 'active', symbol: 'NVDA', thesisMarkdown: 'Stretched.',
+    trade: 'Buy NVDA 180p 10/16/26', updates: [], variant: null,
+  }
+  const page = { catalysts: [], evidence: [], hasSymbolPage: true, readAt: '2026-08-13T15:00:00.000Z', thesis }
+
+  it('scores the call in percentages with the date they stand for, and names no price', async () => {
+    const container = await renderPage(createElement(ThesisPage, { page }))
+    const scoreboard = container.querySelector('.thesis-scoreboard')
+    expect(scoreboard?.textContent).toBe('Move to Aug 13, 2026−4.2%vs SPY+5.1%')
+    // A fall is a bearish call working.
+    expect(scoreboard?.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up')
+  })
+
+  it('leaves out a score the store could not make', async () => {
+    const container = await renderPage(createElement(ThesisPage, { page: { ...page, hasSymbolPage: false, thesis: { ...thesis, score: null } } }))
+    expect(container.querySelector('.thesis-scoreboard')?.textContent).toBe('')
+    expect(hrefs(container)).not.toContain('/options/NVDA')
+  })
+
+  it('adds the current price for a connected member', async () => {
+    connectMember()
+    const container = await renderPage(createElement(ThesisPage, { page }))
+    expect(container.querySelector('.thesis-scoreboard')?.textContent).toContain('Now$191.68')
   })
 })
 
@@ -192,9 +241,9 @@ describe('public page heads', () => {
 
   it('titles a symbol page without a figure, names the company, and gives the canonical address', () => {
     const head = symbolPageHead({ name: 'NVIDIA Corporation - Common Stock', symbol: 'NVDA' })
-    expect(head.meta[0]).toEqual({ title: 'NVDA options: IV rank, implied volatility and catalysts | spicytrade' })
+    expect(head.meta[0]).toEqual({ title: 'NVDA options research: catalysts, filings and financials | spicytrade' })
     expect(head.meta[0]?.title).not.toMatch(/\d/)
-    expect(metaContent(head, 'description')).toContain('NVIDIA Corporation (NVDA) options')
+    expect(metaContent(head, 'description')).toContain('NVIDIA Corporation (NVDA) options research')
     expect(metaContent(head, 'og:title')).toBe(head.meta[0]?.title)
     expect(head.links).toEqual([{ href: 'https://spicy.trade/options/NVDA', rel: 'canonical' }])
     expect(symbolPageHead({ name: 'Berkshire Hathaway Inc. Class B Common Stock', symbol: 'BRK/B' }).links[0]?.href)

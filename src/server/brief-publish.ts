@@ -17,8 +17,8 @@ function briefSymbols(brief: Pick<DailyBrief, 'expired' | 'recommendations' | 'r
 
 /**
  * Store a daily brief and admit every symbol it names into the shared watchlist as prunable
- * `agent-discussion` provenance so `/dd`, `/watch`, and `/options/$symbol` carry live quotes
- * and IV metrics for every researched ticker without displacing curated or protected rows.
+ * `agent-discussion` provenance so `/dd`, `/watch`, and `/options/$symbol` carry every
+ * researched ticker without displacing curated or protected rows.
  *
  * Watchlist admission is best-effort after the brief commits: a transient watchlist failure is
  * logged visibly rather than failing the publish and making the workflow miss its ledger write.
@@ -32,7 +32,7 @@ export async function publishBrief(
   const brief = await publishDailyBrief(env.DB, submission, now)
   // Materialize durable theses, monitoring logs, and trigger-radar setups from the published brief
   // before returning so `/dd` and `/dd/$slug` immediately reflect the new run.
-  await syncThesesFromBrief(env.DB, brief, now)
+  await syncThesesFromBrief(env.DB, brief)
   const symbols = briefSymbols(brief)
   let watchlistAdmitted = 0
   if (symbols.length > 0) {

@@ -15,7 +15,7 @@ export const Route = createFileRoute('/privacy')({
 function PrivacyPage() {
   return (
     <SitePage title="Privacy policy">
-      <p className="site-effective">Effective <time dateTime="2026-12-14">December 14, 2026</time></p>
+      <p className="site-effective">Effective <time dateTime="2026-12-30">December 30, 2026</time></p>
       <section>
         <h2>What spicytrade stores</h2>
         <p>If you sign in: your Google name, email, and profile picture link; your Google sign-in tokens, encrypted; your sessions, which may record your IP address and browser; your ticker favorites; the computers you sign in and the tokens you create (a name and a digest, never the token itself) and when each was last used; and the agent apps you approve. While you connect tastytrade, a pending record that holds no credential exists for a few minutes and is then deleted.</p>
@@ -24,11 +24,12 @@ function PrivacyPage() {
       </section>
       <section>
         <h2>What spicytrade never stores</h2>
-        <p>Your brokerage credential stays in your computer&apos;s keyring. It passes through spicytrade only in memory, when you connect and when spicytrade on your computer exchanges it for a short-lived access token. Balances, positions, and order history are read from your broker only on a request that presents that token, and are not saved. Your agent runs on your own machine, not here.</p>
+        <p>The brokerage credential your agent uses stays in your computer&apos;s keyring. It passes through spicytrade only in memory, when you connect and when spicytrade on your computer exchanges it for a short-lived access token. Balances, positions, and order history are read from your broker only on a request that presents that token, and are not saved. Your agent runs on your own machine, not here.</p>
+        <p>If you connect tastytrade on this website to see quotes, that login can read your tastytrade account but cannot trade. spicytrade uses it only for quotes and volatility. It is kept encrypted in cookies in your own browser, never in spicytrade&apos;s database, and only spicytrade&apos;s server can unlock it. The quotes it returns are shown to you and not saved. Disconnecting asks tastytrade to revoke it and removes it from your browser; signing out removes it too, as does a month without use.</p>
       </section>
       <section>
         <h2>Cookies and browser storage</h2>
-        <p>spicytrade sets a sign-in cookie and two cookies that let a page recover from a broken update. Your browser also keeps your preferences and the latest market data so pages open quickly. There are no advertising or analytics cookies.</p>
+        <p>spicytrade sets a sign-in cookie, two cookies that let a page recover from a broken update, and, if you connect tastytrade here, the cookies that hold that connection. Your browser also keeps your preferences and the latest watchlist so pages open quickly. There are no advertising or analytics cookies.</p>
       </section>
       <section>
         <h2>Who else handles data</h2>

@@ -1,27 +1,28 @@
 import { z } from 'zod'
 
-import {
-  CandlePointSchema,
-  CandleSnapshotAccumulator,
-  MAX_YEAR_CANDLES,
-  type CandleFrame,
-  type CandlePoint,
-} from '../domain/candle'
 import { EquitySymbolSchema, MAX_PROVIDER_LABEL_LENGTH } from '../domain/instrument'
 import { jsonNumber, type JsonObject } from '../domain/json-payload'
 import { MAX_LIVE_STREAM_SYMBOLS } from '../domain/watchlist'
 import { sha256Base64Url } from './digest'
 
-/**
- * The one relay instance every caller addresses. The name is historical: the relay once ran on
- * an account credential, and it now runs on the Worker's market-data token with no account in
- * it. The value is kept because a Durable Object's identity is its name — renaming it would
- * start a second relay and a second upstream socket rather than rename the first.
- */
-export const MARKET_FEED_INSTANCE = 'primary-account'
-
 /** A dxLink login: a bearer token for one tastytrade customer, and the socket that accepts it. */
-export type QuoteToken = { token: string; url: string }
+const QuoteTokenSchema = z.strictObject({ token: z.string().min(1), url: z.string().startsWith('wss://') })
+export type QuoteToken = z.infer<typeof QuoteTokenSchema>
+
+/** Carries the member's quote token from `/api/stream` to their relay; it never reaches a browser. */
+const QUOTE_TOKEN_HEADER = 'X-Relay-Quote-Token'
+
+/** The request a member's relay is opened with; any copy of the header a caller sent is replaced. */
+export function relayRequest(request: Request, url: URL, quoteToken: QuoteToken): Request {
+  const headers = new Headers(request.headers)
+  headers.delete('Cookie')
+  headers.set(QUOTE_TOKEN_HEADER, JSON.stringify(quoteToken))
+  return new Request(url, { headers })
+}
+
+export function quoteTokenFromRequest(request: Request): QuoteToken {
+  return QuoteTokenSchema.parse(JSON.parse(request.headers.get(QUOTE_TOKEN_HEADER) ?? 'null'))
+}
 
 /**
  * The relay that serves one member. Named by a digest of their own quote token, so two members
@@ -188,17 +189,11 @@ class SymbolWaitRegistry<T> {
   private readonly requests = new Map<number, SymbolWait<T>>()
   private readonly symbolRefCounts = new Map<string, number>()
 
-  constructor(private readonly options: {
-    /** Settle a timed-out waiter with what did arrive, rather than rejecting it. */
-    keepPartialOnTimeout: boolean
-    label: string
-    /** Called when the last waiter on a symbol releases it. */
-    onForget?: (symbol: string) => void
-  }) {}
+  constructor(private readonly label: string) {}
 
   register(symbols: readonly string[], timeoutMs: number): SymbolWaitLease<Map<string, T>> {
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-      throw new Error(`The ${this.options.label} timeout must be a positive number of milliseconds.`)
+      throw new Error(`The ${this.label} timeout must be a positive number of milliseconds.`)
     }
     const requestId = ++this.nextRequestId
     let resolvePromise!: (received: Map<string, T>) => void
@@ -230,17 +225,10 @@ class SymbolWaitRegistry<T> {
         for (const symbol of symbols) {
           const count = (this.symbolRefCounts.get(symbol) ?? 1) - 1
           if (count > 0) this.symbolRefCounts.set(symbol, count)
-          else {
-            this.symbolRefCounts.delete(symbol)
-            this.options.onForget?.(symbol)
-          }
+          else this.symbolRefCounts.delete(symbol)
         }
       },
     }
-  }
-
-  isDemanded(symbol: string): boolean {
-    return this.symbolRefCounts.has(symbol)
   }
 
   deliver(symbol: string, value: T): void {
@@ -266,12 +254,8 @@ class SymbolWaitRegistry<T> {
     const request = this.requests.get(requestId)
     if (!request || request.settled) return
     request.settled = true
-    if (this.options.keepPartialOnTimeout && request.received.size) {
-      request.resolve(request.received)
-      return
-    }
     const missing = request.symbols.filter((symbol) => !request.received.has(symbol))
-    request.reject(new Error(`Timed out waiting for ${this.options.label}: ${missing.join(', ')}.`))
+    request.reject(new Error(`Timed out waiting for ${this.label}: ${missing.join(', ')}.`))
   }
 }
 
@@ -279,10 +263,7 @@ type OptionGreeksLease = SymbolWaitLease<OptionGreeksEvent[]>
 
 /** Account for overlapping bounded RPC waiters while sharing one upstream subscription. */
 export class OptionGreeksRequestRegistry {
-  private readonly waits = new SymbolWaitRegistry<OptionGreeksEvent>({
-    keepPartialOnTimeout: false,
-    label: 'option Greeks',
-  })
+  private readonly waits = new SymbolWaitRegistry<OptionGreeksEvent>('option Greeks')
 
   register(symbols: readonly string[], timeoutMs: number): OptionGreeksLease {
     const requested = parseOptionStreamerSymbols(symbols)
@@ -303,84 +284,6 @@ export class OptionGreeksRequestRegistry {
 
   get activeRequestCount(): number {
     return this.waits.activeRequestCount
-  }
-}
-
-const DAILY_CANDLE_SUFFIX = '{=d}'
-
-/** Daily `{=d}` candle time-series subscription for the cached 1Y close series. */
-export function dailyCandleSubscription(symbol: string, fromTime: number) {
-  return { type: 'Candle' as const, symbol: `${symbol}${DAILY_CANDLE_SUFFIX}`, fromTime }
-}
-
-/** True when an upstream Candle row carries the daily `{=d}` suffix we subscribe to. */
-export function isDailyCandleSymbol(streamerSymbol: string): boolean {
-  const suffixAt = streamerSymbol.indexOf('{')
-  return suffixAt > 0 && streamerSymbol.slice(suffixAt) === DAILY_CANDLE_SUFFIX
-}
-
-/**
- * tastytrade enforces a hard cap of 100 concurrent `Candle` subscriptions per dxLink session.
- * Scheduled refreshes page the full published universe into chunks of this size, and
- * `MarketFeedCore.readDailyCandles` serializes overlapping callers so one session never breaches it.
- */
-export const MAX_DAILY_CANDLE_SYMBOLS = 100
-
-const DailyCandleSymbolsSchema = z.array(EquitySymbolSchema).min(1).max(MAX_DAILY_CANDLE_SYMBOLS)
-
-/** Validate a year-candle read before normalization can change its cardinality. */
-export function parseDailyCandleSymbols(value: readonly string[]): string[] {
-  return [...new Set(DailyCandleSymbolsSchema.parse(value))]
-}
-
-export const DailyCandlesReadResultSchema = z.object({
-  asOf: z.string().datetime(),
-  series: z.array(z.object({
-    symbol: EquitySymbolSchema,
-    closes: z.array(CandlePointSchema).max(MAX_YEAR_CANDLES),
-  })),
-  source: z.literal('tastytrade-dxlink'),
-})
-
-export type DailyCandlesReadResult = z.infer<typeof DailyCandlesReadResultSchema>
-
-type DailyCandleLease = SymbolWaitLease<Map<string, CandlePoint[]>>
-
-/**
- * The year series is read once and cached, not streamed, so this registry holds the bounded
- * one-shot readers rather than a standing subscription. A daily read completes on a finished
- * snapshot per symbol instead of a single event, and a partial year is still worth caching: the
- * reader keeps what arrived rather than failing the whole refresh because one thin symbol never
- * completed its snapshot.
- */
-export class DailyCandleRequestRegistry {
-  private readonly snapshots = new CandleSnapshotAccumulator()
-  private readonly waits = new SymbolWaitRegistry<CandlePoint[]>({
-    keepPartialOnTimeout: true,
-    label: 'daily candles',
-    onForget: (symbol) => this.snapshots.forget(symbol),
-  })
-
-  register(symbols: readonly string[], timeoutMs: number): DailyCandleLease {
-    return this.waits.register(parseDailyCandleSymbols(symbols), timeoutMs)
-  }
-
-  /** Feed one upstream daily row; a completed snapshot settles every reader waiting on it. */
-  accept(symbol: string, frame: CandleFrame): void {
-    if (!this.waits.isDemanded(symbol)) return
-    const result = this.snapshots.accept(symbol, frame, MAX_YEAR_CANDLES)
-    // A daily bar outside a snapshot is that day's close ticking; the cached year does not
-    // need it, so only a finished snapshot settles a reader.
-    if (result.status !== 'complete') return
-    this.waits.deliver(symbol, result.points)
-  }
-
-  demandSymbols(): Set<string> {
-    return this.waits.demandSymbols()
-  }
-
-  reset(): void {
-    this.snapshots.clear()
   }
 }
 
