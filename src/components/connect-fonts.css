@@ -85,6 +85,14 @@
 .watched-alert { margin: 4px 0 0; color: var(--ink-soft); font-size: 12.5px; }
 .watched-alert a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
+.watch-form { max-width: 680px; margin: 10px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 10px; }
+.watch-form label { display: grid; gap: 4px; color: var(--ink-muted); font-size: 12.5px; }
+.watch-form select, .watch-form textarea { width: 100%; min-width: 0; padding: 5px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--surface-inset); color: var(--text); font: 14px/1.4 var(--sans); }
+.watch-form select { height: 32px; }
+.watch-form textarea { resize: vertical; }
+.watch-form select:focus-visible, .watch-form textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.watch-form-wide { grid-column: 1 / -1; }
+
 .connect-picker { min-width: 0; margin: 0 0 8px; }
 .connect-picker legend { margin-bottom: 6px; color: var(--ink-faint); font: 500 10.5px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; }
 .connect-picker > div { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-inset); }
@@ -107,7 +115,7 @@
 
 @media (min-width: 980px) {
   .connect-screen { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
-  .connect-hero-head, .connect-computers-card { grid-column: 1 / -1; }
+  .connect-hero-head, .connect-watched, .connect-computers-card { grid-column: 1 / -1; }
 }
 
 @media (max-width: 600px) {
@@ -115,5 +123,7 @@
 }
 
 @media (max-width: 959px) {
+  .watch-form input, .watch-form select, .watch-form button { min-height: var(--touch-target); }
+  .watch-form input, .watch-form select, .watch-form textarea { font-size: 16px; }
   .connect-issue button, .connect-issue input, .connect-tokens button { min-height: var(--touch-target); }
 }

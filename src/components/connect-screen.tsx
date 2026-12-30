@@ -281,6 +281,8 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
         </div>
       </header>
 
+      {signedIn && <WatchedPositions />}
+
       <section className="connect-card connect-card-featured">
         <div className="connect-card-head">
           <h2>Start in your agent</h2>
@@ -379,8 +381,6 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
           </p>
         )}
       </section>
-
-      {signedIn && <WatchedPositions />}
 
       {signedIn && (
         <section className="connect-card" data-connected-apps="true">

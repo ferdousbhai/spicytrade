@@ -44,7 +44,7 @@ export const WatchPositionSchema = z.strictObject({
     date: IsoDateType,
     label: z.string().min(1).max(MAX_POSITION_DATE_LABEL_LENGTH),
   })).max(MAX_POSITION_DATES)
-    .describe('Dates that matter to the case, such as lock-up expiries or a deadline.')
+    .describe('Dates that matter to the case, such as lock-up expiries or a deadline. Omit to keep the saved ones.')
     .optional(),
   entryPrice: z.number().positive().describe('Per share or per contract share, as quoted.'),
   kind: z.literal('watch'),
@@ -83,7 +83,9 @@ export const WatchedPositionSchema = z.strictObject({
 })
 export type WatchedPosition = z.infer<typeof WatchedPositionSchema>
 
-export const WatchedPositionsSchema = z.strictObject({ positions: z.array(WatchedPositionSchema) })
+/** What the website reads: `canWatch` is whether this member's plan can add one. */
+export const WatchedPositionsSchema = z.strictObject({ canWatch: z.boolean(), positions: z.array(WatchedPositionSchema) })
+export type WatchedPositions = z.infer<typeof WatchedPositionsSchema>
 export const RemoveWatchedPositionSchema = z.strictObject({ id: z.string().min(1) })
 
 /** `NVDA`, `NVDA 180C 2027-01-15`, or `ANT 150/125P 2027-04-16`. */

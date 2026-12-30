@@ -9,9 +9,11 @@ import { ALERTS_EMAIL } from '../src/domain/site'
 import { MAX_WATCHED_POSITIONS } from '../src/domain/watched-position'
 import { persistResearchCatalysts } from '../src/server/catalysts'
 import { type AppEnv } from '../src/server/env'
+import { resetInternalWatchlistWriter, setInternalWatchlistWriter } from '../src/server/internal-watchlist'
 import { findPositionAlerts, monitorPositions } from '../src/server/position-monitor'
 import {
   dismissPositionAlert,
+  handleWatchedPositionsRequest,
   readWatchedPositions,
   removeWatchedPosition,
   watchPosition,
@@ -205,4 +207,53 @@ it('is scheduled and sends from the address the binding allows', async () => {
   const config = await readFile(new URL('../cloudflare.config.ts', import.meta.url), 'utf8')
   expect(config).toContain(`schedule: '${POSITION_CHECK_CRON}'`)
   expect(config).toContain(`allowedSenderAddresses: ['${ALERTS_EMAIL}']`)
+})
+
+describe('the website', () => {
+  const ensureSymbols = vi.fn(async () => [])
+  beforeEach(() => { ensureSymbols.mockClear(); setInternalWatchlistWriter({ ensureSymbols }) })
+  afterEach(() => resetInternalWatchlistWriter())
+
+  const request = (userId: string, method: string, body?: JsonObject, origin = 'https://spicy.trade') => (
+    handleWatchedPositionsRequest(
+      new Request('https://spicy.trade/api/watched-positions', {
+        body: body && JSON.stringify(body), headers: { origin }, method,
+      }),
+      env,
+      async () => ({ email: `${userId}@example.com`, id: userId, name: userId }),
+    )
+  )
+  const future = { ...nvda, contract: { ...nvda.contract, expiry: '2099-01-16' } }
+
+  it('lets a Pro member add a position and tracks its symbol', async () => {
+    const response = await request('pro', 'POST', future)
+    expect(await response.json()).toMatchObject({ canWatch: true, positions: [{ symbol: 'NVDA' }] })
+    expect(ensureSymbols).toHaveBeenCalledWith(env, ['NVDA'], 'agent-discussion')
+  })
+
+  it('refuses a free member, another site, a size, and an expired contract, saving nothing', async () => {
+    expect((await request('other', 'POST', future)).status).toBe(403)
+    expect((await request('pro', 'POST', future, 'https://evil.example')).status).toBe(403)
+    expect((await request('pro', 'POST', { ...future, quantity: 3 })).status).toBe(400)
+    const expired = await request('pro', 'POST', { ...nvda, contract: { ...nvda.contract, expiry: '2020-01-17' } })
+    expect([expired.status, await expired.json()]).toEqual([400, { error: 'That contract has already expired.' }])
+    expect(await positions()).toEqual([])
+    expect(ensureSymbols).not.toHaveBeenCalled()
+  })
+
+  it('lets a member whose plan lapsed see and delete what they saved', async () => {
+    const { id } = await watchPosition(store.database, 'pro', nvda, NOW)
+    subscribe('pro', 'canceled')
+    expect(await (await request('pro', 'GET')).json()).toMatchObject({ canWatch: false, positions: [{ id }] })
+    expect(await (await request('pro', 'DELETE', { id })).json()).toEqual({ canWatch: false, positions: [] })
+  })
+
+  it('keeps the dates an agent saved when an edit leaves them out', async () => {
+    const dates = [{ date: '2027-02-01', label: 'Lock-up' }]
+    await watchPosition(store.database, 'pro', { ...nvda, dates }, NOW)
+    await watchPosition(store.database, 'pro', { ...nvda, reason: 'Edited.' }, NOW)
+    expect(await positions()).toMatchObject([{ dates, reason: 'Edited.' }])
+    await watchPosition(store.database, 'pro', { ...nvda, dates: [] }, NOW)
+    expect(await positions()).toMatchObject([{ dates: [] }])
+  })
 })

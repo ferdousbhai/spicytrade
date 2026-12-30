@@ -5,8 +5,7 @@ import { WatchPositionSchema } from '../domain/watched-position'
 import { textResult } from './agent-tool-result'
 import { CallerVisibleError } from './caller-visible-error'
 import { type AppEnv } from './env'
-import { internalWatchlistWriter } from './internal-watchlist'
-import { dismissPositionAlert, readWatchedPositions, removeWatchedPosition, watchPosition } from './watched-positions'
+import { dismissPositionAlert, readWatchedPositions, removeWatchedPosition, watchTrackedPosition } from './watched-positions'
 
 const ReadAlertsParameters = z.strictObject({})
 
@@ -39,10 +38,7 @@ export function createPositionAlertTools(env: AppEnv, userId: string): AgentTool
         const action = ManageAlertsParameters.parse(params)
         const db = store(env)
         if (action.kind === 'watch') {
-          const watched = await watchPosition(db, userId, action)
-          // Only a tracked name is searched for catalysts. The shared list never says who added one.
-          await internalWatchlistWriter().ensureSymbols(env, [watched.symbol], 'agent-discussion')
-          return textResult({ status: 'watching', ...watched })
+          return textResult({ status: 'watching', ...await watchTrackedPosition(env, db, userId, action) })
         }
         const done = action.kind === 'remove'
           ? await removeWatchedPosition(db, userId, action.positionId)

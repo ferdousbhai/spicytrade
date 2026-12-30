@@ -21,7 +21,7 @@ function PrivacyPage() {
         <p>If you sign in: your Google name, email, and profile picture link; your Google sign-in tokens, encrypted; your sessions, which may record your IP address and browser; your ticker favorites; the computers you sign in and the tokens you create (a name and a digest, never the token itself) and when each was last used; and the agent apps you approve. While you connect tastytrade, a pending record that holds no credential exists for a few minutes and is then deleted.</p>
         <p>If your agent records evidence, it is shown publicly under the byline you choose; the link to your account is never shown. Catalysts your agent records are shown publicly without attribution. Every order placed through spicytrade is kept with its brokerage account number, so an unclear submission can be checked against the broker&apos;s order history.</p>
         <p>If you ask spicytrade to watch a position: the ticker, contract, entry price, dates, your reason, and what would prove it wrong, with the alerts found for it. There is no field for quantity, account, or balance. Alerts are emailed to your sign-in address. You can delete a position and its alerts any time on the <Link to="/connect">Connect</Link> tab.</p>
-        <p>Symbols that anyone looks up, adds through an agent, or trades join a shared watchlist that is not linked to anyone.</p>
+        <p>Symbols that anyone looks up, adds, watches, or trades join a shared watchlist that is not linked to anyone.</p>
       </section>
       <section>
         <h2>What spicytrade never stores</h2>

@@ -196,8 +196,8 @@ export function PricingScreen({
               ? (
                   <>
                     <p>
-                      SpicyTrade Pro is active on your account. <a href="/connect">Connect your agent</a> if you
-                      haven't, then give it this:
+                      SpicyTrade Pro is active on your account. <a href="/connect">Add a position to watch</a>, or connect
+                      your agent there and give it this:
                     </p>
                     <CopyBlock label="Prompt" value={WATCH_PROMPT} />
                     <p>

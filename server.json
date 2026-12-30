@@ -2,13 +2,13 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "trade.spicy/mcp",
   "title": "SpicyTrade",
-  "description": "Options research, SEC filings, price history, and direct brokerage OAuth. Not financial advice.",
+  "description": "Options research, SEC filings, position alerts, and direct brokerage OAuth. Not financial advice.",
   "websiteUrl": "https://spicy.trade",
   "repository": {
     "url": "https://github.com/ferdousbhai/spicytrade",
     "source": "github"
   },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "remotes": [
     {
       "type": "streamable-http",

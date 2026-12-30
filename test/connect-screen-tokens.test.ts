@@ -22,7 +22,7 @@ const position = {
 function routeFetch(
   onTokens: (init?: RequestInit) => Promise<Response> | Response,
   onOAuthApps: (init?: RequestInit) => Promise<Response> | Response = () => Response.json({ apps: [] }),
-  onPositions: (init?: RequestInit) => Response = () => Response.json({ positions: [] }),
+  onPositions: (init?: RequestInit) => Response = () => Response.json({ canWatch: false, positions: [] }),
 ) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => (
     String(input).includes('/api/watched-positions') ? onPositions(init) : String(input).includes('/api/oauth-apps') ? onOAuthApps(init) : onTokens(init)
@@ -168,10 +168,45 @@ it('lists connected OAuth apps with their redirect host and removes one when rev
 it('shows saved positions with their alerts, and deletes one', async () => {
   const apps = () => Response.json({ apps: [] })
   vi.stubGlobal('fetch', routeFetch(() => Response.json({ tokens: [] }), apps, (init) => (
-    Response.json({ positions: init?.method === 'DELETE' ? [] : [position] })
+    Response.json({ canWatch: false, positions: init?.method === 'DELETE' ? [] : [position] })
   )))
   render(createElement(ConnectScreen, { owner: false, signedIn: true }))
   expect((await screen.findByRole('link', { name: 'NVDA filed 8-K' })).getAttribute('href')).toBe('https://www.sec.gov/8k')
   fireEvent.click(screen.getByRole('button', { name: 'Delete NVDA' }))
   await waitFor(() => expect(screen.queryByText('Watched positions')).toBeNull())
+})
+
+it('lets a Pro member add a position without an agent, and shows why one was refused', async () => {
+  let refuse = true
+  const sent = vi.fn<(body: string) => void>()
+  vi.stubGlobal('fetch', routeFetch(() => Response.json({ tokens: [] }), undefined, (init) => {
+    if (init?.method !== 'POST') return Response.json({ canWatch: true, positions: [] })
+    sent(String(init.body))
+    return refuse
+      ? Response.json({ error: 'That contract has already expired.' }, { status: 400 })
+      : Response.json({ canWatch: true, positions: [position] })
+  }))
+  render(createElement(ConnectScreen, { owner: false, signedIn: true }))
+  const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  await screen.findByLabelText('Ticker')
+  fill('Ticker', 'NVDA')
+  fill('Position', 'P')
+  fill('Expiry', '2027-04-16')
+  fill('Strike', '150')
+  fill('Entry price', '9.4')
+  fill('Why you hold it', 'Lock-up supply.')
+  fill('What would prove you wrong', 'x')
+  fireEvent.click(screen.getByRole('button', { name: 'Watch position' }))
+  await screen.findByText('That contract has already expired.')
+  // What was typed survives a refusal.
+  expect(screen.getByLabelText('Ticker')).toHaveProperty('value', 'NVDA')
+  expect(JSON.parse(sent.mock.calls[0]?.[0] ?? '')).toEqual({
+    contract: { expiry: '2027-04-16', optionType: 'P', strike: 150 },
+    entryPrice: 9.4, kind: 'watch', provesWrong: 'x', reason: 'Lock-up supply.', symbol: 'NVDA',
+  })
+
+  refuse = false
+  fireEvent.click(screen.getByRole('button', { name: 'Watch position' }))
+  await screen.findByRole('button', { name: 'Add position' })
+  expect(screen.getByRole('button', { name: 'Delete NVDA' })).toBeTruthy()
 })

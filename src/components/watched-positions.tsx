@@ -1,20 +1,110 @@
-import { useEffect, useState } from 'react'
+import { type SubmitEvent, useEffect, useState } from 'react'
+import { z } from 'zod'
 
 import { Alert, AlertDescription } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
-import { positionLabel, type WatchedPosition, WatchedPositionsSchema } from '../domain/watched-position'
+import { Input } from '#/components/ui/input'
+import { MAX_POSITION_TEXT_LENGTH, positionLabel, type WatchedPositions as Watched, WatchedPositionsSchema } from '../domain/watched-position'
 
 const LOAD_FAILED = 'Watched positions could not be loaded. Reload the page to try again.'
 const REMOVE_FAILED = 'That position could not be deleted. Try again.'
 
-async function readPositions(response: Response): Promise<WatchedPosition[]> {
+const SAVE_FAILED = 'That position could not be saved. Try again.'
+const RefusalSchema = z.object({ error: z.string() })
+
+async function readPositions(response: Response): Promise<Watched> {
   if (!response.ok) throw new Error('WatchedPositions:request-failed')
-  return WatchedPositionsSchema.parse(await response.json()).positions
+  return WatchedPositionsSchema.parse(await response.json())
 }
 
-/** What the member's agent saved, for them to see and delete. Renders only once something is saved. */
+const text = (form: FormData, name: string) => String(form.get(name) ?? '')
+const price = (form: FormData, name: string) => Number(text(form, name))
+
+/** The website's way to add a position, for a member with no agent connected. */
+function AddPosition({ onSaved }: { onSaved: (watched: Watched) => void }) {
+  const [instrument, setInstrument] = useState<'C' | 'P' | 'shares'>('shares')
+  const [error, setError] = useState<string>()
+  const [saving, setSaving] = useState(false)
+
+  const save = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setSaving(true)
+    setError(undefined)
+    try {
+      const response = await fetch('/api/watched-positions', {
+        body: JSON.stringify({
+          contract: instrument === 'shares' ? undefined : {
+            expiry: text(form, 'expiry'),
+            optionType: instrument,
+            shortStrike: text(form, 'shortStrike') ? price(form, 'shortStrike') : undefined,
+            strike: price(form, 'strike'),
+          },
+          entryPrice: price(form, 'entryPrice'),
+          kind: 'watch',
+          provesWrong: text(form, 'provesWrong'),
+          reason: text(form, 'reason'),
+          symbol: text(form, 'symbol'),
+        }),
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      })
+      if (!response.ok) {
+        setError(RefusalSchema.safeParse(await response.json().catch(() => null)).data?.error ?? SAVE_FAILED)
+        return
+      }
+      onSaved(await readPositions(response))
+    } catch {
+      setError(SAVE_FAILED)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="watch-form" onSubmit={(event) => void save(event)}>
+      <label>Ticker<Input autoCapitalize="characters" autoComplete="off" name="symbol" required /></label>
+      <label>
+        Position
+        <select
+          onChange={(event) => {
+            const { value } = event.target
+            setInstrument(value === 'C' || value === 'P' ? value : 'shares')
+          }}
+          value={instrument}
+        >
+          <option value="shares">Shares</option>
+          <option value="C">Call</option>
+          <option value="P">Put</option>
+        </select>
+      </label>
+      {instrument !== 'shares' && (
+        <>
+          <label>Expiry<Input name="expiry" required type="date" /></label>
+          <label>Strike<Input inputMode="decimal" min="0" name="strike" required step="any" type="number" /></label>
+          <label>Short strike, if a spread<Input inputMode="decimal" min="0" name="shortStrike" step="any" type="number" /></label>
+        </>
+      )}
+      <label>Entry price<Input inputMode="decimal" min="0" name="entryPrice" required step="any" type="number" /></label>
+      <label className="watch-form-wide">
+        Why you hold it
+        <textarea maxLength={MAX_POSITION_TEXT_LENGTH} name="reason" required rows={2} />
+      </label>
+      <label className="watch-form-wide">
+        What would prove you wrong
+        <textarea maxLength={MAX_POSITION_TEXT_LENGTH} name="provesWrong" required rows={2} />
+      </label>
+      {error && <Alert className="watch-form-wide" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      <Button className="watch-form-wide" disabled={saving} type="submit">Watch position</Button>
+    </form>
+  )
+}
+
+/** What the member saved here or through their agent. Hidden from a member who can add nothing and saved nothing. */
 export function WatchedPositions() {
-  const [positions, setPositions] = useState<WatchedPosition[]>([])
+  const [{ canWatch, positions }, setWatched] = useState<Watched>({ canWatch: false, positions: [] })
+  const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string>()
   const [removing, setRemoving] = useState<string>()
 
@@ -22,7 +112,7 @@ export function WatchedPositions() {
     const controller = new AbortController()
     void fetch('/api/watched-positions', { credentials: 'same-origin', signal: controller.signal })
       .then(readPositions)
-      .then(setPositions)
+      .then(setWatched)
       .catch(() => { if (!controller.signal.aborted) setError(LOAD_FAILED) })
     return () => controller.abort()
   }, [])
@@ -30,7 +120,7 @@ export function WatchedPositions() {
   const remove = async (id: string) => {
     setRemoving(id)
     try {
-      setPositions(await readPositions(await fetch('/api/watched-positions', {
+      setWatched(await readPositions(await fetch('/api/watched-positions', {
         body: JSON.stringify({ id }),
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
@@ -44,9 +134,9 @@ export function WatchedPositions() {
     }
   }
 
-  if (!positions.length && !error) return null
+  if (!positions.length && !canWatch && !error) return null
   return (
-    <section className="connect-card">
+    <section className="connect-card connect-watched">
       <h2>Watched positions</h2>
       {positions.length > 0 && (
         <ul className="connect-tokens">
@@ -77,6 +167,9 @@ export function WatchedPositions() {
         </ul>
       )}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      {canWatch && (adding || positions.length === 0
+        ? <AddPosition onSaved={(watched) => { setWatched(watched); setAdding(false); setError(undefined) }} />
+        : <Button onClick={() => setAdding(true)} size="sm" type="button" variant="outline">Add position</Button>)}
     </section>
   )
 }
