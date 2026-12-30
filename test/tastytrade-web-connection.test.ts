@@ -149,7 +149,8 @@ describe('connecting tastytrade on the site', () => {
     const approval = await start()
     expect((await comeBack(approval, { at: later(BROKER_CONSENT_TTL_MS) })).status).toBe(400)
     const altered = await start()
-    altered.searchParams.set('state', `${altered.searchParams.get('state')!.slice(0, -2)}AA`)
+    // A whole character in the middle, always to a different one: the last one can carry unused bits.
+    altered.searchParams.set('state', altered.searchParams.get('state')!.replace(/(.{40})(.)/, (_, head: string, char: string) => head + (char === 'A' ? 'B' : 'A')))
     expect((await comeBack(altered)).status).toBe(400)
     expect((await comeBack(await start(), { query: { error: 'access_denied' } })).status).toBe(400)
     expect(tokenRequests).toEqual([])
