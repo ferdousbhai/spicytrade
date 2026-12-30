@@ -140,6 +140,7 @@ describe('MCP bearer authentication', () => {
       executionContext,
     )
     expect(response.status).toBe(401)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
     const challenge = response.headers.get('WWW-Authenticate') ?? ''
     expect(challenge).toMatch(/^Bearer\b/)
     expect(challenge).toContain('invalid_token')
@@ -652,6 +653,7 @@ describe('the guide resource', () => {
         .parse(await mcpPayload(read))
       const guide = contents.result.contents[0]!.text
       expect(guide).toBe(SPICE_GUIDE)
+      expect(guide).toContain('Three MCP endpoints:')
 
       // An index that names something gone is worse than no index: it sends an agent looking for
       // a tool that will never answer. Every backticked name in the guide must be real.

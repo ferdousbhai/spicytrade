@@ -10,7 +10,7 @@ import {
 export const CONNECT_PROMPT = `Connect spicytrade to this conversation. Read ${CONNECT_GUIDE_URL} and follow its setup instructions.`
 
 export function connectGuide(): string {
-  return `# Connect Spicytrade in the current agent
+  return `# Connect spicytrade in the current agent
 
 The user is already in their chosen agent. Stay in that conversation. Never launch another
 agent or move the user into a special trading folder.

@@ -23,6 +23,7 @@ describe('llms.txt', () => {
   it('gives an existing agent a setup path it runs itself, with nothing to register or restart', () => {
     expect(llmsTxt()).toContain(CONNECT_GUIDE_URL)
     const guide = connectGuide()
+    expect(guide).toContain('# Connect spicytrade in the current agent')
     expect(guide).toContain('--connector-only')
     expect(guide).toContain('If ~/.local/bin/spicytrade already exists, skip this step')
     expect(guide).toContain('Run ~/.local/bin/spicytrade connect from the user\'s current workspace')

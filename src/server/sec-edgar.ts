@@ -49,6 +49,22 @@ const ANNUAL_MIN_DAYS = 330
 const ANNUAL_MAX_DAYS = 405
 /** Balance-sheet instant dates can differ from income-statement period end by a few days. */
 const INSTANT_MATCH_TOLERANCE_DAYS = 10
+/**
+ * Contemporaneous 10-Q/10-K filings arrive within months of period end (SEC deadlines are 40-90d);
+ * facts filed >240 days after `end` are comparative prior-year columns carrying the newer filing's `fy`.
+ */
+const COMPARATIVE_FILING_LAG_DAYS = 240
+const DAYS_PER_FISCAL_YEAR = 365
+/** Slack (~1 quarter) when converting comparative filing lag into whole fiscal years earlier. */
+const COMPARATIVE_YEAR_ROUNDING_DAYS = 90
+/** Tolerance matching a quarter end date against a fiscal-year end date (52/53-week calendar shifts). */
+const FISCAL_YEAR_END_TOLERANCE_DAYS = 15
+/** Maximum days before a fiscal-year end that still belong to that fiscal year (excludes prior Q4). */
+const FISCAL_YEAR_CONTAINMENT_MAX_DAYS = 340
+/** Midpoint day thresholds separating Q1 (~91d), Q2 (~182d), Q3 (~273d), and Q4 (~365d). */
+const QUARTER_1_MAX_DAYS = 135
+const QUARTER_2_MAX_DAYS = 225
+const QUARTER_3_MAX_DAYS = 320
 /** Max Form 4 rows included in the displayed filings list so 10-K/10-Q/8-K/13D/S-3 stay prominent. */
 const MAX_DISPLAYED_FORM4_FILINGS = 4
 
@@ -268,16 +284,72 @@ function factPriorityKey(fact: SecFact): string {
 }
 
 const VALID_PERIODIC_FORMS = new Set(['10-Q', '10-Q/A', '10-K', '10-K/A', '20-F', '20-F/A'])
+const ANNUAL_FORMS = new Set(['10-K', '10-K/A', '20-F', '20-F/A'])
+const QUARTERLY_FORMS = new Set(['10-Q', '10-Q/A'])
+
+function periodLabelScore(fact: SecFact, isAnnual: boolean): { lag: number; matchTier: number } {
+  const fpMatches = isAnnual
+    ? fact.fp === 'FY'
+    : Boolean(fact.fp && /^Q[1-4]$/.test(fact.fp))
+  const hasFy = fact.fy !== null && fact.fy !== undefined
+  const rawLag = fact.filed && isValidIsoDate(fact.filed)
+    ? calendarDaysBetween(fact.end, fact.filed)
+    : undefined
+  const lag = rawLag !== undefined && rawLag >= 0 ? rawLag : Number.MAX_SAFE_INTEGER
+  const matchTier = fpMatches && hasFy && rawLag !== undefined && rawLag >= 0 && rawLag <= COMPARATIVE_FILING_LAG_DAYS
+    ? 0
+    : fpMatches && hasFy
+      ? 1
+      : hasFy
+        ? 2
+        : 3
+  return { lag, matchTier }
+}
+
+function isBetterLabelFact(candidate: SecFact, current: SecFact, isAnnual: boolean): boolean {
+  const a = periodLabelScore(candidate, isAnnual)
+  const b = periodLabelScore(current, isAnnual)
+  if (a.matchTier !== b.matchTier) return a.matchTier < b.matchTier
+  return a.lag < b.lag
+}
+
+/**
+ * SEC `companyfacts` stamps every comparative row with the newer filing's `fy`. When only a
+ * comparative row exists for a period, derive its true fiscal year from the filing lag.
+ */
+function adjustedFiscalYear(fact: SecFact, isAnnual: boolean): number | undefined {
+  if (fact.fy === null || fact.fy === undefined) return undefined
+  if (!fact.filed || !isValidIsoDate(fact.filed)) return fact.fy
+  const lagDays = calendarDaysBetween(fact.end, fact.filed)
+  if (lagDays === undefined || lagDays <= COMPARATIVE_FILING_LAG_DAYS) return fact.fy
+  const matchingPeriodic = isAnnual
+    ? fact.fp === 'FY' || !fact.form || ANNUAL_FORMS.has(fact.form)
+    : Boolean(fact.fp && /^Q[1-3]$/.test(fact.fp) && (!fact.form || QUARTERLY_FORMS.has(fact.form)))
+  if (!matchingPeriodic) return fact.fy
+  const yearsEarlier = Math.floor((lagDays + COMPARATIVE_YEAR_ROUNDING_DAYS) / DAYS_PER_FISCAL_YEAR)
+  return fact.fy - yearsEarlier
+}
+
+function withResolvedPeriodLabel(valueFact: SecFact, labelFact: SecFact, isAnnual: boolean): SecFact {
+  return {
+    ...valueFact,
+    fp: labelFact.fp ?? valueFact.fp,
+    fy: adjustedFiscalYear(labelFact, isAnnual) ?? valueFact.fy,
+  }
+}
 
 function extractDurationFacts(
   concepts: ReadonlyArray<SecConcept | undefined>,
   unit: 'USD' | 'shares',
   minDays: number,
   maxDays: number,
+  isAnnual: boolean,
 ): Map<string, SecFact> {
   // Priority order matters only when two concepts report the exact same period endDate; iterating
   // all concepts ensures companies that migrated US-GAAP tags across years keep an unbroken series.
-  const byEndDate = new Map<string, { fact: SecFact; rank: number }>()
+  // Keep `val`/`filed` from the latest filing (for restatements), while preserving `(fp, fy)` from
+  // the earliest contemporaneous filing so comparative prior-year rows do not inherit a newer `fy`.
+  const byEndDate = new Map<string, { fact: SecFact; labelFact: SecFact; rank: number }>()
   for (let rank = 0; rank < concepts.length; rank += 1) {
     const entries = concepts[rank]?.units?.[unit]
     if (!entries?.length) continue
@@ -287,15 +359,22 @@ function extractDurationFacts(
       const days = calendarDaysBetween(entry.start, entry.end)
       if (days === undefined || days < minDays || days > maxDays) continue
       const existing = byEndDate.get(entry.end)
-      if (
-        !existing
-        || (existing.rank === rank && factPriorityKey(entry) > factPriorityKey(existing.fact))
-      ) {
-        byEndDate.set(entry.end, { fact: entry, rank })
+      if (!existing) {
+        byEndDate.set(entry.end, { fact: entry, labelFact: entry, rank })
+        continue
+      }
+      if (existing.rank === rank && factPriorityKey(entry) > factPriorityKey(existing.fact)) {
+        existing.fact = entry
+      }
+      if (isBetterLabelFact(entry, existing.labelFact, isAnnual)) {
+        existing.labelFact = entry
       }
     }
   }
-  return new Map([...byEndDate].map(([endDate, entry]) => [endDate, entry.fact]))
+  return new Map([...byEndDate].map(([endDate, entry]) => [
+    endDate,
+    withResolvedPeriodLabel(entry.fact, entry.labelFact, isAnnual),
+  ]))
 }
 
 /**
@@ -307,7 +386,7 @@ function extractDurationFacts(
 function extractQuarterlyCashFlowFacts(
   concepts: ReadonlyArray<SecConcept | undefined>,
 ): Map<string, SecFact> {
-  const bySpan = new Map<string, { fact: SecFact; rank: number }>()
+  const bySpan = new Map<string, { fact: SecFact; isAnnual: boolean; labelFact: SecFact; rank: number }>()
   for (let rank = 0; rank < concepts.length; rank += 1) {
     const entries = concepts[rank]?.units?.USD
     if (!entries?.length) continue
@@ -316,31 +395,37 @@ function extractQuarterlyCashFlowFacts(
       if (entry.form && !VALID_PERIODIC_FORMS.has(entry.form)) continue
       const days = calendarDaysBetween(entry.start, entry.end)
       if (days === undefined || days < QUARTER_MIN_DAYS || days > ANNUAL_MAX_DAYS) continue
+      const entryIsAnnual = days >= ANNUAL_MIN_DAYS
       const spanKey = `${entry.start}|${entry.end}`
       const existing = bySpan.get(spanKey)
-      if (
-        !existing
-        || (existing.rank === rank && factPriorityKey(entry) > factPriorityKey(existing.fact))
-      ) {
-        bySpan.set(spanKey, { fact: entry, rank })
+      if (!existing) {
+        bySpan.set(spanKey, { fact: entry, isAnnual: entryIsAnnual, labelFact: entry, rank })
+        continue
+      }
+      if (existing.rank === rank && factPriorityKey(entry) > factPriorityKey(existing.fact)) {
+        existing.fact = entry
+      }
+      if (isBetterLabelFact(entry, existing.labelFact, existing.isAnnual)) {
+        existing.labelFact = entry
       }
     }
   }
 
   const standalone = new Map<string, SecFact>()
   const byStart = new Map<string, SecFact[]>()
-  for (const { fact } of bySpan.values()) {
-    const days = calendarDaysBetween(fact.start!, fact.end)
+  for (const { fact, isAnnual, labelFact } of bySpan.values()) {
+    const resolved = withResolvedPeriodLabel(fact, labelFact, isAnnual)
+    const days = calendarDaysBetween(resolved.start!, resolved.end)
     if (days === undefined) continue
     if (days >= QUARTER_MIN_DAYS && days <= QUARTER_MAX_DAYS) {
-      const existing = standalone.get(fact.end)
-      if (!existing || factPriorityKey(fact) > factPriorityKey(existing)) {
-        standalone.set(fact.end, fact)
+      const existing = standalone.get(resolved.end)
+      if (!existing || factPriorityKey(resolved) > factPriorityKey(existing)) {
+        standalone.set(resolved.end, resolved)
       }
     }
-    const group = byStart.get(fact.start!) ?? []
-    group.push(fact)
-    byStart.set(fact.start!, group)
+    const group = byStart.get(resolved.start!) ?? []
+    group.push(resolved)
+    byStart.set(resolved.start!, group)
   }
 
   for (const facts of byStart.values()) {
@@ -404,6 +489,8 @@ function roundOne(value: number): number {
   return Math.round(value * 10) / 10
 }
 
+type AnnualFiscalAnchor = { endDate: string; fy: number }
+
 function fiscalLabelFor(endDate: string, fp: string | undefined, fy: number | undefined, isAnnual: boolean): string {
   const yearShort = String(fy ?? Number(endDate.slice(0, 4))).slice(-2)
   if (isAnnual) return `FY${yearShort}`
@@ -411,6 +498,81 @@ function fiscalLabelFor(endDate: string, fp: string | undefined, fy: number | un
   const month = Number(endDate.slice(5, 7))
   const q = Math.min(4, Math.max(1, Math.ceil(month / 3)))
   return `Q${q} '${endDate.slice(2, 4)}`
+}
+
+function inferQuarterFromDaysBeforeFyEnd(daysBefore: number): string {
+  if (daysBefore <= FISCAL_YEAR_END_TOLERANCE_DAYS || daysBefore >= DAYS_PER_FISCAL_YEAR - FISCAL_YEAR_END_TOLERANCE_DAYS) {
+    return 'Q4'
+  }
+  if (daysBefore <= QUARTER_1_MAX_DAYS) return 'Q3'
+  if (daysBefore <= QUARTER_2_MAX_DAYS) return 'Q2'
+  return 'Q1'
+}
+
+/**
+ * Reconciles a quarterly period's `(Q#, FY##)` label against the filer's known annual fiscal
+ * year-end calendar. Fixes both comparative-filing `fy` drift and occasional filer 10-Q XBRL
+ * `DocumentFiscalYearFocus` off-by-one typos (e.g. non-calendar Q1 tagged with the prior FY)
+ * as well as Q4 cash-flow rows tagged `fp: "FY"`.
+ */
+function quarterlyFiscalLabel(
+  endDate: string,
+  fp: string | undefined,
+  fy: number | undefined,
+  annualCalendar: readonly AnnualFiscalAnchor[],
+): string {
+  if (!annualCalendar.length) return fiscalLabelFor(endDate, fp, fy, false)
+
+  const explicitQ = fp && /^Q[1-4]$/.test(fp) ? fp : undefined
+  for (const anchor of annualCalendar) {
+    const gap = calendarDaysBetween(endDate, anchor.endDate)
+    if (gap !== undefined && Math.abs(gap) <= FISCAL_YEAR_END_TOLERANCE_DAYS) {
+      return `Q4 FY${String(anchor.fy).slice(-2)}`
+    }
+  }
+
+  let containing: { daysBefore: number; fy: number } | undefined
+  for (const anchor of annualCalendar) {
+    const daysBefore = calendarDaysBetween(endDate, anchor.endDate)
+    if (daysBefore !== undefined && daysBefore > 0 && daysBefore <= FISCAL_YEAR_CONTAINMENT_MAX_DAYS) {
+      if (!containing || daysBefore < containing.daysBefore) {
+        containing = { daysBefore, fy: anchor.fy }
+      }
+    }
+  }
+  if (containing) {
+    const q = explicitQ ?? inferQuarterFromDaysBeforeFyEnd(containing.daysBefore)
+    return `${q} FY${String(containing.fy).slice(-2)}`
+  }
+
+  const latestAnnual = annualCalendar[0]!
+  const daysAfterLatest = calendarDaysBetween(latestAnnual.endDate, endDate)
+  if (daysAfterLatest !== undefined && daysAfterLatest > FISCAL_YEAR_END_TOLERANCE_DAYS) {
+    const yearsAfter = Math.ceil((daysAfterLatest - FISCAL_YEAR_END_TOLERANCE_DAYS) / DAYS_PER_FISCAL_YEAR)
+    const resolvedFy = latestAnnual.fy + yearsAfter
+    const dayInYear = daysAfterLatest - (yearsAfter - 1) * DAYS_PER_FISCAL_YEAR
+    const q = explicitQ ?? (
+      dayInYear <= QUARTER_1_MAX_DAYS
+        ? 'Q1'
+        : dayInYear <= QUARTER_2_MAX_DAYS
+          ? 'Q2'
+          : dayInYear <= QUARTER_3_MAX_DAYS
+            ? 'Q3'
+            : 'Q4'
+    )
+    return `${q} FY${String(resolvedFy).slice(-2)}`
+  }
+
+  const oldestAnnual = annualCalendar[annualCalendar.length - 1]!
+  const daysBeforeOldest = calendarDaysBetween(endDate, oldestAnnual.endDate)
+  if (daysBeforeOldest !== undefined && daysBeforeOldest > FISCAL_YEAR_CONTAINMENT_MAX_DAYS) {
+    const yearsBefore = Math.floor((daysBeforeOldest + FISCAL_YEAR_END_TOLERANCE_DAYS) / DAYS_PER_FISCAL_YEAR)
+    const resolvedFy = oldestAnnual.fy - yearsBefore
+    const q = explicitQ ?? inferQuarterFromDaysBeforeFyEnd(daysBeforeOldest % DAYS_PER_FISCAL_YEAR)
+    return `${q} FY${String(resolvedFy).slice(-2)}`
+  }
+
+  return fiscalLabelFor(endDate, fp, fy, false)
 }
 
 function attachYoyMetrics(periodsNewestFirst: FinancialPeriod[], isAnnual: boolean): FinancialPeriod[] {
@@ -488,24 +650,30 @@ export function parseSecCompanyFacts(
   const stDebtMap = extractInstantFacts(stDebtConcepts, 'USD')
   const instantSharesMap = extractInstantFacts(instantSharesConcepts, 'shares')
 
-  const buildSeries = (minDays: number, maxDays: number, isAnnual: boolean) => {
-    const revMap = extractDurationFacts(revenueConcepts, 'USD', minDays, maxDays)
-    const gpMap = extractDurationFacts(grossProfitConcepts, 'USD', minDays, maxDays)
-    const cogsMap = extractDurationFacts(cogsConcepts, 'USD', minDays, maxDays)
-    const opMap = extractDurationFacts(opIncConcepts, 'USD', minDays, maxDays)
-    const niMap = extractDurationFacts(netIncConcepts, 'USD', minDays, maxDays)
+  const buildSeries = (
+    minDays: number,
+    maxDays: number,
+    isAnnual: boolean,
+    annualCalendar: readonly AnnualFiscalAnchor[] = [],
+  ) => {
+    const revMap = extractDurationFacts(revenueConcepts, 'USD', minDays, maxDays, isAnnual)
+    const gpMap = extractDurationFacts(grossProfitConcepts, 'USD', minDays, maxDays, isAnnual)
+    const cogsMap = extractDurationFacts(cogsConcepts, 'USD', minDays, maxDays, isAnnual)
+    const opMap = extractDurationFacts(opIncConcepts, 'USD', minDays, maxDays, isAnnual)
+    const niMap = extractDurationFacts(netIncConcepts, 'USD', minDays, maxDays, isAnnual)
     const ocfMap = isAnnual
-      ? extractDurationFacts(ocfConcepts, 'USD', minDays, maxDays)
+      ? extractDurationFacts(ocfConcepts, 'USD', minDays, maxDays, true)
       : extractQuarterlyCashFlowFacts(ocfConcepts)
     const capexMap = isAnnual
-      ? extractDurationFacts(capexConcepts, 'USD', minDays, maxDays)
+      ? extractDurationFacts(capexConcepts, 'USD', minDays, maxDays, true)
       : extractQuarterlyCashFlowFacts(capexConcepts)
-    const sharesMap = extractDurationFacts(dilutedSharesConcepts, 'shares', minDays, maxDays)
+    const sharesMap = extractDurationFacts(dilutedSharesConcepts, 'shares', minDays, maxDays, isAnnual)
 
     const dates = [...new Set([...revMap.keys(), ...opMap.keys(), ...niMap.keys(), ...ocfMap.keys()])]
       .sort((a, b) => b.localeCompare(a))
 
     const rows: FinancialPeriod[] = []
+    const anchors: AnnualFiscalAnchor[] = []
     for (const endDate of dates) {
       const revFact = revMap.get(endDate)
       const opFact = opMap.get(endDate)
@@ -544,10 +712,14 @@ export function parseSecCompanyFacts(
         : undefined
 
       const dilutedShares = sharesMap.get(endDate)?.val ?? nearestInstantValue(instantSharesMap, endDate)
+      const anchorFy = anchor.fy ?? Number(endDate.slice(0, 4))
+      if (isAnnual) anchors.push({ endDate, fy: anchorFy })
 
       const period: FinancialPeriod = {
         endDate,
-        fiscalLabel: fiscalLabelFor(endDate, anchor.fp ?? undefined, anchor.fy ?? undefined, isAnnual),
+        fiscalLabel: isAnnual
+          ? fiscalLabelFor(endDate, anchor.fp ?? undefined, anchor.fy ?? undefined, true)
+          : quarterlyFiscalLabel(endDate, anchor.fp ?? undefined, anchor.fy ?? undefined, annualCalendar),
       }
       if (anchor.filed && isValidIsoDate(anchor.filed)) period.filedDate = anchor.filed
       if (anchor.form) period.form = anchor.form
@@ -573,18 +745,29 @@ export function parseSecCompanyFacts(
       if (dilutedShares !== undefined && dilutedShares > 0) period.dilutedShares = dilutedShares
       rows.push(period)
     }
-    return rows
+    return { anchors, rows }
   }
 
-  const rawQuarterly = buildSeries(QUARTER_MIN_DAYS, QUARTER_MAX_DAYS, false)
-  const rawAnnual = buildSeries(ANNUAL_MIN_DAYS, ANNUAL_MAX_DAYS, true)
+  const { anchors: annualCalendar, rows: rawAnnual } = buildSeries(ANNUAL_MIN_DAYS, ANNUAL_MAX_DAYS, true)
+  const { rows: rawQuarterly } = buildSeries(QUARTER_MIN_DAYS, QUARTER_MAX_DAYS, false, annualCalendar)
 
-  // Derive standalone Q4 from annual FY minus Q1+Q2+Q3 when all 3 prior quarters exist inside
-  // that fiscal year and no explicit Q4 duration fact was reported.
+  // Derive standalone Q4 metrics from annual FY minus Q1+Q2+Q3 whenever all 3 prior quarters exist
+  // inside that fiscal year. If a partial Q4 row already exists from `12m - 9m` cash-flow
+  // derivation, merge the derived Q4 income metrics into that row rather than skipping Q4.
   const derivedQ4s: FinancialPeriod[] = []
   for (const fy of rawAnnual) {
-    const alreadyHasEnd = rawQuarterly.some((q) => Math.abs(calendarDaysBetween(q.endDate, fy.endDate) ?? 999) <= 15)
-    if (alreadyHasEnd) continue
+    const existingIndex = rawQuarterly.findIndex(
+      (q) => Math.abs(calendarDaysBetween(q.endDate, fy.endDate) ?? 999) <= FISCAL_YEAR_END_TOLERANCE_DAYS,
+    )
+    const existing = existingIndex >= 0 ? rawQuarterly[existingIndex] : undefined
+    if (
+      existing
+      && existing.revenue !== undefined
+      && existing.operatingIncome !== undefined
+      && existing.operatingCashFlow !== undefined
+    ) {
+      continue
+    }
     const priorThree = rawQuarterly.filter((q) => {
       const gap = calendarDaysBetween(q.endDate, fy.endDate)
       return gap !== undefined && gap >= 60 && gap <= 320
@@ -601,21 +784,31 @@ export function parseSecCompanyFacts(
       }
       return total - sum
     }
-    const revenue = sub((p) => p.revenue)
-    const grossProfit = sub((p) => p.grossProfit)
-    const operatingIncome = sub((p) => p.operatingIncome)
-    const netIncome = sub((p) => p.netIncome)
-    const operatingCashFlow = sub((p) => p.operatingCashFlow)
-    const capex = sub((p) => p.capex)
-    const freeCashFlow = operatingCashFlow !== undefined && capex !== undefined
-      ? operatingCashFlow - Math.abs(capex)
-      : undefined
+    const revenue = existing?.revenue ?? sub((p) => p.revenue)
+    const grossProfit = existing?.grossProfit ?? sub((p) => p.grossProfit)
+    const operatingIncome = existing?.operatingIncome ?? sub((p) => p.operatingIncome)
+    const netIncome = existing?.netIncome ?? sub((p) => p.netIncome)
+    const operatingCashFlow = existing?.operatingCashFlow ?? sub((p) => p.operatingCashFlow)
+    const derivedCapex = sub((p) => p.capex)
+    const capex = existing?.capex ?? (derivedCapex === undefined ? undefined : Math.abs(derivedCapex))
+    const freeCashFlow = existing?.freeCashFlow ?? (
+      operatingCashFlow !== undefined && capex !== undefined
+        ? operatingCashFlow - Math.abs(capex)
+        : undefined
+    )
+    const filedDate = existing?.filedDate ?? fy.filedDate
+    const form = existing?.form ?? fy.form
+    const cashAndEquivalents = existing?.cashAndEquivalents ?? fy.cashAndEquivalents
+    const totalDebt = existing?.totalDebt ?? fy.totalDebt
+    const netCash = existing?.netCash ?? fy.netCash
+    const dilutedShares = existing?.dilutedShares ?? fy.dilutedShares
+
     const q4: FinancialPeriod = {
-      endDate: fy.endDate,
+      endDate: existing?.endDate ?? fy.endDate,
       fiscalLabel: `Q4 ${fy.fiscalLabel}`,
     }
-    if (fy.filedDate) q4.filedDate = fy.filedDate
-    if (fy.form) q4.form = fy.form
+    if (filedDate) q4.filedDate = filedDate
+    if (form) q4.form = form
     if (revenue !== undefined) q4.revenue = revenue
     if (grossProfit !== undefined) q4.grossProfit = grossProfit
     if (revenue && revenue > 0 && grossProfit !== undefined) {
@@ -632,11 +825,13 @@ export function parseSecCompanyFacts(
     if (revenue && revenue > 0 && freeCashFlow !== undefined) {
       q4.fcfMarginPercent = roundOne((freeCashFlow / revenue) * 100)
     }
-    if (fy.cashAndEquivalents !== undefined) q4.cashAndEquivalents = fy.cashAndEquivalents
-    if (fy.totalDebt !== undefined) q4.totalDebt = fy.totalDebt
-    if (fy.netCash !== undefined) q4.netCash = fy.netCash
-    if (fy.dilutedShares !== undefined) q4.dilutedShares = fy.dilutedShares
-    derivedQ4s.push(q4)
+    if (cashAndEquivalents !== undefined) q4.cashAndEquivalents = cashAndEquivalents
+    if (totalDebt !== undefined) q4.totalDebt = totalDebt
+    if (netCash !== undefined) q4.netCash = netCash
+    if (dilutedShares !== undefined) q4.dilutedShares = dilutedShares
+
+    if (existingIndex >= 0) rawQuarterly[existingIndex] = q4
+    else derivedQ4s.push(q4)
   }
 
   const allQuarterly = attachYoyMetrics(

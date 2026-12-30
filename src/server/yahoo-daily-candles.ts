@@ -1,13 +1,18 @@
 import { z } from 'zod'
 
+import { SPICE_DEPLOYMENT_ID } from '../deployment'
 import { marketDate } from '../domain/catalyst'
 import { chunked } from '../domain/chunked'
+import { SPICE_DEPLOYMENT_ID_HEADER } from '../domain/deployment'
+import { calendarDaysBetween } from '../domain/expected-move'
 import { errorName, toError } from '../domain/failure'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { addDays, isValidIsoDate } from '../domain/iso-date'
-import { isAfterCashClose, MAX_YEAR_CANDLES } from '../domain/market'
+import { isAfterCashClose, MAX_YEAR_CANDLES, YearCandlesSchema } from '../domain/market'
 import { d1InListChunks, d1RowPlaceholders, rowsPerD1Statement } from './d1-limits'
 import { type AppEnv } from './env'
+import { jsonNoStore, jsonPublic, matchesIfNoneMatch } from './http'
+import { loadStoredPublicMarketUniverse } from './public-market-universe'
 import { yahooFinance, yahooSymbol, type YahooFinanceClient } from './yahoo-finance-client'
 
 /*
@@ -22,10 +27,22 @@ const CANDLE_BOUND_PARAMETERS_PER_ROW = 10
 const CANDLE_ROWS_PER_STATEMENT = rowsPerD1Statement(CANDLE_BOUND_PARAMETERS_PER_ROW)
 /** Calendar days to pull for a full 1-year daily series (with a week of holiday slack). */
 const YEAR_LOOKBACK_CALENDAR_DAYS = 372
+/** Minimum calendar-day span required before publishing a 1Y return anchor (`yearAgoClose`). */
+const MIN_YEAR_RETURN_SPAN_DAYS = 330
+/** Rows lagging `targetDate` beyond this window are likely delisted/halted and retry daily. */
+const STALE_HALTED_LAG_DAYS = 14
+/** Minimum interval between retries for likely delisted/halted rows so they never hog 45s passes. */
+const STALE_HALTED_RETRY_MS = 24 * 60 * 60_000
 /** Concurrency budget for batch Yahoo chart refreshes so a Worker tick stays responsive. */
 const YAHOO_REFRESH_CONCURRENCY = 8
 /** Maximum stale/missing watchlist symbols refreshed in one pass (within Worker subrequest budget). */
 export const MAX_YAHOO_CANDLES_PER_TICK = 50
+
+// Daily closes change once per market day; cache 15 minutes in browsers and 1 hour at the edge
+// once the full watchlist is populated, and fall back to 60s while missing symbols are catching up.
+const YEAR_CANDLES_BROWSER_MAX_AGE_SECONDS = 15 * 60
+const YEAR_CANDLES_EDGE_MAX_AGE_SECONDS = 60 * 60
+const YEAR_CANDLES_CATCHUP_MAX_AGE_SECONDS = 60
 
 const StoredCandlePointSchema = z.object({
   close: z.number().finite().positive(),
@@ -53,6 +70,7 @@ const StoredSeriesRowSchema = z.object({
 const StoredAsOfRowSchema = z.object({
   as_of: z.string(),
   symbol: EquitySymbolSchema,
+  updated_at: z.string(),
 })
 
 export type YahooDailySummary = {
@@ -144,7 +162,8 @@ export async function readYahooYearCandleSeries(
   if (!symbols.length) return { series }
   const { results } = await db.prepare(
     `SELECT symbol, closes_json, as_of FROM yahoo_daily_candles
-      WHERE symbol IN (SELECT value FROM json_each(?))`,
+      WHERE symbol IN (SELECT value FROM json_each(?))
+      ORDER BY symbol ASC`,
   ).bind(JSON.stringify(symbols)).all()
   for (const raw of results) {
     const row = StoredSeriesRowSchema.safeParse(raw)
@@ -163,10 +182,63 @@ export async function readYahooYearCandleSeries(
       continue
     }
     series.set(row.data.symbol, closes.map((point) => point.close))
-    if (asOf === undefined || row.data.as_of < asOf) asOf = row.data.as_of
+    // Use the newest `as_of` across rows so one delisted/halted symbol never drags the top-level
+    // `asOf` backwards and breaks live-price alignment for every active ticker.
+    if (asOf === undefined || row.data.as_of > asOf) asOf = row.data.as_of
   }
   if (skipped) console.warn('YahooYearCandleRowsSkipped', skipped)
   return { asOf, series }
+}
+
+/**
+ * Weak cyrb53 validator over the deterministically ordered year-candles payload so unchanged
+ * EOD series answer `304 Not Modified` without re-sending ~200 KB of closes.
+ */
+export function yearCandlesEtag(payload: z.infer<typeof YearCandlesSchema>): string {
+  const text = JSON.stringify(payload)
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    h1 = Math.imul(h1 ^ code, 2_654_435_761)
+    h2 = Math.imul(h2 ^ code, 1_597_334_677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2_246_822_507) ^ Math.imul(h2 ^ (h2 >>> 13), 3_266_489_909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2_246_822_507) ^ Math.imul(h1 ^ (h1 >>> 13), 3_266_489_909)
+  const hash = 4_294_967_296 * (2_097_151 & h2) + (h1 >>> 0)
+  return `W/"${hash.toString(36)}"`
+}
+
+/** Serves `/api/public-year-candles` with deterministic weak `ETag` and `If-None-Match` -> 304. */
+export async function servePublicYearCandles(request: Request, env: AppEnv): Promise<Response> {
+  if (!env.DB) return jsonNoStore({ error: 'Year history is unavailable' }, { status: 503 })
+  try {
+    const universe = await loadStoredPublicMarketUniverse(env)
+    const { asOf, series } = await readYahooYearCandleSeries(env.DB, universe.symbols)
+    const complete = series.size >= universe.symbols.length
+    const cacheControl = complete
+      ? `public, max-age=${YEAR_CANDLES_BROWSER_MAX_AGE_SECONDS}, s-maxage=${YEAR_CANDLES_EDGE_MAX_AGE_SECONDS}`
+      : `public, max-age=${YEAR_CANDLES_CATCHUP_MAX_AGE_SECONDS}, s-maxage=${YEAR_CANDLES_CATCHUP_MAX_AGE_SECONDS}`
+    const payload = YearCandlesSchema.parse({
+      asOf,
+      series: [...series].map(([symbol, closes]) => ({ closes, symbol })),
+    })
+    const etag = yearCandlesEtag(payload)
+    if (matchesIfNoneMatch(request, etag)) {
+      return new Response(null, {
+        headers: {
+          'Cache-Control': cacheControl,
+          ETag: etag,
+          [SPICE_DEPLOYMENT_ID_HEADER]: SPICE_DEPLOYMENT_ID,
+        },
+        status: 304,
+      })
+    }
+    return jsonPublic(payload, { headers: { ETag: etag } }, cacheControl)
+  } catch (error) {
+    console.error('YearCandlesUnavailable', errorName(toError(error)))
+    return jsonNoStore({ error: 'Year history is temporarily unavailable' }, { status: 503 })
+  }
 }
 
 async function fetchYahooDailyRow(
@@ -200,12 +272,26 @@ async function fetchYahooDailyRow(
   const oneYearCutoff = addDays(latest[0], -365)
   const yearWindow = trimmed.filter(([date]) => date >= oneYearCutoff)
   const activeWindow = yearWindow.length ? yearWindow : trimmed
-  let yearHigh = activeWindow[0]![1].high
-  let yearLow = activeWindow[0]![1].low
-  for (const [, bar] of activeWindow) {
-    if (bar.high > yearHigh) yearHigh = bar.high
-    if (bar.low < yearLow) yearLow = bar.low
+  // A 1-bar stub (such as a delisted ticker) has no meaningful multi-session range or 1Y return.
+  // Partial-year listings keep their to-date high/low and sparkline, but omit `yearAgoClose`
+  // until the series spans a real ~1-year window so incomparable returns never mix into 1Y sorts.
+  const hasMultiDaySeries = activeWindow.length >= 2
+  let yearHigh: number | null = null
+  let yearLow: number | null = null
+  if (hasMultiDaySeries) {
+    yearHigh = activeWindow[0]![1].high
+    yearLow = activeWindow[0]![1].low
+    for (const [, bar] of activeWindow) {
+      if (bar.high > yearHigh) yearHigh = bar.high
+      if (bar.low < yearLow) yearLow = bar.low
+    }
   }
+  const spanDays = hasMultiDaySeries
+    ? calendarDaysBetween(activeWindow[0]![0], latest[0])
+    : undefined
+  const yearAgoClose = spanDays !== undefined && spanDays >= MIN_YEAR_RETURN_SPAN_DAYS
+    ? activeWindow[0]![1].close
+    : null
   return {
     asOf: latest[0],
     close: latest[1].close,
@@ -213,7 +299,7 @@ async function fetchYahooDailyRow(
     prevClose: prior ? prior[1].close : null,
     symbol,
     volume: latest[1].volume ?? null,
-    yearAgoClose: activeWindow[0]![1].close,
+    yearAgoClose,
     yearHigh,
     yearLow,
   }
@@ -260,22 +346,45 @@ export async function refreshYahooDailyCandles(
   if (!db || !symbols.length) return 0
   const canonical = [...new Set(symbols.map((symbol) => EquitySymbolSchema.parse(symbol)))]
   const targetDate = lastSettledMarketDate(now)
-  const existing = new Map<string, string>()
+  const existing = new Map<string, { asOf: string; updatedAt: string }>()
   const { results } = await db.prepare(
-    `SELECT symbol, as_of FROM yahoo_daily_candles
+    `SELECT symbol, as_of, updated_at FROM yahoo_daily_candles
       WHERE symbol IN (SELECT value FROM json_each(?))`,
   ).bind(JSON.stringify(canonical)).all()
   for (const raw of results) {
     const parsed = StoredAsOfRowSchema.safeParse(raw)
-    if (parsed.success) existing.set(parsed.data.symbol, parsed.data.as_of)
+    if (parsed.success) {
+      existing.set(parsed.data.symbol, { asOf: parsed.data.as_of, updatedAt: parsed.data.updated_at })
+    }
   }
   const missing = canonical.filter((symbol) => !existing.has(symbol))
+  const isLongStale = (asOf: string): boolean => {
+    const lagDays = calendarDaysBetween(asOf, targetDate)
+    return lagDays !== undefined && lagDays > STALE_HALTED_LAG_DAYS
+  }
   const stale = canonical
     .filter((symbol) => {
-      const asOf = existing.get(symbol)
-      return asOf !== undefined && asOf < targetDate
+      const row = existing.get(symbol)
+      if (!row || row.asOf >= targetDate) return false
+      // Likely delisted or halted rows (>14 days behind targetDate) are retried at most once per
+      // day so they cannot monopolize 45-second catch-up slots ahead of active symbols.
+      if (isLongStale(row.asOf)) {
+        const updatedAtMs = Date.parse(row.updatedAt)
+        if (Number.isFinite(updatedAtMs) && now.getTime() - updatedAtMs < STALE_HALTED_RETRY_MS) {
+          return false
+        }
+      }
+      return true
     })
-    .sort((left, right) => (existing.get(left) ?? '').localeCompare(existing.get(right) ?? ''))
+    .sort((left, right) => {
+      const leftRow = existing.get(left)!
+      const rightRow = existing.get(right)!
+      const leftTier = isLongStale(leftRow.asOf) ? 1 : 0
+      const rightTier = isLongStale(rightRow.asOf) ? 1 : 0
+      if (leftTier !== rightTier) return leftTier - rightTier
+      return leftRow.asOf.localeCompare(rightRow.asOf)
+        || leftRow.updatedAt.localeCompare(rightRow.updatedAt)
+    })
   const limit = options.maxSymbols ?? MAX_YAHOO_CANDLES_PER_TICK
   const targets = [...missing, ...stale].slice(0, limit)
 

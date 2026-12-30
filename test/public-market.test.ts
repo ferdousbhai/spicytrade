@@ -156,6 +156,11 @@ describe('public market boundary', () => {
     await brokerApi().refreshPublicMarket(env, { session: false })
     await brokerApi().loadStoredPublicMarketSnapshot(env, NOW)
     expect(fetchMock).not.toHaveBeenCalled()
+    // Both Yahoo background catch-up leases were claimed on the first pass.
+    const leases = store.sqlite.prepare('SELECT id FROM market_refresh_lease ORDER BY id').all()
+      .map((row) => String(row.id))
+    expect(leases).toContain('yahoo-daily-candles')
+    expect(leases).toContain('yahoo-earnings')
     store.close()
   })
 

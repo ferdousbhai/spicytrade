@@ -56,7 +56,7 @@ ${PLACEMENT_EXECUTION_RULES}`
 ${PLACEMENT_EXECUTION_RULES}`
   const rules = free
     ? `${access}
-- Free covers 1 brokerage and 1 account. SpicyTrade Pro (${PRICING_URL}) adds the rest, and alerts on held positions.`
+- Free covers 1 brokerage and 1 account. spicytrade Pro (${PRICING_URL}) adds the rest, and alerts on held positions.`
     : access
   return `
 ${SITE_NAME} is market data${summary}. Not financial advice. Read the
@@ -157,7 +157,7 @@ export const SPICE_GUIDE = `
 
 Options research, price history, and market data from your own brokerage login. Not financial advice.
 
-Two MCP versions:
+Three MCP endpoints:
 - Public read-only Free (/mcp, 4 tools, no login): \`read_market\`, \`research_symbol\`, \`read_brief\`, and \`search_symbols\`.
 - Member MCP (/mcp/member, Google OAuth, any broker): adds research writes plus Pro position alerts (\`read_alerts\`, \`manage_alerts\`) for positions held at any broker.
 - Brokerage and guarded trading (/mcp/tastytrade or local CLI): adds \`read_options\` and \`read_account\`, plus \`preview_order\`, \`place_order\`, and \`manage_order\`. Free covers 1 broker and 1 account; Pro (${PRICING_URL}) adds more, plus alerts on positions held at any broker.

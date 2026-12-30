@@ -65,6 +65,7 @@ import {
   releaseMarketRefresh,
 } from './tastytrade-market-store'
 import { MAX_YAHOO_CANDLES_PER_TICK, readYahooDailySummaries, refreshYahooDailyCandles } from './yahoo-daily-candles'
+import { refreshStaleYahooEarnings } from './yahoo-positioning'
 import { CallerVisibleError } from './caller-visible-error'
 import { type QuoteToken } from './market-feed-contracts'
 
@@ -560,11 +561,15 @@ export type PublicMarketRefresh = { session: boolean }
 
 /** Minimum interval between background Yahoo EOD catch-up batches (aligns with the 60s snapshot refresh). */
 const YAHOO_CANDLE_CATCHUP_LEASE_MS = 45 * 1_000
+/** Minimum interval between background Yahoo positioning & earnings catch-up batches. */
+const YAHOO_EARNINGS_CATCHUP_LEASE_MS = 60 * 1_000
+/** Bounded per-tick batch size for background Yahoo earnings catch-up inside `refreshPublicMarket`. */
+const MAX_YAHOO_EARNINGS_CATCHUP_PER_TICK = 15
 
 /**
  * Bring the store behind the public snapshot up to date: resolve any symbol admitted without a
  * catalog row, re-read the trading session when it is due, and catch up any missing/stale Yahoo
- * EOD daily closes behind a lease.
+ * EOD daily closes and Yahoo earnings/positioning rows behind independent leases.
  */
 async function refreshPublicMarket(env: AppEnv, due: PublicMarketRefresh): Promise<void> {
   const { symbols } = await loadStoredPublicMarketUniverse(env)
@@ -572,10 +577,22 @@ async function refreshPublicMarket(env: AppEnv, due: PublicMarketRefresh): Promi
   if (due.session) await cacheProviderSession(env, await tastyRequest(env, '/market-time/equities/sessions/current'))
   if (env.DB && symbols.length) {
     const now = new Date()
-    if (await claimMarketRefresh(env, YAHOO_CANDLE_CATCHUP_LEASE_MS, now, 'yahoo-daily-candles')) {
-      await refreshYahooDailyCandles(env, symbols, now, undefined, { maxSymbols: MAX_YAHOO_CANDLES_PER_TICK })
-        .catch((cause: unknown) => console.error('YahooDailyCandlesCatchupFailed', errorName(toError(cause))))
-    }
+    await Promise.all([
+      claimMarketRefresh(env, YAHOO_CANDLE_CATCHUP_LEASE_MS, now, 'yahoo-daily-candles')
+        .then((claimed) => (
+          claimed
+            ? refreshYahooDailyCandles(env, symbols, now, undefined, { maxSymbols: MAX_YAHOO_CANDLES_PER_TICK })
+            : undefined
+        ))
+        .catch((cause: unknown) => console.error('YahooDailyCandlesCatchupFailed', errorName(toError(cause)))),
+      claimMarketRefresh(env, YAHOO_EARNINGS_CATCHUP_LEASE_MS, now, 'yahoo-earnings')
+        .then((claimed) => (
+          claimed
+            ? refreshStaleYahooEarnings(env.DB, symbols, now, { maxSymbols: MAX_YAHOO_EARNINGS_CATCHUP_PER_TICK })
+            : undefined
+        ))
+        .catch((cause: unknown) => console.error('YahooEarningsCatchupFailed', errorName(toError(cause)))),
+    ])
   }
 }
 

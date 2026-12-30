@@ -285,6 +285,7 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
   it('challenges unauthenticated callers and faulty JWKS lookups with RFC 9728 metadata, never leaking token material', async () => {
     const unauth = await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST), env, executionContext)
     expect(unauth.status).toBe(401)
+    expect(unauth.headers.get('Cache-Control')).toBe('no-store')
     expect(unauth.headers.get('WWW-Authenticate')).toContain(`resource_metadata="${TASTYTRADE_PRM_URL}"`)
 
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -579,6 +580,8 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
 
     const consentPage = await handleTastytradeOAuthRequest(new Request(authzUrl), env, now)
     expect(consentPage?.status).toBe(200)
+    expect(consentPage?.headers.get('X-Robots-Tag')).toBe('noindex')
+    expect(consentPage?.headers.get('Cache-Control')).toBe('no-store')
     const csp = consentPage?.headers.get('content-security-policy') ?? ''
     expect(csp).toContain("default-src 'none'")
     expect(csp).toContain("frame-ancestors 'none'")
@@ -586,6 +589,7 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
     const csrfCookie = cookiePairFrom(consentPage!)
     expect(csrfCookie).toMatch(/^__Host-st_tt_oauth=/)
     const html = await consentPage!.text()
+    expect(html).toContain('<meta name="robots" content="noindex" />')
     expect(html).toContain('claude.ai')
     const tx = hiddenInputValue(html, 'tx')
 
@@ -764,6 +768,8 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
       `${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}?client_id=${encodeURIComponent(pubBody.client_id)}&redirect_uri=https://evil.example/cb&response_type=code&code_challenge=${pkceChallenge('a'.repeat(43))}&code_challenge_method=S256`,
     ), env, now)
     expect(badRedirect?.status).toBe(400)
+    expect(badRedirect?.headers.get('X-Robots-Tag')).toBe('noindex')
+    expect(await badRedirect?.text()).toContain('<meta name="robots" content="noindex" />')
 
     // Bad resource and bad scope redirect with standard OAuth error codes.
     const badResource = await handleTastytradeOAuthRequest(new Request(

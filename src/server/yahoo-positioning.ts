@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { chunked } from '../domain/chunked'
+import { calendarDaysBetween } from '../domain/expected-move'
 import { errorName, toError } from '../domain/failure'
 import {
   MAX_INSIDER_TRANSACTIONS,
@@ -32,6 +34,12 @@ import {
  */
 
 export const YAHOO_POSITIONING_TTL_MS = 12 * 60 * 60_000
+/** Maximum watchlist symbols whose Yahoo positioning + earnings dates refresh per scheduled tick. */
+export const MAX_YAHOO_EARNINGS_PER_TICK = 25
+const YAHOO_EARNINGS_CONCURRENCY = 4
+/** Prior-year quarter window (calendar days) for ADR quarterly YoY revenue comparisons. */
+const YOY_QUARTER_MIN_DAYS = 350
+const YOY_QUARTER_MAX_DAYS = 380
 const YAHOO_DELAY_NOTE = 'Delayed market, insider, and bi-monthly short-interest snapshot via Yahoo Finance'
 
 const StoredPositioningRowSchema = z.object({
@@ -39,6 +47,13 @@ const StoredPositioningRowSchema = z.object({
   fetched_at: z.string(),
   payload_json: z.string().nullable(),
   status: z.enum(['running', 'complete', 'unavailable', 'failed']),
+})
+
+const StoredPositioningFreshnessRowSchema = z.object({
+  failed_at: z.string().nullable(),
+  fetched_at: z.string(),
+  status: z.enum(['running', 'complete', 'unavailable', 'failed']),
+  symbol: EquitySymbolSchema,
 })
 
 function toIsoDate(value: string | null | undefined): string | undefined {
@@ -109,8 +124,8 @@ export function parseYahooPositioning(
   if (ev !== undefined) valuation.enterpriseValue = Math.round(ev)
   if (evEbitda !== undefined) valuation.enterpriseToEbitda = roundTwo(evEbitda)
   if (evRev !== undefined) valuation.enterpriseToRevenue = roundTwo(evRev)
-  if (fpe !== undefined) valuation.forwardPE = roundTwo(fpe)
-  if (tpe !== undefined) valuation.trailingPE = roundTwo(tpe)
+  if (fpe !== undefined && roundTwo(fpe) > 0) valuation.forwardPE = roundTwo(fpe)
+  if (tpe !== undefined && roundTwo(tpe) > 0) valuation.trailingPE = roundTwo(tpe)
   if (ptb !== undefined) valuation.priceToBook = roundTwo(ptb)
   if (beta !== undefined) valuation.beta = roundTwo(beta)
 
@@ -231,6 +246,17 @@ function parseAdrFundamentals(raw: readonly YahooFundamentalsRow[] | undefined):
     periods.push(period)
   }
   periods.sort((a, b) => b.endDate.localeCompare(a.endDate))
+  for (const period of periods) {
+    if (period.revenue === undefined) continue
+    const prior = periods.find((candidate) => {
+      if (candidate.endDate >= period.endDate) return false
+      const gap = calendarDaysBetween(candidate.endDate, period.endDate)
+      return gap !== undefined && gap >= YOY_QUARTER_MIN_DAYS && gap <= YOY_QUARTER_MAX_DAYS
+    })
+    if (prior?.revenue && prior.revenue > 0) {
+      period.revenueYoyPercent = roundOne(((period.revenue - prior.revenue) / prior.revenue) * 100)
+    }
+  }
   return periods.slice(0, MAX_QUARTERLY_PERIODS)
 }
 
@@ -304,7 +330,7 @@ export async function readOrRefreshYahooPositioning(
   const canonical = EquitySymbolSchema.parse(symbol)
   const now = options.now ?? new Date()
   const claimed = await claimYahooRefresh(db, canonical, now)
-  if (!claimed) return readStoredYahooPositioning(db, canonical)
+  if (!claimed) return readStoredYahooPositioning(db, canonical, now)
 
   const finishedAt = now.toISOString()
   try {
@@ -346,6 +372,88 @@ export async function readOrRefreshYahooPositioning(
            failed_at = ?
        WHERE symbol = ?`,
     ).bind(finishedAt, canonical).run()
-    return readStoredYahooPositioning(db, canonical)
+    return readStoredYahooPositioning(db, canonical, now)
   }
+}
+
+/**
+ * Refresh missing or stale `yahoo_positioning` rows (which also persist Yahoo `calendarEvents`
+ * earnings catalysts) for up to `maxSymbols` watchlist symbols, skipping already-fresh rows so
+ * steady-state catch-up ticks make zero Yahoo requests.
+ */
+export async function refreshStaleYahooEarnings(
+  db: D1Database | undefined,
+  symbols: readonly string[],
+  now = new Date(),
+  options: {
+    client?: Pick<YahooFinanceClient, 'fundamentalsTimeSeries' | 'quoteSummary'>
+    maxSymbols?: number
+  } = {},
+): Promise<number> {
+  if (!db || !symbols.length) return 0
+  const canonical = [...new Set(symbols.map((symbol) => EquitySymbolSchema.parse(symbol)))]
+  const { results } = await db.prepare(
+    `SELECT symbol, status, fetched_at, failed_at FROM yahoo_positioning
+      WHERE symbol IN (SELECT value FROM json_each(?))`,
+  ).bind(JSON.stringify(canonical)).all()
+
+  const existing = new Map<string, z.infer<typeof StoredPositioningFreshnessRowSchema>>()
+  for (const raw of results) {
+    const parsed = StoredPositioningFreshnessRowSchema.safeParse(raw)
+    if (parsed.success) existing.set(parsed.data.symbol, parsed.data)
+  }
+
+  const freshCutoff = new Date(now.getTime() - YAHOO_POSITIONING_TTL_MS).toISOString()
+  const runningCutoff = new Date(now.getTime() - DD_REFRESH_RUN_BUDGET_MS).toISOString()
+  const failedCutoff = new Date(now.getTime() - DD_FAILED_RETRY_MS).toISOString()
+
+  const candidates: Array<{ stamp: string; symbol: string; tier: number }> = []
+  for (const symbol of canonical) {
+    const row = existing.get(symbol)
+    if (!row) {
+      candidates.push({ stamp: '', symbol, tier: 0 })
+      continue
+    }
+    if (!Number.isFinite(Date.parse(row.fetched_at))) {
+      candidates.push({ stamp: '', symbol, tier: 1 })
+      continue
+    }
+    if ((row.status === 'complete' || row.status === 'unavailable') && row.fetched_at <= freshCutoff) {
+      candidates.push({ stamp: row.fetched_at, symbol, tier: 1 })
+      continue
+    }
+    if (row.status === 'running' && row.fetched_at <= runningCutoff) {
+      candidates.push({ stamp: row.fetched_at, symbol, tier: 1 })
+      continue
+    }
+    const failedStamp = row.failed_at ?? row.fetched_at
+    if (row.status === 'failed' && failedStamp <= failedCutoff) {
+      candidates.push({ stamp: failedStamp, symbol, tier: 2 })
+    }
+  }
+
+  if (!candidates.length) return 0
+  candidates.sort((left, right) => (
+    left.tier - right.tier
+    || left.stamp.localeCompare(right.stamp)
+    || left.symbol.localeCompare(right.symbol)
+  ))
+  const targets = candidates
+    .slice(0, options.maxSymbols ?? MAX_YAHOO_EARNINGS_PER_TICK)
+    .map((candidate) => candidate.symbol)
+
+  let refreshed = 0
+  for (const group of chunked(targets, YAHOO_EARNINGS_CONCURRENCY)) {
+    const outcomes = await Promise.all(group.map(async (symbol) => {
+      try {
+        const read = await readOrRefreshYahooPositioning(db, symbol, { client: options.client, now })
+        return read.status === 'ready' ? 1 : 0
+      } catch (cause) {
+        console.error('YahooEarningsRefreshFailed', errorName(toError(cause)))
+        return 0
+      }
+    }))
+    refreshed += outcomes.reduce<number>((sum, count) => sum + count, 0)
+  }
+  return refreshed
 }

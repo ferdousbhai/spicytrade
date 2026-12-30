@@ -196,6 +196,130 @@ describe('SEC EDGAR parsers and attention-funded cache', () => {
     })
   })
 
+  it('preserves true fiscal years across comparative filings and reconciles non-calendar quarters', () => {
+    const comparativeFacts = {
+      cik: 1341439,
+      entityName: 'ORACLE CORP',
+      facts: {
+        'us-gaap': {
+          Revenues: {
+            units: {
+              USD: [
+                // Annual FY24 & FY25 originally filed in their own 10-Ks, then re-reported
+                // comparatively inside the FY26 10-K with `fy: 2026` (and a small FY25 restatement).
+                { end: '2024-05-31', filed: '2024-06-20', form: '10-K', fp: 'FY', fy: 2024, start: '2023-06-01', val: 53_000_000_000 },
+                { end: '2024-05-31', filed: '2026-06-20', form: '10-K', fp: 'FY', fy: 2026, start: '2023-06-01', val: 53_000_000_000 },
+                { end: '2025-05-31', filed: '2025-06-20', form: '10-K', fp: 'FY', fy: 2025, start: '2024-06-01', val: 57_000_000_000 },
+                { end: '2025-05-31', filed: '2026-06-20', form: '10-K', fp: 'FY', fy: 2026, start: '2024-06-01', val: 57_400_000_000 },
+                { end: '2026-05-31', filed: '2026-06-20', form: '10-K', fp: 'FY', fy: 2026, start: '2025-06-01', val: 65_000_000_000 },
+                // Older FY23 reported ONLY as a 2-year comparative column inside FY25 10-K (`fy: 2025`).
+                { end: '2023-05-31', filed: '2025-06-20', form: '10-K', fp: 'FY', fy: 2025, start: '2022-06-01', val: 50_000_000_000 },
+                // Quarterly Q1 FY26 re-reported comparatively inside Q1 FY27 10-Q.
+                { end: '2025-08-31', filed: '2025-09-10', form: '10-Q', fp: 'Q1', fy: 2026, start: '2025-06-01', val: 14_900_000_000 },
+                { end: '2025-08-31', filed: '2026-09-10', form: '10-Q', fp: 'Q1', fy: 2027, start: '2025-06-01', val: 14_950_000_000 },
+                // Q1 FY27 with mistagged `fy: 2026` in XBRL reconciled against FY26 end (`2026-05-31`).
+                { end: '2026-08-31', filed: '2026-09-10', form: '10-Q', fp: 'Q1', fy: 2026, start: '2026-06-01', val: 19_300_000_000 },
+                { end: '2026-11-30', filed: '2026-12-15', form: '10-Q', fp: 'Q2', fy: 2027, start: '2026-09-01', val: 22_100_000_000 },
+              ],
+            },
+          },
+        },
+      },
+    }
+
+    const parsed = parseSecCompanyFacts(comparativeFacts, '0001341439', 'ORACLE CORP')
+    expect(parsed?.annual.map((row) => [row.endDate, row.fiscalLabel, row.revenue])).toEqual([
+      ['2026-05-31', 'FY26', 65_000_000_000],
+      ['2025-05-31', 'FY25', 57_400_000_000],
+      ['2024-05-31', 'FY24', 53_000_000_000],
+      ['2023-05-31', 'FY23', 50_000_000_000],
+    ])
+    expect(parsed?.quarterly.map((row) => [row.endDate, row.fiscalLabel, row.revenue])).toEqual([
+      ['2026-11-30', 'Q2 FY27', 22_100_000_000],
+      ['2026-08-31', 'Q1 FY27', 19_300_000_000],
+      ['2025-08-31', 'Q1 FY26', 14_950_000_000],
+    ])
+  })
+
+  it('merges derived Q4 income metrics with 12m-9m Q4 cash flows instead of skipping Q4 derivation', () => {
+    const q4MergeFacts = {
+      cik: 320193,
+      entityName: 'Apple Inc.',
+      facts: {
+        'us-gaap': {
+          GrossProfit: {
+            units: {
+              USD: [
+                { end: '2025-12-27', filed: '2026-01-30', form: '10-Q', fp: 'Q1', fy: 2026, start: '2025-09-28', val: 60_000_000_000 },
+                { end: '2026-03-28', filed: '2026-05-01', form: '10-Q', fp: 'Q2', fy: 2026, start: '2025-12-28', val: 45_000_000_000 },
+                { end: '2026-06-27', filed: '2026-08-01', form: '10-Q', fp: 'Q3', fy: 2026, start: '2026-03-29', val: 44_000_000_000 },
+                { end: '2026-09-26', filed: '2026-10-30', form: '10-K', fp: 'FY', fy: 2026, start: '2025-09-28', val: 199_000_000_000 },
+              ],
+            },
+          },
+          NetCashProvidedByUsedInOperatingActivities: {
+            units: {
+              USD: [
+                // Cumulative YTD cash flows produce a partial Q4 cash-flow row (`fp: 'FY'`) at 2026-09-26.
+                { end: '2025-12-27', filed: '2026-01-30', form: '10-Q', fp: 'Q1', fy: 2026, start: '2025-09-28', val: 35_000_000_000 },
+                { end: '2026-03-28', filed: '2026-05-01', form: '10-Q', fp: 'Q2', fy: 2026, start: '2025-09-28', val: 60_000_000_000 },
+                { end: '2026-06-27', filed: '2026-08-01', form: '10-Q', fp: 'Q3', fy: 2026, start: '2025-09-28', val: 85_000_000_000 },
+                { end: '2026-09-26', filed: '2026-10-30', form: '10-K', fp: 'FY', fy: 2026, start: '2025-09-28', val: 115_000_000_000 },
+              ],
+            },
+          },
+          OperatingIncomeLoss: {
+            units: {
+              USD: [
+                { end: '2025-12-27', filed: '2026-01-30', form: '10-Q', fp: 'Q1', fy: 2026, start: '2025-09-28', val: 42_000_000_000 },
+                { end: '2026-03-28', filed: '2026-05-01', form: '10-Q', fp: 'Q2', fy: 2026, start: '2025-12-28', val: 30_000_000_000 },
+                { end: '2026-06-27', filed: '2026-08-01', form: '10-Q', fp: 'Q3', fy: 2026, start: '2026-03-29', val: 28_000_000_000 },
+                { end: '2026-09-26', filed: '2026-10-30', form: '10-K', fp: 'FY', fy: 2026, start: '2025-09-28', val: 130_000_000_000 },
+              ],
+            },
+          },
+          PaymentsToAcquirePropertyPlantAndEquipment: {
+            units: {
+              USD: [
+                { end: '2025-12-27', filed: '2026-01-30', form: '10-Q', fp: 'Q1', fy: 2026, start: '2025-09-28', val: 3_000_000_000 },
+                { end: '2026-03-28', filed: '2026-05-01', form: '10-Q', fp: 'Q2', fy: 2026, start: '2025-09-28', val: 6_000_000_000 },
+                { end: '2026-06-27', filed: '2026-08-01', form: '10-Q', fp: 'Q3', fy: 2026, start: '2025-09-28', val: 9_000_000_000 },
+                { end: '2026-09-26', filed: '2026-10-30', form: '10-K', fp: 'FY', fy: 2026, start: '2025-09-28', val: 13_000_000_000 },
+              ],
+            },
+          },
+          RevenueFromContractWithCustomerExcludingAssessedTax: {
+            units: {
+              USD: [
+                { end: '2025-12-27', filed: '2026-01-30', form: '10-Q', fp: 'Q1', fy: 2026, start: '2025-09-28', val: 125_000_000_000 },
+                { end: '2026-03-28', filed: '2026-05-01', form: '10-Q', fp: 'Q2', fy: 2026, start: '2025-12-28', val: 95_000_000_000 },
+                { end: '2026-06-27', filed: '2026-08-01', form: '10-Q', fp: 'Q3', fy: 2026, start: '2026-03-29', val: 90_000_000_000 },
+                { end: '2026-09-26', filed: '2026-10-30', form: '10-K', fp: 'FY', fy: 2026, start: '2025-09-28', val: 410_000_000_000 },
+              ],
+            },
+          },
+        },
+      },
+    }
+
+    const parsed = parseSecCompanyFacts(q4MergeFacts, '0000320193', 'Apple Inc.')
+    const q4Rows = parsed?.quarterly.filter((row) => row.endDate === '2026-09-26') ?? []
+    expect(q4Rows).toHaveLength(1)
+    expect(q4Rows[0]).toMatchObject({
+      capex: 4_000_000_000,
+      endDate: '2026-09-26',
+      fcfMarginPercent: 26,
+      fiscalLabel: 'Q4 FY26',
+      freeCashFlow: 26_000_000_000,
+      grossMarginPercent: 50,
+      grossProfit: 50_000_000_000,
+      operatingCashFlow: 30_000_000_000,
+      operatingIncome: 30_000_000_000,
+      operatingMarginPercent: 30,
+      revenue: 100_000_000_000,
+    })
+  })
+
   it('flags activist 13D/G, S-3/424B5 dilution shelves, and recent Form 4 counts from SEC submissions', () => {
     const parsed = parseSecSubmissions({
       cik: '1766502',
@@ -448,5 +572,24 @@ describe('Yahoo positioning parser & D1 receipt cache', () => {
     ])
     expect(mixed).toContain('<th scope="col">Revenue</th>')
     expect(mixed).toContain('<small>operating revenue</small>')
+  })
+
+  it('computes ADR revenueYoyPercent from prior-year quarters and omits non-positive forwardPE', () => {
+    const parsed = parseYahooPositioning(
+      {
+        defaultKeyStatistics: { enterpriseValue: 50_000_000_000, forwardPE: -1_238.4 },
+        summaryDetail: { trailingPE: 0 },
+      },
+      [
+        { date: '2026-09-30', totalRevenue: 4_800_000_000 },
+        { date: '2026-06-30', totalRevenue: 4_200_000_000 },
+        { date: '2025-09-30', totalRevenue: 4_000_000_000 },
+      ],
+    )
+
+    expect(parsed?.valuation.forwardPE).toBeUndefined()
+    expect(parsed?.valuation.trailingPE).toBeUndefined()
+    expect(parsed?.adrQuarterly?.find((row) => row.endDate === '2026-09-30')?.revenueYoyPercent).toBe(20)
+    expect(parsed?.adrQuarterly?.find((row) => row.endDate === '2026-06-30')?.revenueYoyPercent).toBeUndefined()
   })
 })

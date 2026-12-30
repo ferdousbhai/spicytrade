@@ -16,35 +16,54 @@ type YearCandlesRead = {
   series: ReadonlyMap<string, readonly number[]>
 }
 
-let request: { coveredCount: number; day: string; promise: Promise<YearCandlesRead> } | undefined
+type YearCandlesRequest = {
+  coveredCount: number
+  day: string
+  promise: Promise<YearCandlesRead>
+  settled: boolean
+}
+
+let request: YearCandlesRequest | undefined
 
 const NO_SERIES: ReadonlyMap<string, readonly number[]> = new Map()
 const NOT_YET_READ: YearCandlesRead = { failed: false, series: NO_SERIES }
 
-function loadYearCandles(day: string, expectedCount: number): Promise<YearCandlesRead> {
-  // Reuse the shared promise unless the market day rolled over or the snapshot now carries more
-  // symbols with 1Y history than this copy covered (e.g. while backfill batches complete).
-  if (request && request.day === day && request.coveredCount >= expectedCount) return request.promise
-  const pending: NonNullable<typeof request> = {
-    coveredCount: expectedCount,
-    day,
-    promise: loadPublicJson('/api/public-year-candles', YearCandlesSchema)
-      .then((parsed): YearCandlesRead => {
-        pending.coveredCount = Math.max(expectedCount, parsed.series.length)
-        return {
-          asOf: parsed.asOf,
-          failed: false,
-          loadedDay: day,
-          series: new Map(parsed.series.map((entry) => [entry.symbol, entry.closes])),
-        }
-      })
-      .catch((): YearCandlesRead => {
-        if (request === pending) request = undefined
-        return { failed: true, series: NO_SERIES }
-      }),
+export async function loadYearCandles(day: string, expectedCount: number): Promise<YearCandlesRead> {
+  // Reuse the shared promise while it is in-flight for the same market day, or once settled when
+  // it already covers `expectedCount`. Waiting for an in-flight request to settle prevents a
+  // duplicate fetch on initial mount when the snapshot arrives (`0` -> `140`) mid-request.
+  if (request && request.day === day) {
+    if (request.settled) {
+      if (request.coveredCount >= expectedCount) return request.promise
+    } else {
+      const active = request
+      const settledRead = await active.promise
+      if (settledRead.failed || active.coveredCount >= expectedCount) return settledRead
+      if (request && request !== active && request.day === day) {
+        return loadYearCandles(day, expectedCount)
+      }
+    }
   }
+  let pending: YearCandlesRequest
+  const promise = loadPublicJson('/api/public-year-candles', YearCandlesSchema)
+    .then((parsed): YearCandlesRead => {
+      pending.settled = true
+      pending.coveredCount = Math.max(expectedCount, parsed.series.length)
+      return {
+        asOf: parsed.asOf,
+        failed: false,
+        loadedDay: day,
+        series: new Map(parsed.series.map((entry) => [entry.symbol, entry.closes])),
+      }
+    })
+    .catch((): YearCandlesRead => {
+      pending.settled = true
+      if (request === pending) request = undefined
+      return { failed: true, series: NO_SERIES }
+    })
+  pending = { coveredCount: expectedCount, day, promise, settled: false }
   request = pending
-  return pending.promise
+  return promise
 }
 
 /**

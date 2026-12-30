@@ -316,14 +316,25 @@ export async function serveMemberStream(
   readIdentity?: IdentityReader,
 ): Promise<Response> {
   if (!isSameOriginWebSocketRequest(request)) {
-    return new Response('Cross-origin WebSocket rejected', { status: 403 })
+    return new Response('Cross-origin WebSocket rejected', {
+      headers: { 'Cache-Control': 'no-store' },
+      status: 403,
+    })
   }
-  if (!env.MARKET_FEED) return new Response('Live market feed unavailable', { status: 503 })
+  if (!env.MARKET_FEED) {
+    return new Response('Live market feed unavailable', {
+      headers: { 'Cache-Control': 'no-store' },
+      status: 503,
+    })
+  }
   const url = new URL(request.url)
   try {
     url.searchParams.set('symbols', parseRequestedSymbols(url).join(','))
   } catch {
-    return new Response('Invalid market feed subscription', { status: 400 })
+    return new Response('Invalid market feed subscription', {
+      headers: { 'Cache-Control': 'no-store' },
+      status: 400,
+    })
   }
   const connection = await memberConnection(request, env, now, readIdentity)
   if ('response' in connection) return connection.response
@@ -333,6 +344,9 @@ export async function serveMemberStream(
       .fetch(relayRequest(request, url, quoteToken))
   } catch (cause) {
     console.error('MemberStreamFailed', errorName(toError(cause)))
-    return new Response('Live market feed unavailable', { status: 502 })
+    return new Response('Live market feed unavailable', {
+      headers: { 'Cache-Control': 'no-store' },
+      status: 502,
+    })
   }
 }

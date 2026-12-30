@@ -427,8 +427,15 @@ function protectedResourceMetadataPath(pathname: string): string {
 /** A 401 `invalid_token` challenge that names the discovery document for whichever MCP path was called. */
 function authChallenge(request: Request, description: string): Response {
   const metadataPath = protectedResourceMetadataPath(new URL(request.url).pathname)
-  return bearerAuthChallengeResponse(new OAuthError('invalid_token', description), {
+  const challenge = bearerAuthChallengeResponse(new OAuthError('invalid_token', description), {
     resourceMetadataUrl: new URL(metadataPath, request.url).toString(),
+  })
+  const headers = new Headers(challenge.headers)
+  headers.set('Cache-Control', 'no-store')
+  return new Response(challenge.body, {
+    headers,
+    status: challenge.status,
+    statusText: challenge.statusText,
   })
 }
 
