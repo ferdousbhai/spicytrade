@@ -258,8 +258,9 @@ describe('thesis store lifecycle', () => {
     const hub = await readThesesHub(store.database)
     expect(hub.active).toHaveLength(1)
     expect(hub.active[0]).toMatchObject({
-      entryPrice: 31.8,
-      entrySpyPrice: 604.2,
+      // Written before the Dec 17 open, so the entry is the prior stored close, not Dec 17's own.
+      entryPrice: 30.25,
+      entrySpyPrice: 598.4,
       id: 'chwy-2026-12-17',
       symbol: 'CHWY',
     })
@@ -270,6 +271,28 @@ describe('thesis store lifecycle', () => {
     expect(count).toBe(2)
     const after = await readThesisBySlug(store.database, 'chwy-2026-12-17')
     expect(after?.updates).toHaveLength(2)
+  })
+
+  it('prices an unpriced brief from the last close settled before publication, and never from a stale row', async () => {
+    const closes = [
+      { close: 30.25, sequence: 0, time: Date.parse('2026-12-16T00:00:00.000Z') },
+      { close: 31.8, sequence: 0, time: Date.parse('2026-12-17T00:00:00.000Z') },
+    ]
+    const entryFor = async (publishedAt: string, candlesAsOf: string) => {
+      await replaceYearCandles(store.database, candlesAsOf, ['CHWY', 'SPY'], new Map([['CHWY', closes], ['SPY', closes]]))
+      const brief = await publishDailyBrief(store.database, baseSubmission({
+        marketDate: '2026-12-17',
+        recommendations: [{ direction: 'bullish', symbol: 'CHWY', thesis: 'Unpriced.', trade: 'Buy CHWY' }],
+      }), new Date(publishedAt))
+      store.sqlite.prepare('DELETE FROM theses').run()
+      await syncThesesFromBrief(store.database, brief, new Date('2026-12-19T14:00:00.000Z'))
+      const { entryPrice, entrySpyPrice } = (await readThesisBySlug(store.database, 'chwy-2026-12-17'))!
+      return [entryPrice, entrySpyPrice]
+    }
+    expect(await entryFor('2026-12-17T11:35:00.000Z', '2026-12-17')).toEqual([30.25, 30.25])
+    expect(await entryFor('2026-12-17T21:35:00.000Z', '2026-12-17')).toEqual([31.8, 31.8])
+    // The refresh last ran on the 15th, so nothing stored can speak for the 16th.
+    expect(await entryFor('2026-12-17T11:35:00.000Z', '2026-12-15')).toEqual([null, null])
   })
 
   it('exposes filtered public thesis queries through MCP read_theses without private user ids', async () => {

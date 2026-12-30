@@ -38,7 +38,7 @@ const TRADE_FIELDS = [
   'dayVolume', 'dayTurnover',
 ]
 
-type Listener = (event: { data?: unknown }) => void
+type Listener = (event: { code?: number; data?: unknown }) => void
 
 class FakeUpstreamWebSocket {
   static readonly CONNECTING = 0
@@ -64,9 +64,9 @@ class FakeUpstreamWebSocket {
     this.sent.push(frame)
   }
 
-  close(): void {
+  close(code = 1000): void {
     this.readyState = FakeUpstreamWebSocket.CLOSED
-    this.emit('close')
+    for (const listener of this.listeners.get('close') ?? []) listener({ code })
   }
 
   open(): void {
@@ -278,6 +278,26 @@ describe('MarketFeedCore', () => {
 
     FakeUpstreamWebSocket.instances[1]!.close()
     await context.drain()
+  })
+
+  it('logs the handshake phase and close code when the upstream hangs up', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const context = new FakeContext([downstream(['SPY'])])
+    const feed = new MarketFeedCore(context, liveEnvironment())
+    await feed.alarm()
+    FakeUpstreamWebSocket.instances[0]!.close(1006)
+    await context.drain()
+    await feed.alarm()
+    const second = FakeUpstreamWebSocket.instances[1]!
+    second.open()
+    second.message({ type: 'AUTH_STATE', channel: 0, state: 'UNAUTHORIZED' })
+    await context.drain()
+    second.close(1008)
+    await context.drain()
+    expect(logged.mock.calls).toEqual([
+      ['MarketFeedUpstreamClosed', 'connecting:1006'],
+      ['MarketFeedUpstreamClosed', 'initial-unauthorized:1008'],
+    ])
   })
 
   // dxLink spells a slot it has no value for as "NaN". A contract with no Greeks right now is

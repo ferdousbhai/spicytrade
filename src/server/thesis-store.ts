@@ -6,6 +6,7 @@ import { marketDate } from '../domain/catalyst'
 import { calendarDaysBetween } from '../domain/expected-move'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { addDays } from '../domain/iso-date'
+import { isAfterCashClose } from '../domain/market'
 import {
   PublicThesesResponseSchema,
   ThesisSchema,
@@ -56,7 +57,7 @@ const WATCHING_SETUP_SELECT_COLUMNS = `
 `
 
 const StoredClosesSchema = z.array(CandlePointSchema).max(MAX_YEAR_CANDLES)
-const CandleRowSchema = z.object({ closes_json: z.string(), symbol: z.string() })
+const CandleRowSchema = z.object({ as_of: z.string(), closes_json: z.string(), symbol: z.string() })
 const QuoteRowSchema = z.object({ price: z.number(), symbol: z.string() })
 const IdRowSchema = z.object({ id: z.string() })
 const CountRowSchema = z.object({ count: z.number() })
@@ -67,27 +68,44 @@ const LatestBriefIdRowSchema = z.object({ id: z.string() })
 const CANDLE_LOOKBACK_MAX_DAYS = 4
 
 /**
- * Looks up historical closing prices on `targetDate` from `year_candles` (and, ONLY when
- * `targetDate` is today's New York market date and no daily candle exists yet for today, falls
- * back to `tastytrade_market_quotes`). Never attaches today's live quote to a past market date.
+ * The last session whose official close existed when a brief was published. A brief for a market
+ * date is usually written before that day's open, so that day's own close is a price nobody could
+ * have traded at from the brief and must never become its entry.
+ */
+function lastSettledDate(targetDate: string, publishedAt: Date): string {
+  const publishedDay = marketDate(publishedAt)
+  const settled = publishedDay > targetDate || (publishedDay === targetDate && isAfterCashClose(publishedAt))
+  let day = settled ? targetDate : addDays(targetDate, -1)
+  while ([0, 6].includes(new Date(`${day}T00:00:00.000Z`).getUTCDay())) day = addDays(day, -1)
+  return day
+}
+
+/**
+ * Looks up the last settled close before publication from `year_candles` (and, ONLY when
+ * `targetDate` is today's New York market date and no usable close is stored, falls back to
+ * `tastytrade_market_quotes`). Never attaches today's live quote to a past market date. The candle
+ * job stamps `as_of` every weekday, holidays included, so a row stamped before the settled date
+ * missed a refresh: its newest close is stale, and no price is recorded rather than that one.
  */
 async function resolvePricesForDate(
   db: D1Database,
   symbols: readonly string[],
   targetDate: string,
+  publishedAt: Date,
   now: Date,
 ): Promise<Map<string, number>> {
   const unique = [...new Set(symbols)]
   const resolved = new Map<string, number>()
   if (!unique.length) return resolved
 
+  const settledDate = lastSettledDate(targetDate, publishedAt)
   const symbolsJson = JSON.stringify(unique)
   const candles = await db.prepare(
-    `SELECT symbol, closes_json FROM year_candles WHERE symbol IN (SELECT value FROM json_each(?))`,
+    `SELECT symbol, as_of, closes_json FROM year_candles WHERE symbol IN (SELECT value FROM json_each(?))`,
   ).bind(symbolsJson).all()
   for (const raw of candles.results ?? []) {
     const row = CandleRowSchema.safeParse(raw)
-    if (!row.success) continue
+    if (!row.success || row.data.as_of < settledDate) continue
     let parsedCloses
     try {
       parsedCloses = StoredClosesSchema.safeParse(JSON.parse(row.data.closes_json))
@@ -95,13 +113,13 @@ async function resolvePricesForDate(
       continue
     }
     if (!parsedCloses.success) continue
-    // Find the latest daily close on or before `targetDate` within a holiday-weekend tolerance.
+    // Find the latest daily close on or before `settledDate` within a holiday-weekend tolerance.
     let bestClose: number | undefined
     let bestDate: string | undefined
     for (const point of parsedCloses.data) {
       const pointDay = candleUtcDate(point.time)
-      if (pointDay > targetDate) continue
-      const gap = calendarDaysBetween(pointDay, targetDate)
+      if (pointDay > settledDate) continue
+      const gap = calendarDaysBetween(pointDay, settledDate)
       if (gap === undefined || gap > CANDLE_LOOKBACK_MAX_DAYS) continue
       if (bestDate === undefined || pointDay >= bestDate) {
         bestDate = pointDay
@@ -167,7 +185,7 @@ export async function syncThesesFromBrief(
   for (const rev of brief.reviewed ?? []) {
     if (rev.decision === 'hold') neededPriceSymbols.add(rev.symbol)
   }
-  const fallbackPrices = await resolvePricesForDate(db, [...neededPriceSymbols], brief.marketDate, now)
+  const fallbackPrices = await resolvePricesForDate(db, [...neededPriceSymbols], brief.marketDate, new Date(brief.publishedAt), now)
   const spyPrice = brief.spyPrice ?? fallbackPrices.get('SPY') ?? null
 
   const statements: D1PreparedStatement[] = []

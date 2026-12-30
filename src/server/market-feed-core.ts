@@ -391,7 +391,7 @@ export class MarketFeedCore {
   private openedChannels = new Set<number>()
   private configuredChannels = new Set<number>()
   private reconnectAttempt = 0
-  private upstreamAuthorization: 'authorized' | 'awaiting' | 'initial-unauthorized' = 'awaiting'
+  private upstreamAuthorization: 'authorized' | 'awaiting' | 'connecting' | 'initial-unauthorized' = 'connecting'
   private keepalive?: ReturnType<typeof setInterval>
   private setupTimeout?: ReturnType<typeof setTimeout>
   private quoteToken?: { credentials: { token: string; url: string }; expiresAt: number }
@@ -668,7 +668,7 @@ export class MarketFeedCore {
     if (!this.hasDemand() || (this.upstream && this.upstream.readyState <= WebSocket.OPEN)) return
     const socket = new WebSocket(credentials.url)
     this.upstream = socket
-    this.upstreamAuthorization = 'awaiting'
+    this.upstreamAuthorization = 'connecting'
     this.openedChannels.clear()
     this.configuredChannels.clear()
     this.clearSetupTimeout()
@@ -678,8 +678,19 @@ export class MarketFeedCore {
     }, UPSTREAM_SETUP_TIMEOUT_MS)
     socket.addEventListener('open', () => this.track(this.handleUpstreamOpen(socket, credentials.token)))
     socket.addEventListener('message', (event) => this.track(this.handleUpstreamMessage(socket, event.data)))
-    socket.addEventListener('close', () => this.track(this.handleUpstreamClose(socket)))
-    socket.addEventListener('error', () => this.track(this.closeUpstream(socket, 1011, 'Upstream error')))
+    // An upstream that hangs up without an ERROR frame otherwise leaves no trace but the retries.
+    // The handshake phase and the numeric close code say which side of the token it failed on; the
+    // close reason is provider text, so it is never logged.
+    socket.addEventListener('close', (event) => {
+      if (socket === this.upstream) {
+        this.logError('MarketFeedUpstreamClosed', `${this.upstreamAuthorization}:${event.code}`)
+      }
+      this.track(this.handleUpstreamClose(socket))
+    })
+    socket.addEventListener('error', () => {
+      if (socket === this.upstream) this.logError('MarketFeedUpstreamErrored', this.upstreamAuthorization)
+      this.track(this.closeUpstream(socket, 1011, 'Upstream error'))
+    })
   }
 
   private async handleUpstreamOpen(socket: WebSocket, token: string): Promise<void> {
@@ -687,6 +698,7 @@ export class MarketFeedCore {
       socket.close(1000, 'Superseded')
       return
     }
+    this.upstreamAuthorization = 'awaiting'
     await this.sendToUpstream(socket, {
       type: 'SETUP',
       channel: 0,
