@@ -57,7 +57,7 @@ to run. There is nothing to register with the agent and nothing to restart.
 
 ## Remote connectors without the local command
 
-For market data and research writes in Gemini (Connectors -> Create custom app) or Claude
+For research, research writes, and Pro position alerts in Gemini (Connectors -> Create custom app) or Claude
 (Your plugins -> Add -> Add custom connector), use ${MCP_MEMBER_ENDPOINT}: it triggers spicytrade
 OAuth 2.1 immediately. For anonymous public reads, use ${MCP_ENDPOINT}. Neither endpoint reads
 accounts or places orders. Unattended jobs use research-only credentials and never receive a broker

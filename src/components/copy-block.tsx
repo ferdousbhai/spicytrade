@@ -1,5 +1,7 @@
 import { useState } from 'react'
 
+import './copy-block.css'
+
 import { Button } from '#/components/ui/button'
 
 export function CopyBlock({ label, value }: { label: string; value: string }) {

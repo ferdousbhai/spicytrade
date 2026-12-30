@@ -7,9 +7,14 @@ import { Alert, AlertDescription, AlertTitle } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
 import { Spinner } from '#/components/ui/spinner'
 import { toError } from '../domain/failure'
+import { MCP_MEMBER_ENDPOINT, MCP_TASTYTRADE_ENDPOINT } from '../domain/site'
 import { GoogleSignInButton } from './auth-gate'
+import { CopyBlock } from './copy-block'
 
 type BillingInterval = 'month' | 'year'
+
+/** The first thing a new Pro member does: hand the agent the positions to watch. */
+const WATCH_PROMPT = 'Use spicytrade to watch my open positions. For each one, ask me why I hold it and what would prove it wrong, then save it.'
 
 const BillingStatusSchema = z.object({
   currentPeriodEnd: z.string().optional(),
@@ -188,7 +193,19 @@ export function PricingScreen({
           <AlertTitle>Subscription started</AlertTitle>
           <AlertDescription>
             {isPro
-              ? 'SpicyTrade Pro is active on your account. Using Claude or Gemini mobile (/mcp/tastytrade)? Reconnect once while signed in here to unlock every account on that connector.'
+              ? (
+                  <>
+                    <p>
+                      SpicyTrade Pro is active on your account. <a href="/connect">Connect your agent</a> if you
+                      haven't, then give it this:
+                    </p>
+                    <CopyBlock label="Prompt" value={WATCH_PROMPT} />
+                    <p>
+                      Already connected through {MCP_TASTYTRADE_ENDPOINT}? Reconnect it once while signed in here to
+                      unlock every account. Alerts need the local CLI or {MCP_MEMBER_ENDPOINT}.
+                    </p>
+                  </>
+                )
               : 'Confirming with Stripe. Reload in a moment if your plan has not updated.'}
           </AlertDescription>
         </Alert>

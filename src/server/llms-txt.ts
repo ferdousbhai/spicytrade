@@ -47,7 +47,7 @@ server's own guards decide what is admissible.
 ## MCP server
 
 - [Public Read-Only MCP endpoint (Free, 4 tools)](${MCP_ENDPOINT}): Connect directly with no credential for price history, SEC filings, fundamentals, short interest, catalysts, and the daily brief (\`read_market\`, \`research_symbol\`, \`read_brief\`, \`search_symbols\`). Zero order tools; not financial advice.
-- [Member MCP endpoint (OAuth 2.1 required)](${MCP_MEMBER_ENDPOINT}): Launches OAuth 2.1 sign-in for research writes. Live quotes, option chains, and Greeks also need the member's own tastytrade login on the request.
+- [Member MCP endpoint (OAuth 2.1 required)](${MCP_MEMBER_ENDPOINT}): Launches OAuth 2.1 sign-in for research writes and Pro position alerts. Live quotes, option chains, and Greeks also need the member's own tastytrade login on the request.
 - [Direct tastytrade MCP endpoint (1-click broker OAuth 2.1)](${MCP_TASTYTRADE_ENDPOINT}): Stateless OAuth 2.1 + DCR + PKCE S256 bridge with zero D1 token storage. Free covers 1 account with guarded order execution (9 tools); Pro ($10/mo or $99/yr, 14-day free trial) adds multi-broker and multi-account access.
 - [Connect in the current agent](${CONNECT_GUIDE_URL}): Follow this guide to install the local \`spicytrade\` command and approve browser authorization without launching a new agent. The agent then calls tools from its own shell. The command keeps credentials in the OS keyring; no agent configuration holds a credential.
 - [Local command installer](${INSTALL_SCRIPT_URL}): Use \`--connector-only\` for agent-driven onboarding. Manual terminal setup remains available.

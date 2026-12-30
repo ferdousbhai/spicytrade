@@ -34,8 +34,8 @@ spicytrade has no confirmation step of its own; any prompt before an order comes
 
 Use research and your own tastytrade account's live quotes, option chains, and Greeks in remote MCP connectors with OAuth 2.1 (no local install):
 
-- **Gemini (web & mobile)**: open [Connectors](https://gemini.google.com/customize/connectors) → **Create custom app** and enter `https://spicy.trade/mcp/tastytrade` (1-click tastytrade OAuth for account reads & guarded orders) or `https://spicy.trade/mcp/member` (research & live data only).
-- **Claude (web, desktop & mobile)**: open [Your plugins](https://claude.ai/plugins/yours) → **Add → Add custom connector** and enter `https://spicy.trade/mcp/tastytrade` (1-click tastytrade OAuth) or `https://spicy.trade/mcp/member` (research & live data only). spicytrade stores zero broker tokens in D1; tastytrade's refresh token is AEAD-encrypted inside the connector's refresh token.
+- **Gemini (web & mobile)**: open [Connectors](https://gemini.google.com/customize/connectors) → **Create custom app** and enter `https://spicy.trade/mcp/tastytrade` (1-click tastytrade OAuth for account reads & guarded orders) or `https://spicy.trade/mcp/member` (research and Pro position alerts).
+- **Claude (web, desktop & mobile)**: open [Your plugins](https://claude.ai/plugins/yours) → **Add → Add custom connector** and enter `https://spicy.trade/mcp/tastytrade` (1-click tastytrade OAuth) or `https://spicy.trade/mcp/member` (research and Pro position alerts). spicytrade stores zero broker tokens in D1; tastytrade's refresh token is AEAD-encrypted inside the connector's refresh token.
 
 For terminal/editor agents or anonymous public reads, point your MCP client at `https://spicy.trade/mcp`:
 

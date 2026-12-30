@@ -277,7 +277,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
       <header className="connect-hero-head">
         <div>
           <h1>Connect your agent</h1>
-          <p>Quotes, option chains, and research over MCP; add the local CLI for tastytrade positions and guarded orders.</p>
+          <p>Research over MCP, with quotes, positions, and guarded orders on your own tastytrade login.</p>
         </div>
       </header>
 
@@ -303,7 +303,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
       <section className="connect-card">
         <h2>Without installing</h2>
         {/* `/mcp` serves the public tier without a credential, `/mcp/member` challenges with 401
-            for spicytrade Google OAuth (research/live data), and `/mcp/tastytrade` challenges with
+            for spicytrade Google OAuth (research and Pro alerts), and `/mcp/tastytrade` challenges with
             401 for 1-click tastytrade OAuth 2.1 + DCR (account reads and guarded orders). */}
         <p>1-click remote OAuth for research or direct tastytrade account access on web and mobile.</p>
         <ClientPicker client={client} onChange={chooseClient} />
@@ -313,7 +313,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
             ? (
                 <>
                   <CopyBlock label="tastytrade account & orders" value={MCP_TASTYTRADE_ENDPOINT} />
-                  <CopyBlock label="Research & live data only" value={MCP_MEMBER_ENDPOINT} />
+                  <CopyBlock label="Research & Pro position alerts" value={MCP_MEMBER_ENDPOINT} />
                 </>
               )
             : <CopyBlock label="Streamable HTTP server" value={MCP_ENDPOINT} />}
@@ -339,15 +339,14 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
         )}
         {!isRemoteConnector && (
           <p>
-            Public data works without sign-in. For live quotes, chains, and Greeks:
+            Public research works without sign-in. For position alerts (Pro):
             {client === 'claude' && <> run <code>/mcp</code>.</>}
             {client === 'codex' && <> run <code>codex mcp login {MCP_SERVER_NAME}</code>.</>}
             {client === 'agy' && <> authenticate this server in Antigravity.</>}
             {client === 'grok' && <> authenticate this server in Grok.</>}
             {client === 'other' && (
               <>
-                {' '}use <code>{MCP_TASTYTRADE_ENDPOINT}</code> for 1-click tastytrade OAuth,{' '}
-                <code>{MCP_MEMBER_ENDPOINT}</code> for research-only OAuth, or authenticate{' '}
+                {' '}use <code>{MCP_MEMBER_ENDPOINT}</code>, or authenticate{' '}
                 <code>{MCP_ENDPOINT}</code> in your client (in Muse: <code>muse mcp login {MCP_SERVER_NAME}</code>).
               </>
             )}
