@@ -39,6 +39,7 @@ import { Route as ApiPublicSymbolDdRefreshRouteImport } from './routes/api.publi
 import { Route as ApiPublicSymbolEvidenceRouteImport } from './routes/api.public-symbol-evidence'
 import { Route as ApiPublicSymbolSearchRouteImport } from './routes/api.public-symbol-search'
 import { Route as ApiPublicThesesRouteImport } from './routes/api.public-theses'
+import { Route as ApiPublicYearCandlesRouteImport } from './routes/api.public-year-candles'
 import { Route as ApiStreamRouteImport } from './routes/api.stream'
 import { Route as ApiSymbolEvidenceRouteImport } from './routes/api.symbol-evidence'
 import { Route as ApiViewerRouteImport } from './routes/api.viewer'
@@ -214,6 +215,11 @@ const ApiPublicThesesRoute = ApiPublicThesesRouteImport.update({
   path: '/api/public-theses',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicYearCandlesRoute = ApiPublicYearCandlesRouteImport.update({
+  id: '/api/public-year-candles',
+  path: '/api/public-year-candles',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiStreamRoute = ApiStreamRouteImport.update({
   id: '/api/stream',
   path: '/api/stream',
@@ -363,6 +369,7 @@ export interface FileRoutesByFullPath {
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
+  '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
@@ -416,6 +423,7 @@ export interface FileRoutesByTo {
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
+  '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
@@ -472,6 +480,7 @@ export interface FileRoutesById {
   '/api/public-symbol-evidence': typeof ApiPublicSymbolEvidenceRoute
   '/api/public-symbol-search': typeof ApiPublicSymbolSearchRoute
   '/api/public-theses': typeof ApiPublicThesesRoute
+  '/api/public-year-candles': typeof ApiPublicYearCandlesRoute
   '/api/stream': typeof ApiStreamRoute
   '/api/symbol-evidence': typeof ApiSymbolEvidenceRoute
   '/api/viewer': typeof ApiViewerRoute
@@ -528,6 +537,7 @@ export interface FileRouteTypes {
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
+    | '/api/public-year-candles'
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
@@ -581,6 +591,7 @@ export interface FileRouteTypes {
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
+    | '/api/public-year-candles'
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
@@ -636,6 +647,7 @@ export interface FileRouteTypes {
     | '/api/public-symbol-evidence'
     | '/api/public-symbol-search'
     | '/api/public-theses'
+    | '/api/public-year-candles'
     | '/api/stream'
     | '/api/symbol-evidence'
     | '/api/viewer'
@@ -688,6 +700,7 @@ export interface RootRouteChildren {
   ApiPublicSymbolEvidenceRoute: typeof ApiPublicSymbolEvidenceRoute
   ApiPublicSymbolSearchRoute: typeof ApiPublicSymbolSearchRoute
   ApiPublicThesesRoute: typeof ApiPublicThesesRoute
+  ApiPublicYearCandlesRoute: typeof ApiPublicYearCandlesRoute
   ApiStreamRoute: typeof ApiStreamRoute
   ApiSymbolEvidenceRoute: typeof ApiSymbolEvidenceRoute
   ApiViewerRoute: typeof ApiViewerRoute
@@ -920,6 +933,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public-theses'
       fullPath: '/api/public-theses'
       preLoaderRoute: typeof ApiPublicThesesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public-year-candles': {
+      id: '/api/public-year-candles'
+      path: '/api/public-year-candles'
+      fullPath: '/api/public-year-candles'
+      preLoaderRoute: typeof ApiPublicYearCandlesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/stream': {
@@ -1155,6 +1175,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSymbolEvidenceRoute: ApiPublicSymbolEvidenceRoute,
   ApiPublicSymbolSearchRoute: ApiPublicSymbolSearchRoute,
   ApiPublicThesesRoute: ApiPublicThesesRoute,
+  ApiPublicYearCandlesRoute: ApiPublicYearCandlesRoute,
   ApiStreamRoute: ApiStreamRoute,
   ApiSymbolEvidenceRoute: ApiSymbolEvidenceRoute,
   ApiViewerRoute: ApiViewerRoute,

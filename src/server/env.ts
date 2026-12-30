@@ -41,6 +41,7 @@ export interface AppEnv {
   PUBLIC_READ_LIMITER?: RequestLimiter
   OAUTH_REGISTRATION_LIMITER?: RequestLimiter
   ALPACA_API_BASE?: string
+  ALPACA_DATA_API_BASE?: string
   ALPACA_OAUTH_AUTHORIZE_URL?: string
   ALPACA_OAUTH_CLIENT_ID?: string
   ALPACA_OAUTH_CLIENT_SECRET?: SecretsStoreSecret

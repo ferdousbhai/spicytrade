@@ -12,6 +12,7 @@ import {
 import { type EquityOptionContract } from './option-contract'
 import { Decimal } from 'decimal.js'
 import { parseTickSizes, tickSizeAt as sharedTickSizeAt } from 'tasty-agent/tastytrade'
+import { assertAlpacaOrderMarketSafe } from './alpaca-market'
 import { brokerApi } from './tastytrade'
 import { BrokerRefusalError, CallerVisibleError } from './caller-visible-error'
 
@@ -21,14 +22,14 @@ import { BrokerRefusalError, CallerVisibleError } from './caller-visible-error'
  * (the tick the limit must use, the bid/ask it fell outside) are `BrokerRefusalError`s instead,
  * with that figure in the labelled untrusted field rather than in the message.
  */
-class OrderMarketError extends CallerVisibleError {
+export class OrderMarketError extends CallerVisibleError {
   constructor(code: string) {
     super(code)
     this.name = 'OrderMarketError'
   }
 }
 
-function offTick(tickSize: number): BrokerRefusalError {
+export function offTick(tickSize: number): BrokerRefusalError {
   return new BrokerRefusalError(
     'limit-off-tick',
     'OrderMarket:limit-off-tick: the limit price is not a multiple of the instrument tick size.',
@@ -36,7 +37,7 @@ function offTick(tickSize: number): BrokerRefusalError {
   )
 }
 
-function outsideQuote(bid: number, ask: number): BrokerRefusalError {
+export function outsideQuote(bid: number, ask: number): BrokerRefusalError {
   return new BrokerRefusalError(
     'limit-outside-quote',
     'OrderMarket:limit-outside-quote: the limit price is outside the current bid/ask.',
@@ -44,7 +45,7 @@ function outsideQuote(bid: number, ask: number): BrokerRefusalError {
   )
 }
 
-type OrderMarket = {
+export type OrderMarket = {
   ask: number
   bid: number
   observedAt: string
@@ -125,7 +126,7 @@ function tickSizeAt(rules: JsonValue, price: number): number {
   }
 }
 
-function isTickAligned(price: number, tickSize: number): boolean {
+export function isTickAligned(price: number, tickSize: number): boolean {
   const units = price / tickSize
   return Math.abs(units - Math.round(units)) <= 1e-7
 }
@@ -214,6 +215,9 @@ export async function assertOrderMarketSafe(
   credential: BrokerCredential,
   now = new Date(),
 ): Promise<OrderMarket> {
+  if (credential.broker === 'alpaca') {
+    return assertAlpacaOrderMarketSafe(env, action, resolvedOptions, credential, now)
+  }
   if (action.kind === 'place_vertical_spread_order') {
     if (resolvedOptions.length !== 2) throw new OrderMarketError('OrderMarket:missing-spread-contracts')
     const query = resolvedOptions.map((contract) => `equity-option=${encodeURIComponent(contract.symbol)}`).join('&')

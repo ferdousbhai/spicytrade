@@ -1,4 +1,5 @@
 import { type Catalyst, distinctCatalysts, marketDate } from '../domain/catalyst'
+import { formatMarketPrice, formatSignedMarketMetric } from '../domain/display-format'
 import { addDays } from '../domain/iso-date'
 import { errorName, toError } from '../domain/failure'
 import { type SecFilingItem } from '../domain/fundamentals'
@@ -12,12 +13,13 @@ import { isBillingOwnerEmail, isProSubscriptionStatus } from './stripe-billing'
 import { noteSymbolAttention } from './symbol-attention'
 import { positionFromRow } from './watched-positions'
 import { positionAlertEmail } from './position-alert-email'
+import { readLatestYahooCloses, type YahooDailySummary } from './yahoo-daily-candles'
 
 /*
- * The watch behind Pro. It reports dated public facts beside the member's own reason for holding,
- * and never says what to do about them: judging a fact against the reason is the member's, with
- * their agent. It reads no quote -- tastytrade's are licensed to the member's own login, which this
- * job does not have -- so nothing here is a price alert.
+ * The watch behind Pro. It reports dated public facts (SEC filings, catalysts, user dates,
+ * expiry, and optional Yahoo Finance EOD close/move thresholds) beside the member's own reason
+ * for holding, and never says what to do about them: judging a fact against the reason is the
+ * member's, with their agent. It never reads a tastytrade quote.
  */
 
 /** A trading week's notice before a dated event. */
@@ -34,10 +36,11 @@ const inDays = (days: number) => (days === 0 ? 'today' : days === 1 ? 'tomorrow'
 
 /** What is worth telling the member today. Pure, and repeatable: the key makes a fact alert once. */
 export function findPositionAlerts(
-  position: Pick<WatchedPosition, 'contract' | 'dates' | 'symbol' | 'watchedSince'>,
+  position: Pick<WatchedPosition, 'contract' | 'dates' | 'movePercent' | 'priceAbove' | 'priceBelow' | 'symbol' | 'watchedSince'>,
   filings: readonly SecFilingItem[],
   catalysts: readonly Catalyst[],
   now: Date,
+  close?: YahooDailySummary,
 ): FoundAlert[] {
   const today = marketDate(now)
   const { contract } = position
@@ -81,6 +84,32 @@ export function findPositionAlerts(
       })
     }
   }
+  if (close && close.asOf >= position.watchedSince) {
+    if (position.priceAbove !== undefined && close.close >= position.priceAbove) {
+      found.push({
+        eventDate: close.asOf,
+        key: `price:above:${position.priceAbove}`,
+        kind: 'price',
+        title: `${position.symbol} closed at ${formatMarketPrice(close.close)} (at or above ${formatMarketPrice(position.priceAbove)} target)`,
+      })
+    }
+    if (position.priceBelow !== undefined && close.close <= position.priceBelow) {
+      found.push({
+        eventDate: close.asOf,
+        key: `price:below:${position.priceBelow}`,
+        kind: 'price',
+        title: `${position.symbol} closed at ${formatMarketPrice(close.close)} (at or below ${formatMarketPrice(position.priceBelow)} floor)`,
+      })
+    }
+    if (position.movePercent !== undefined && close.changePercent !== undefined && Math.abs(close.changePercent) >= position.movePercent) {
+      found.push({
+        eventDate: close.asOf,
+        key: `price:move:${close.asOf}`,
+        kind: 'price',
+        title: `${position.symbol} moved ${formatSignedMarketMetric(close.changePercent, '%')} to ${formatMarketPrice(close.close)} close (≥${position.movePercent}% threshold)`,
+      })
+    }
+  }
   return found
 }
 
@@ -99,6 +128,7 @@ export async function monitorPositions(
   now = new Date(),
   readFilings: typeof readOrRefreshSecFilings = readOrRefreshSecFilings,
   noteAttention: typeof noteSymbolAttention = noteSymbolAttention,
+  readCloses: typeof readLatestYahooCloses = readLatestYahooCloses,
 ): Promise<PositionMonitorResult> {
   const { DB: db } = env
   if (!db) throw new Error('PositionMonitor:store-unavailable')
@@ -114,14 +144,23 @@ export async function monitorPositions(
     isBillingOwnerEmail(row.email, env) || (row.subscription_status !== null && isProSubscriptionStatus(row.subscription_status))
   ))
   const symbols = [...new Set(rows.map(({ symbol }) => symbol))]
-  const catalysts = await readUpcomingCatalysts(env, symbols, now)
+  const priceSymbols = [...new Set(
+    rows
+      .filter((row) => row.price_above != null || row.price_below != null || row.move_percent != null)
+      .map(({ symbol }) => symbol),
+  )]
+  const [catalysts, closes] = await Promise.all([
+    readUpcomingCatalysts(env, symbols, now),
+    priceSymbols.length ? readCloses(db, priceSymbols, now) : Promise.resolve(new Map<string, YahooDailySummary>()),
+  ])
   const at = now.toISOString()
   let alertCount = 0
   // One symbol at a time, which keeps this under the SEC's published request rate.
   for (const symbol of symbols) {
     const filings = await readFilings(db, symbol, now)
+    const symbolClose = closes.get(symbol)
     for (const row of rows.filter((candidate) => candidate.symbol === symbol)) {
-      const alerts = findPositionAlerts(positionFromRow(row, []), filings.data?.filings ?? [], catalysts, now)
+      const alerts = findPositionAlerts(positionFromRow(row, []), filings.data?.filings ?? [], catalysts, now, symbolClose)
       const results = await db.batch([
         ...alerts.map((alert) => db.prepare(
           `INSERT INTO position_alerts (position_id, alert_key, kind, title, event_date, source_url, created_at)

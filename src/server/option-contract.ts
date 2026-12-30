@@ -10,13 +10,14 @@ import {
   type JsonObject,
   type JsonValue,
 } from '../domain/json-payload'
+import { resolveAlpacaEquityOptionTuples } from './alpaca-market'
 import { brokerApi } from './tastytrade'
 import { CallerVisibleError } from './caller-visible-error'
 
 // Error details show enough alternatives to correct a tuple without echoing a full option chain.
 const MAX_RESOLUTION_SUGGESTIONS = 8
 
-class OptionContractUnavailableError extends CallerVisibleError {
+export class OptionContractUnavailableError extends CallerVisibleError {
   constructor(detail: string) {
     super(`Requested option contract is not available. ${detail}`)
     this.name = 'OptionContractUnavailableError'
@@ -48,12 +49,13 @@ function nearestStrikes(rows: JsonObject[], requestedStrike: number): string {
 }
 
 export interface EquityOptionContract {
+  pennyPilot?: boolean
   sharesPerContract: number
   symbol: string
   streamerSymbol?: string
 }
 
-type ResolutionOptions = {
+export type ResolutionOptions = {
   /**
    * Which listed contract a tuple names, without asking whether it can still be traded: activity
    * and opening status are skipped. Only for reading back an order already sent, where the
@@ -64,7 +66,7 @@ type ResolutionOptions = {
   requireStreamerSymbol?: boolean
 }
 
-type ResolvedEquityOptionTuple = EquityOptionTuple & EquityOptionContract
+export type ResolvedEquityOptionTuple = EquityOptionTuple & EquityOptionContract
 
 /** Resolve one exact, standard, active contract without assuming its root equals the underlying. */
 export function equityOptionContractFromChainTuple(
@@ -125,6 +127,9 @@ export async function resolveEquityOptionTuples(
   credential: BrokerCredential,
   options: ResolutionOptions = {},
 ): Promise<ResolvedEquityOptionTuple[]> {
+  if (credential.broker === 'alpaca') {
+    return resolveAlpacaEquityOptionTuples(env, tuples, credential, options)
+  }
   const groups = new Map<string, Array<{ index: number; tuple: EquityOptionTuple }>>()
   tuples.forEach((tuple, index) => {
     const group = groups.get(tuple.underlying) ?? []

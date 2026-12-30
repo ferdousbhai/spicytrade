@@ -71,14 +71,14 @@ export const ThesisUpdateSchema = z.strictObject({
   note: z.string().min(1).max(BRIEF_ENVELOPE.thesis),
   recordedAt: z.string().min(1),
   sourceBriefId: z.string().min(1).nullable(),
+  spyPrice: z.number().finite().positive().nullable(),
   thesisId: ThesisSlugSchema,
   trade: z.string().min(1).max(BRIEF_ENVELOPE.trade).nullable(),
+  underlyingPrice: z.number().finite().positive().nullable(),
 })
 
 /**
  * How the underlying has moved since the thesis opened, as of the last review that recorded it.
- * Percentages only: the price levels behind them are market data this site may not republish, so
- * they stay in the store.
  */
 export const ThesisScoreSchema = z.strictObject({
   asOf: IsoDateSchema,
@@ -95,6 +95,10 @@ export const ThesisSchema = z.strictObject({
   closedDate: IsoDateSchema.nullable(),
   closeReason: z.string().min(1).max(BRIEF_ENVELOPE.thesis).nullable(),
   direction: z.enum(THESIS_DIRECTIONS),
+  entryPrice: z.number().finite().positive().nullable(),
+  entrySpyPrice: z.number().finite().positive().nullable(),
+  exitPrice: z.number().finite().positive().nullable(),
+  exitSpyPrice: z.number().finite().positive().nullable(),
   horizon: z.string().min(1).max(BRIEF_ENVELOPE.horizon).nullable(),
   id: ThesisSlugSchema,
   killSwitch: z.string().min(1).max(BRIEF_ENVELOPE.killSwitch).nullable(),

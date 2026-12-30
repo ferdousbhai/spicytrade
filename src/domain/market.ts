@@ -1,10 +1,13 @@
 import { z } from 'zod'
 
 import { DailyBriefSchema } from './brief'
-import { CatalystSchema, snapshotCatalyst } from './catalyst'
+import { CatalystSchema, marketDate, snapshotCatalyst } from './catalyst'
 import { EquitySymbolSchema } from './instrument'
 import { IsoDateSchema } from './iso-date'
 import { type JsonValue } from './json-payload'
+
+/** Maximum trading days in a 1-year daily close series (252 trading days plus calendar slack). */
+export const MAX_YEAR_CANDLES = 270
 
 const IvTermStructureSchema = z.object({
   backExpiration: IsoDateSchema,
@@ -14,14 +17,58 @@ const IvTermStructureSchema = z.object({
 })
 
 /**
- * What every reader sees of a symbol: its identity, and nothing that moves. tastytrade licenses
- * quotes and volatility to one customer at a time, so neither is ever on the public wire.
+ * What every reader sees of a symbol: its identity plus Yahoo Finance end-of-day closes, 1Y
+ * anchor, 52-week range, and share volume when stored. Live tastytrade quotes and volatility
+ * never cross the public wire; they overlay only for a member who connects tastytrade.
  */
 export const PublicTickerSchema = z.strictObject({
   assetType: z.enum(['stock', 'etf', 'index']).optional(),
+  change: z.number().optional(),
+  changePercent: z.number().optional(),
   name: z.string(),
+  price: z.number().positive().optional(),
+  priceAsOf: IsoDateSchema.optional(),
+  priceSource: z.literal('yahoo-eod').optional(),
   symbol: EquitySymbolSchema,
+  volume: z.number().nonnegative().optional(),
+  yearAgoClose: z.number().positive().optional(),
+  yearHigh: z.number().positive().optional(),
+  yearLow: z.number().positive().optional(),
 })
+
+/**
+ * A year of Yahoo Finance daily closes, oldest first. Only the closes travel: the year chart
+ * spaces points by index because a daily grid is near-uniform.
+ */
+export const YearCandlesSchema = z.object({
+  /** The oldest stored refresh date among the series carried; absent when nothing is stored. */
+  asOf: z.string().optional(),
+  series: z.array(z.object({
+    closes: z.array(z.number().finite().positive()).max(MAX_YEAR_CANDLES),
+    symbol: EquitySymbolSchema,
+  })),
+})
+
+/**
+ * Pair a cached daily-close series with a newer live price so the 1Y chart's right edge agrees
+ * with the 1Y % return printed beside it.
+ */
+export function yearClosesWithLivePrice(
+  closes: readonly number[] | undefined,
+  asOf: string | undefined,
+  price: number | undefined,
+  quoteUpdatedAt: string | undefined,
+): readonly number[] | undefined {
+  if (!closes?.length || price === undefined || !Number.isFinite(price) || price <= 0 || !quoteUpdatedAt) {
+    return closes
+  }
+  const quoteTime = Date.parse(quoteUpdatedAt)
+  if (!Number.isFinite(quoteTime)) return closes
+  const quoteDay = marketDate(new Date(quoteTime))
+  if (!asOf || quoteDay > asOf) return [...closes, price]
+  if (quoteDay === asOf) return [...closes.slice(0, -1), price]
+  return closes
+}
 
 /** One symbol's quote and volatility, read on the login of the member it is shown to. */
 export const MarketQuoteSchema = z.strictObject({
@@ -132,10 +179,10 @@ export type MarketSnapshot = z.infer<typeof MarketSnapshotSchema>
 export type PublicTicker = z.infer<typeof PublicTickerSchema>
 export type MarketQuote = z.infer<typeof MarketQuoteSchema>
 
-/** A row with the reader's own quote on it. */
-export type QuotedTicker = PublicTicker & MarketQuote
-/** A row as the screen holds it: wholly quoted, or not at all. Testing `price` tells them apart. */
-export type Ticker = QuotedTicker | (PublicTicker & { [Field in Exclude<keyof MarketQuote, 'symbol'>]?: undefined })
+/** A row with the reader's own live tastytrade quote overlaid on top of its public identity/EOD close. */
+export type QuotedTicker = Omit<PublicTicker, 'change' | 'changePercent' | 'price' | 'priceSource' | 'volume' | 'yearHigh' | 'yearLow'> & MarketQuote & { priceSource?: undefined }
+/** A row as the screen holds it: either a live tastytrade quote or public Yahoo EOD / identity fields. */
+export type Ticker = QuotedTicker | (PublicTicker & { [Field in Exclude<keyof MarketQuote, keyof PublicTicker | 'symbol'>]?: undefined })
 
 export function slimPublicSnapshot(snapshot: MarketSnapshot): JsonValue {
   return { ...snapshot, catalysts: snapshot.catalysts.map(snapshotCatalyst) }

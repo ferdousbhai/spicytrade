@@ -17,9 +17,10 @@ import {
   OptionStreamerSymbolSchema,
 } from './market-feed-contracts'
 import { textResult } from './agent-tool-result'
+import { type AlpacaOptionGreeksEntry, readAlpacaExactOptionGreeks } from './alpaca-market'
 import { resolveEquityOptionTuples } from './option-contract'
 import { type BrokerCredential } from './broker-credential'
-import { type BrokerCredentialSource, marketCredentialFrom } from './multi-broker-credentials'
+import { type BrokerCredentialSource, quoteCredentialFrom } from './multi-broker-credentials'
 import { brokerApi } from './tastytrade'
 import { CallerVisibleError } from './caller-visible-error'
 
@@ -29,14 +30,21 @@ export const ExactOptionGreeksReadParameters = z.strictObject({
 
 type ExactOptionGreeksReadInput = z.infer<typeof ExactOptionGreeksReadParameters>
 
-type ExactOptionGreeksReadResult = {
-  asOf: string
-  contracts: Array<EquityOptionTuple & OptionGreeksEvent & { sharesPerContract: number; symbol: string }>
-  impliedVolatilityUnit: 'decimal_ratio'
-  source: 'tastytrade-dxlink'
-}
+type ExactOptionGreeksReadResult =
+  | {
+    asOf: string
+    contracts: Array<EquityOptionTuple & OptionGreeksEvent & { sharesPerContract: number; symbol: string }>
+    impliedVolatilityUnit: 'decimal_ratio'
+    source: 'tastytrade-dxlink'
+  }
+  | {
+    asOf: string
+    contracts: AlpacaOptionGreeksEntry[]
+    impliedVolatilityUnit: 'decimal_ratio'
+    source: 'alpaca-options-snapshot'
+  }
 
-/** Resolve exact broker instruments server-side, then read live Greeks on the caller's own quote token. */
+/** Resolve exact broker instruments server-side, then read live Greeks on the caller's own broker login. */
 export async function readExactOptionGreeks(
   env: AppEnv,
   input: ExactOptionGreeksReadInput,
@@ -47,6 +55,9 @@ export async function readExactOptionGreeks(
     throw new CallerVisibleError('Option expiry is invalid.')
   }
   const contracts = distinctTuples(parsed.contracts)
+  if (credential.broker === 'alpaca') {
+    return readAlpacaExactOptionGreeks(env, contracts, credential)
+  }
   const resolved = (await resolveEquityOptionTuples(env, contracts, credential, { requireStreamerSymbol: true })).map((instrument) => ({
     ...instrument,
     streamerSymbol: OptionStreamerSymbolSchema.parse(instrument.streamerSymbol),
@@ -101,7 +112,7 @@ export function createExactOptionGreeksReadTool(
 ): AgentTool<typeof ExactOptionGreeksReadParameters> {
   return {
     description: 'Live broker IV and Greeks for exact option tuples.',
-    execute: async (params) => textResult(await readExactOptionGreeks(env, params, marketCredentialFrom(credentials))),
+    execute: async (params) => textResult(await readExactOptionGreeks(env, params, quoteCredentialFrom(credentials))),
     name: 'read_option_greeks',
     parameters: ExactOptionGreeksReadParameters,
   }

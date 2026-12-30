@@ -97,7 +97,7 @@ describe('Consolidated 4 / 6 / 9 MCP tools', () => {
       // A signed-in member with no tastytrade login attached gets a refusal, never the Worker's data.
       const unconnected = await mcpPayload(await handleMcpRequest(ask(), env, executionContext))
       expect(unconnected.result.isError).toBe(true)
-      expect(unconnected.result.content[0].text).toContain('own tastytrade login')
+      expect(unconnected.result.content[0].text).toContain('own tastytrade or Alpaca login')
       expect(broker.tastyRequest).not.toHaveBeenCalled()
 
       const connected = ask()

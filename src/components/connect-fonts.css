@@ -82,6 +82,7 @@
 .connect-tokens strong { display: block; font-size: 13px; }
 .connect-tokens span { color: var(--ink-faint); font: 11px/1.2 var(--mono); }
 
+.watched-thresholds { display: block; margin-top: 3px; color: var(--ink-muted); }
 .watched-alert { margin: 4px 0 0; color: var(--ink-soft); font-size: 12.5px; }
 .watched-alert a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 

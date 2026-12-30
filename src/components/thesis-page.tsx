@@ -60,12 +60,25 @@ function defaultKindForThesis(thesis: Pick<Thesis, 'direction' | 'horizon' | 'tr
 export function ThesisPage({ page }: { page: ThesisPageData }) {
   const { catalysts, evidence, hasSymbolPage, readAt, thesis } = page
   const { score } = thesis
-  const ticker = useMemberQuote({ name: thesis.symbol, symbol: thesis.symbol })
+  const baseTicker = page.ticker ?? { name: thesis.symbol, symbol: thesis.symbol }
+  const ticker = useMemberQuote(baseTicker)
   const today = readAt.slice(0, 10)
   const expectedMovePct = frontExpectedMove(ticker, today)?.percent ?? thirtyDayExpectedMove(ticker)?.impliedPercent
   const verdict = volatilityVerdict(ticker)
   const rangePos = fiftyTwoWeekPosition(ticker)
   const now = new Date(readAt)
+  const latestUpdatePrice = thesis.updates.find((update) => update.underlyingPrice != null)?.underlyingPrice ?? undefined
+  const referencePrice = thesis.status === 'active'
+    ? (ticker.price ?? latestUpdatePrice)
+    : (thesis.exitPrice ?? latestUpdatePrice ?? undefined)
+  const referenceLabel = thesis.status !== 'active'
+    ? 'Exit'
+    : ticker.updatedAt !== undefined
+      ? 'Now'
+      : ticker.priceAsOf
+        ? `Close ${formatCalendarDay(ticker.priceAsOf)}`
+        : 'Close'
+  const payoffPrice = ticker.price ?? latestUpdatePrice ?? thesis.entryPrice ?? undefined
   const sourceBriefDate = thesis.sourceBriefId?.startsWith('brief-')
     ? thesis.sourceBriefId.slice('brief-'.length)
     : undefined
@@ -91,10 +104,16 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
         )}
       </div>
       <div className="thesis-scoreboard" aria-label="Thesis performance scoreboard">
-        {ticker.price !== undefined && (
+        {thesis.entryPrice != null && (
           <div className="thesis-score-cell">
-            <span>Now</span>
-            <strong>{formatMarketPrice(ticker.price)}</strong>
+            <span>Entry</span>
+            <strong>{formatMarketPrice(thesis.entryPrice)}</strong>
+          </div>
+        )}
+        {referencePrice !== undefined && (
+          <div className="thesis-score-cell">
+            <span>{referenceLabel}</span>
+            <strong>{formatMarketPrice(referencePrice)}</strong>
           </div>
         )}
         {score && (
@@ -198,6 +217,9 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
                         {THESIS_UPDATE_LABELS[update.kind]}
                       </span>
                       <time dateTime={update.marketDate}>{formatCalendarDay(update.marketDate)}</time>
+                      {update.underlyingPrice != null && (
+                        <span className="thesis-timeline-price">{formatMarketPrice(update.underlyingPrice)}</span>
+                      )}
                     </div>
                     {update.trade && <p className="thesis-timeline-trade">{update.trade}</p>}
                     <p className="thesis-timeline-note">{update.note}</p>
@@ -249,11 +271,11 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
         </div>
 
         <div className="symbol-studio-aside">
-          {ticker.price !== undefined && ticker.price > 0 && (
+          {payoffPrice !== undefined && payoffPrice > 0 && (
             <StructureExplorer
               expectedMovePct={expectedMovePct}
               initialKind={defaultKindForThesis(thesis)}
-              price={ticker.price}
+              price={payoffPrice}
               symbol={thesis.symbol}
             />
           )}

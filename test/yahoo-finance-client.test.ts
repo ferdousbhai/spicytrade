@@ -63,7 +63,7 @@ describe('Yahoo session', () => {
     expect(Object.fromEntries(sent[3]!.url.searchParams)).toEqual({
       crumb: 'crumb1',
       formatted: 'false',
-      modules: 'defaultKeyStatistics,earningsTrend,insiderTransactions,majorHoldersBreakdown,summaryDetail',
+      modules: 'calendarEvents,defaultKeyStatistics,earningsTrend,insiderTransactions,majorHoldersBreakdown,summaryDetail',
     })
   })
 

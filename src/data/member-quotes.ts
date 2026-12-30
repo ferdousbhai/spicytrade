@@ -146,7 +146,7 @@ export function useMemberQuotes(tickers: readonly PublicTicker[]): MemberQuotes 
     const bySymbol = new Map(quotes.map((quote) => [quote.symbol, quote]))
     return tickers.map((ticker) => {
       const quote = bySymbol.get(ticker.symbol)
-      return quote ? { ...ticker, ...quote } : ticker
+      return quote ? { ...ticker, ...quote, priceSource: undefined } : ticker
     })
   }, [connected, quotes, tickers])
   return { connected, failed: connected && failed, tickers: quoted }
@@ -154,9 +154,7 @@ export function useMemberQuotes(tickers: readonly PublicTicker[]): MemberQuotes 
 
 /** One page's symbol, for the pages that stand alone outside the watchlist. */
 export function useMemberQuote(ticker: PublicTicker): Ticker {
-  const { name, symbol } = ticker
-  const assetType = ticker.assetType
-  const tickers = useMemo(() => [{ ...(assetType && { assetType }), name, symbol }], [assetType, name, symbol])
+  const tickers = useMemo(() => [ticker], [ticker])
   return useMemberQuotes(tickers).tickers[0]!
 }
 

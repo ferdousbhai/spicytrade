@@ -114,6 +114,7 @@ describe('symbol page', () => {
 describe('thesis page', () => {
   const thesis: ThesisWithUpdates = {
     authorKind: 'house', byline: null, closeReason: null, closedAt: null, closedDate: null, direction: 'bearish',
+    entryPrice: null, entrySpyPrice: null, exitPrice: null, exitSpyPrice: null,
     horizon: null, id: 'nvda-2026-08-10', killSwitch: null, lastReviewedDate: '2026-08-13', model: null,
     openedAt: '2026-08-10T13:35:00.000Z', openedDate: '2026-08-10',
     score: { asOf: '2026-08-13', movePercent: -4.2, vsSpyPercent: 5.1 },
@@ -122,12 +123,23 @@ describe('thesis page', () => {
   }
   const page = { catalysts: [], evidence: [], hasSymbolPage: true, readAt: '2026-08-13T15:00:00.000Z', thesis }
 
-  it('scores the call in percentages with the date they stand for, and names no price', async () => {
+  it('scores the call in percentages with entry and Yahoo close prices when present', async () => {
     const container = await renderPage(createElement(ThesisPage, { page }))
     const scoreboard = container.querySelector('.thesis-scoreboard')
     expect(scoreboard?.textContent).toBe('Move to Aug 13, 2026−4.2%vs SPY+5.1%')
     // A fall is a bearish call working.
     expect(scoreboard?.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up')
+
+    const priced = await renderPage(createElement(ThesisPage, {
+      page: {
+        ...page,
+        thesis: { ...thesis, entryPrice: 198.5 },
+        ticker: { name: 'NVIDIA', price: 190.16, priceAsOf: '2026-08-12', priceSource: 'yahoo-eod', symbol: 'NVDA' },
+      },
+    }))
+    expect(priced.querySelector('.thesis-scoreboard')?.textContent).toContain('Entry$198.50')
+    expect(priced.querySelector('.thesis-scoreboard')?.textContent).toContain('Close Aug 12, 2026$190.16')
+    expect(priced.textContent).toContain('Payoff calculator')
   })
 
   it('leaves out a score the store could not make', async () => {

@@ -8,7 +8,6 @@ import {
   type DailyBriefSubmission,
 } from '../domain/brief'
 import { IsoDateSchema } from '../domain/iso-date'
-import { optionalPublicText, publicText } from '../domain/licensed-prices'
 
 const StoredRowSchema = z.object({ payload_json: z.string() })
 const StoredArchiveRowSchema = z.object({ archived: z.number(), payload_json: z.string() })
@@ -18,34 +17,10 @@ type StoredArchiveRow = z.infer<typeof StoredArchiveRowSchema>
 
 /**
  * D1's row type is a claim, not a check: the row and its payload are both re-parsed on every
- * read. The price levels a brief was stored with score its theses and are market data this site
- * may not republish, so no read returns them, in a field or in the prose.
+ * read so stored prose, recommendations, and dates are returned intact under the current contract.
  */
 function parseStored(row: StoredRow): DailyBrief {
-  const { spyPrice: _spyPrice, ...brief } = DailyBriefSchema.parse(JSON.parse(StoredRowSchema.parse(row).payload_json))
-  return {
-    ...brief,
-    recommendations: brief.recommendations.map((entry) => {
-      const { variant, killSwitch, ...rest } = withoutPrice(entry)
-      const publicVariant = optionalPublicText(variant)
-      const publicKillSwitch = optionalPublicText(killSwitch)
-      return {
-        ...rest,
-        ...(publicVariant !== null && { variant: publicVariant }),
-        ...(publicKillSwitch !== null && { killSwitch: publicKillSwitch }),
-        thesis: publicText(rest.thesis),
-      }
-    }),
-    ...(brief.reviewed && { reviewed: brief.reviewed.map((entry) => ({ ...entry, reason: publicText(entry.reason) })) }),
-    ...(brief.watching && { watching: brief.watching.map((entry) => ({
-      ...entry, thesis: publicText(entry.thesis), trigger: publicText(entry.trigger),
-    })) }),
-    ...(brief.expired && { expired: brief.expired.map(withoutPrice) }),
-  }
-}
-
-function withoutPrice<Entry extends { underlyingPrice?: number }>({ underlyingPrice: _price, ...entry }: Entry) {
-  return entry
+  return DailyBriefSchema.parse(JSON.parse(StoredRowSchema.parse(row).payload_json))
 }
 
 /**

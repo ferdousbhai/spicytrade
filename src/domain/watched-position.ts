@@ -48,13 +48,16 @@ export const WatchPositionSchema = z.strictObject({
     .optional(),
   entryPrice: z.number().positive().describe('Per share or per contract share, as quoted.'),
   kind: z.literal('watch'),
+  movePercent: z.number().min(1).max(100).describe('EOD day-move % threshold.').optional(),
+  priceAbove: z.number().positive().describe('EOD close target.').optional(),
+  priceBelow: z.number().positive().describe('EOD close floor.').optional(),
   provesWrong: z.string().min(1).max(MAX_POSITION_TEXT_LENGTH)
     .describe('The observation that would prove the case wrong, in the user\'s words.'),
   reason: z.string().min(1).max(MAX_POSITION_TEXT_LENGTH).describe('Why they hold it, in the user\'s words.'),
   symbol: ModelTextEquitySymbolType,
 })
 
-export const POSITION_ALERT_KINDS = ['filing', 'catalyst', 'date', 'expiry'] as const
+export const POSITION_ALERT_KINDS = ['filing', 'catalyst', 'date', 'expiry', 'price'] as const
 
 export const PositionAlertSchema = z.strictObject({
   createdAt: z.string().min(1),
@@ -76,6 +79,9 @@ export const WatchedPositionSchema = z.strictObject({
   /** When the SEC filings behind the last check were read; null when none could be. */
   filingsCheckedAt: z.string().nullable(),
   id: z.string().min(1),
+  movePercent: z.number().min(1).max(100).optional(),
+  priceAbove: z.number().positive().optional(),
+  priceBelow: z.number().positive().optional(),
   provesWrong: z.string().min(1),
   reason: z.string().min(1),
   symbol: EquitySymbolSchema,

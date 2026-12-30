@@ -57,6 +57,12 @@ const YahooEstimate = z.object({
 
 /** Its keys are the modules requested, so nothing is fetched that nothing reads. */
 const QuoteSummarySchema = z.object({
+  calendarEvents: z.object({
+    earnings: z.object({
+      earningsDate: z.array(YahooDate).nullish(),
+      isEarningsDateEstimate: z.boolean().nullish(),
+    }).nullish(),
+  }).nullish(),
   defaultKeyStatistics: z.object({
     beta: YahooNumber,
     dateShortInterest: YahooDate,

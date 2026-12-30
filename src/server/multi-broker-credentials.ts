@@ -91,25 +91,47 @@ export class MultiBrokerSelectionError extends CallerVisibleError {
 }
 
 /**
- * Live market data was asked for without the caller's own tastytrade login. tastytrade licenses
- * its data to the customer who signs in and forbids passing it to anyone else, so there is no
- * shared login to fall back to.
+ * Live market data was asked for without a caller brokerage login. Brokerages license their data
+ * to the customer who signs in and forbid passing it to anyone else, so there is no shared login
+ * to fall back to.
  */
 export class MarketDataLoginRequiredError extends CallerVisibleError {
-  constructor() {
+  constructor(message?: string) {
     super(
-      'Live quotes, volatility, option chains, and Greeks need the user\'s own tastytrade login, and none came with '
-        + `this request. To connect one, follow ${CONNECT_GUIDE_URL}. Research and price history work without it.`,
+      message
+        ?? 'Live quotes, volatility, option chains, and Greeks need the user\'s own tastytrade or Alpaca login, and '
+          + `none came with this request. To connect one, follow ${CONNECT_GUIDE_URL}. Research and price history work without it.`,
     )
     this.name = 'MarketDataLoginRequiredError'
   }
 }
 
-/** The caller's own tastytrade credential, the only one a live market read may spend. */
+/** The caller's own tastytrade credential, required for tastytrade-only market metrics and search. */
 export function marketCredentialFrom(source: BrokerCredentialSource): BrokerCredentialFor<'tastytrade'> {
   const credential = credentialBagFrom(source).get('tastytrade')
-  if (!credential) throw new MarketDataLoginRequiredError()
+  if (!credential) {
+    const hasAlpaca = credentialBagFrom(source).has('alpaca')
+    throw new MarketDataLoginRequiredError(
+      hasAlpaca
+        ? 'IV rank, IV percentile, and liquidity metrics require a tastytrade login. Live quotes, option chains, '
+          + `Greeks, and price history work with your Alpaca connection. To add tastytrade, follow ${CONNECT_GUIDE_URL}.`
+        : undefined,
+    )
+  }
   return { accessToken: credential.accessToken, broker: 'tastytrade' }
+}
+
+/**
+ * The caller's own broker credential for live quotes, option chains, and option Greeks. Prefers
+ * tastytrade when both are attached (matching its IV-metrics surface), and otherwise uses Alpaca.
+ */
+export function quoteCredentialFrom(source: BrokerCredentialSource): BrokerCredentialFor<'tastytrade' | 'alpaca'> {
+  const bag = credentialBagFrom(source)
+  const tastytrade = bag.get('tastytrade')
+  if (tastytrade) return { accessToken: tastytrade.accessToken, broker: 'tastytrade' }
+  const alpaca = bag.get('alpaca')
+  if (alpaca) return { accessToken: alpaca.accessToken, broker: 'alpaca' }
+  throw new MarketDataLoginRequiredError()
 }
 
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])

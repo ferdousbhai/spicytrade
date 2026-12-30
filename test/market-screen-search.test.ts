@@ -82,8 +82,9 @@ describe('searching beyond the loaded watchlist', () => {
         return Response.json({ catalysts: [], ran: false })
       }
       if (url.startsWith('/api/public-catalysts')) return Response.json({ catalysts: [] })
-      // The focus card asks for the selected symbol's evidence cards for the same reason.
+      // The focus card asks for the selected symbol's evidence cards and 1Y series for the same reason.
       if (url.startsWith('/api/public-symbol-evidence')) return Response.json({ evidence: [] })
+      if (url.startsWith('/api/public-year-candles')) return Response.json({ series: [] })
       lookupRequests.push(url)
       return Response.json({
         catalysts: [],

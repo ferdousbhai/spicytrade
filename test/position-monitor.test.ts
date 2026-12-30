@@ -104,6 +104,21 @@ describe('what counts as an alert', () => {
     expect(at('2027-04-16')).toEqual(['NVDA 150/125P 2027-04-16 expires today'])
     expect(at('2027-04-17')).toEqual([])
   })
+
+  it('fires Yahoo EOD price target, floor, and single-day move alerts once watched', () => {
+    const withThresholds = { ...position, movePercent: 8, priceAbove: 160, priceBelow: 120 }
+    // A close before watchedSince does not fire.
+    expect(findPositionAlerts(withThresholds, [], [], NOW, { asOf: '2026-12-29', changePercent: -10, close: 115 })).toEqual([])
+
+    const dropped = findPositionAlerts(withThresholds, [], [], NOW, { asOf: '2026-12-30', changePercent: -9.5, close: 118.4 })
+    expect(dropped.map(({ key }) => key)).toEqual(['price:below:120', 'price:move:2026-12-30'])
+    expect(dropped[0]?.title).toContain('$118.40')
+    expect(dropped[1]?.title).toContain('−9.5%')
+
+    const rallied = findPositionAlerts(withThresholds, [], [], NOW, { asOf: '2026-12-30', changePercent: 4, close: 162.5 })
+    expect(rallied.map(({ key }) => key)).toEqual(['price:above:160'])
+    expect(rallied[0]?.title).toContain('$162.50')
+  })
 })
 
 describe('the watch', () => {
@@ -143,6 +158,37 @@ describe('the watch', () => {
     await check()
     await monitorPositions(env, later(1), async () => ({ data: null, fetchedAt: later(1).toISOString(), status: 'failed' }), async () => undefined)
     expect((await positions())[0]).toMatchObject({ checkedAt: later(1).toISOString(), filingsCheckedAt: NOW.toISOString() })
+  })
+
+  it('emails Yahoo EOD price alerts once per threshold and rejects inverted bounds', async () => {
+    await expect(watchPosition(store.database, 'pro', { ...nvda, priceAbove: 100, priceBelow: 120 }, NOW))
+      .rejects.toThrow('priceBelow must be lower than priceAbove')
+
+    await watchPosition(store.database, 'pro', { ...nvda, movePercent: 8, priceAbove: 160, priceBelow: 120 }, NOW)
+    const readCloses = vi.fn(async () => new Map([['NVDA', { asOf: '2026-12-30', changePercent: -9.2, close: 118.5 }]]))
+    const runWithCloses = () => monitorPositions(
+      env,
+      NOW,
+      async (_db, symbol) => {
+        readFilings(symbol)
+        return {
+          data: {
+            cik: '0001045810', entityName: symbol, filings: [], flags: { activistFilings90d: 0, dilutionFilings180d: 0, form4Count30d: 0 }, provider: 'sec-edgar',
+          },
+          fetchedAt: NOW.toISOString(),
+          status: 'ready',
+        }
+      },
+      async () => undefined,
+      readCloses,
+    )
+
+    expect(await runWithCloses()).toEqual({ alertCount: 2, emailCount: 1, positionCount: 1 })
+    expect(readCloses).toHaveBeenCalledOnce()
+    expect(send.mock.calls[0]![0].text).toContain('$118.50')
+    expect((await positions())[0]).toMatchObject({ movePercent: 8, priceAbove: 160, priceBelow: 120 })
+    // Second check on the same close deduplicates cleanly.
+    expect(await runWithCloses()).toEqual({ alertCount: 0, emailCount: 0, positionCount: 1 })
   })
 
   it('stops with the plan, and leaves what was saved for the member to read and delete', async () => {

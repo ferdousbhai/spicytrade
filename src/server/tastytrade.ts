@@ -1,5 +1,5 @@
 import { chunked } from '../domain/chunked'
-import { toError } from '../domain/failure'
+import { errorName, toError } from '../domain/failure'
 import { EquitySymbolSchema, equitySymbolFromModelText } from '../domain/instrument'
 import {
   MarketSnapshotSchema,
@@ -64,6 +64,7 @@ import {
   readStoredMarketSession,
   releaseMarketRefresh,
 } from './tastytrade-market-store'
+import { readYahooDailySummaries, refreshYahooDailyCandles } from './yahoo-daily-candles'
 import { CallerVisibleError } from './caller-visible-error'
 import { type QuoteToken } from './market-feed-contracts'
 
@@ -459,14 +460,33 @@ async function refreshMissingTastytradeInstruments(env: AppEnv, symbols: readonl
   if (missing.length) await refreshTastytradeInstrumentCatalog(env, missing, now)
 }
 
-/** The listed, tradable symbols among `symbols`, named from the instrument catalog. */
+/** The listed, tradable symbols among `symbols`, named from the instrument catalog with Yahoo EOD closes. */
 async function readPublicTickers(env: AppEnv, symbols: readonly string[]): Promise<PublicTicker[]> {
-  const catalog = await readInstrumentCatalog(env, symbols)
+  const [catalog, yahoo] = await Promise.all([
+    readInstrumentCatalog(env, symbols),
+    readYahooDailySummaries(env.DB, symbols).catch((cause: unknown) => {
+      console.error('YahooDailySummaryReadFailed', errorName(toError(cause)))
+      return new Map()
+    }),
+  ])
   return symbols.flatMap((symbol) => {
     const item = catalog.get(symbol)
-    return item && item.resolutionStatus === 'resolved' && item.active !== false
-      ? [publicTickerFromCatalog(item)]
-      : []
+    if (!item || item.resolutionStatus !== 'resolved' || item.active === false) return []
+    const base = publicTickerFromCatalog(item)
+    const eod = yahoo.get(symbol)
+    if (!eod) return [base]
+    return [{
+      ...base,
+      ...(eod.change !== undefined && { change: eod.change }),
+      ...(eod.changePercent !== undefined && { changePercent: eod.changePercent }),
+      price: eod.close,
+      priceAsOf: eod.asOf,
+      priceSource: 'yahoo-eod' as const,
+      ...(eod.volume !== undefined && { volume: eod.volume }),
+      ...(eod.yearAgoClose !== undefined && { yearAgoClose: eod.yearAgoClose }),
+      ...(eod.yearHigh !== undefined && { yearHigh: eod.yearHigh }),
+      ...(eod.yearLow !== undefined && { yearLow: eod.yearLow }),
+    }]
   })
 }
 
@@ -538,14 +558,27 @@ async function resolveSearchedSymbol(env: AppEnv, query: string): Promise<string
 /** What a stored snapshot still needs from the provider before the next reader. */
 export type PublicMarketRefresh = { session: boolean }
 
+/** Minimum interval between background Yahoo EOD catch-up batches triggered by snapshot reads. */
+const YAHOO_CANDLE_CATCHUP_LEASE_MS = 5 * 60 * 1_000
+/** Small bounded batch per background snapshot refresh so cold tables populate promptly without bursting. */
+const YAHOO_CANDLE_CATCHUP_BATCH = 15
+
 /**
  * Bring the store behind the public snapshot up to date: resolve any symbol admitted without a
- * catalog row, and re-read the trading session when it is due. Resolved rows cost no broker call.
+ * catalog row, re-read the trading session when it is due, and catch up any missing/stale Yahoo
+ * EOD daily closes behind a lease.
  */
 async function refreshPublicMarket(env: AppEnv, due: PublicMarketRefresh): Promise<void> {
   const { symbols } = await loadStoredPublicMarketUniverse(env)
   await refreshMissingTastytradeInstruments(env, symbols)
   if (due.session) await cacheProviderSession(env, await tastyRequest(env, '/market-time/equities/sessions/current'))
+  if (env.DB && symbols.length) {
+    const now = new Date()
+    if (await claimMarketRefresh(env, YAHOO_CANDLE_CATCHUP_LEASE_MS, now, 'yahoo-daily-candles')) {
+      await refreshYahooDailyCandles(env, symbols, now, undefined, { maxSymbols: YAHOO_CANDLE_CATCHUP_BATCH })
+        .catch((cause: unknown) => console.error('YahooDailyCandlesCatchupFailed', errorName(toError(cause))))
+    }
+  }
 }
 
 async function cacheProviderSession(env: AppEnv, payload: JsonValue): Promise<void> {

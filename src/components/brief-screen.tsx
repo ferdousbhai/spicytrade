@@ -96,11 +96,17 @@ function ActiveThesisCard({
         </div>
       </div>
 
-      {(score || ticker?.price !== undefined) && (
+      {(score || thesis.entryPrice != null || ticker?.price !== undefined) && (
         <div className="thesis-score-strip" aria-label={`${thesis.symbol} scoreboard`}>
+          {thesis.entryPrice != null && (
+            <span className="thesis-score-metric">
+              <em>Entry</em>
+              <strong>{formatMarketPrice(thesis.entryPrice)}</strong>
+            </span>
+          )}
           {ticker?.price !== undefined && (
             <span className="thesis-score-metric">
-              <em>Now</em>
+              <em>{ticker.updatedAt !== undefined ? 'Now' : 'Close'}</em>
               <strong>{formatMarketPrice(ticker.price)}</strong>
             </span>
           )}
@@ -378,7 +384,9 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
     return (
       <span className="brief-review-quote">
         <strong>{formatMarketPrice(ticker.price)}</strong>
-        <span data-tone={directionTone(ticker.changePercent)}>{signedPercent(ticker.changePercent)}</span>
+        {ticker.changePercent !== undefined && (
+          <span data-tone={directionTone(ticker.changePercent)}>{signedPercent(ticker.changePercent)}</span>
+        )}
         {ticker.ivRank !== undefined && (
           <em className={`brief-iv-chip ${verdict}`}>IVR {formatMarketMetric(ticker.ivRank)}</em>
         )}
@@ -525,7 +533,8 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
                   )
                 }
                 const verdict = volatilityVerdict(ticker)
-                const quoted = ticker.price !== undefined
+                const price = ticker.price
+                const changePct = ticker.changePercent
                 return (
                   <li key={symbol}>
                     <button
@@ -535,12 +544,12 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
                       type="button"
                     >
                       <span className="brief-ticker-sym" data-tier={decision?.toLowerCase()}>{symbol}</span>
-                      <span className="brief-ticker-price">{quoted && formatMarketPrice(ticker.price)}</span>
-                      <span className="brief-ticker-change" data-tone={quoted ? directionTone(ticker.changePercent) : undefined}>
-                        {quoted && signedPercent(ticker.changePercent)}
+                      <span className="brief-ticker-price">{price !== undefined && formatMarketPrice(price)}</span>
+                      <span className="brief-ticker-change" data-tone={changePct !== undefined ? directionTone(changePct) : undefined}>
+                        {changePct !== undefined && signedPercent(changePct)}
                       </span>
-                      <span className={quoted ? `brief-ticker-iv ${verdict}` : 'brief-ticker-muted'}>
-                        {!quoted
+                      <span className={price !== undefined ? `brief-ticker-iv ${verdict}` : 'brief-ticker-muted'}>
+                        {price === undefined
                           ? decision
                           : ticker.ivRank !== undefined ? `${formatMarketMetric(ticker.ivRank)} · ${VERDICT_LABELS[verdict]}` : VERDICT_LABELS[verdict]}
                       </span>

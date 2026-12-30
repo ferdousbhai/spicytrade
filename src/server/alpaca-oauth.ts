@@ -21,6 +21,7 @@ export const ALPACA_BROKER_ID: BrokerId = 'alpaca'
 
 export const ALPACA_LIVE_API_BASE = 'https://api.alpaca.markets'
 export const ALPACA_PAPER_API_BASE = 'https://paper-api.alpaca.markets'
+export const ALPACA_DATA_API_BASE = 'https://data.alpaca.markets'
 export const ALPACA_OAUTH_AUTHORIZE_URL = 'https://app.alpaca.markets/oauth/authorize'
 export const ALPACA_OAUTH_TOKEN_URL = 'https://api.alpaca.markets/oauth/token'
 
@@ -52,6 +53,10 @@ function validatedHttpsUrl(raw: string | undefined, fallback: string, bindingNam
 
 export function alpacaApiBase(env: AppEnv): string {
   return validatedHttpsUrl(env.ALPACA_API_BASE, ALPACA_LIVE_API_BASE, 'ALPACA_API_BASE')
+}
+
+export function alpacaDataApiBase(env: AppEnv): string {
+  return validatedHttpsUrl(env.ALPACA_DATA_API_BASE, ALPACA_DATA_API_BASE, 'ALPACA_DATA_API_BASE')
 }
 
 export function alpacaOAuthAuthorizeUrl(env: AppEnv): string {
@@ -276,8 +281,8 @@ export async function withAlpacaMutationLease<T>(
   }
 }
 
-function validatedApiPath(path: string): string {
-  if (!path.startsWith('/v2/') || path.startsWith('//') || path.includes('\\')) {
+function validatedPathWithPrefixes(path: string, prefixes: readonly string[]): string {
+  if (!prefixes.some((prefix) => path.startsWith(prefix)) || path.startsWith('//') || path.includes('\\')) {
     throw new CallerVisibleError('AlpacaApi:invalid-path')
   }
   const rawPathname = path.split(/[?#]/, 1)[0]!
@@ -298,6 +303,14 @@ function validatedApiPath(path: string): string {
     if (decoded === '.' || decoded === '..') throw new CallerVisibleError('AlpacaApi:invalid-path')
   }
   return resolvedPathname
+}
+
+function validatedApiPath(path: string): string {
+  return validatedPathWithPrefixes(path, ['/v2/'])
+}
+
+function validatedDataPath(path: string): string {
+  return validatedPathWithPrefixes(path, ['/v2/', '/v1beta1/'])
 }
 
 function bearerToken(credential: BrokerCredential | undefined): string {
@@ -331,10 +344,39 @@ export async function alpacaRequest(
   init: AlpacaRequestInit = {},
   credential?: BrokerCredential,
 ): Promise<JsonValue> {
+  return sendAlpacaRequest(env, alpacaApiBase(env), validatedApiPath(path), path, init, credential)
+}
+
+/**
+ * Send one authenticated GET request to Alpaca's Market Data API (`data.alpaca.markets`) using
+ * the caller's own Alpaca OAuth bearer token.
+ */
+export async function alpacaDataRequest(
+  env: AppEnv,
+  path: string,
+  init: Pick<AlpacaRequestInit, 'signal'> = {},
+  credential?: BrokerCredential,
+): Promise<JsonValue> {
+  return sendAlpacaRequest(
+    env,
+    alpacaDataApiBase(env),
+    validatedDataPath(path),
+    path,
+    { accountId: 'market-data', method: 'GET', signal: init.signal },
+    credential,
+  )
+}
+
+async function sendAlpacaRequest(
+  env: AppEnv,
+  base: string,
+  endpoint: string,
+  path: string,
+  init: AlpacaRequestInit,
+  credential?: BrokerCredential,
+): Promise<JsonValue> {
   // Check the caller credential before touching the coordinator or network.
   const token = bearerToken(credential)
-  const endpoint = validatedApiPath(path)
-  const base = alpacaApiBase(env)
   const gate = requestGate(env, init.accountId)
 
   if (init.signal?.aborted) throw new AlpacaApiAmbiguousError('no-response', endpoint)

@@ -91,10 +91,11 @@ scripts and custom lint rules.
   output, or a fetched page) and advises rather than commands. Member research writes
   (`record_catalysts`, `record_evidence`) bind model output to pages this Worker re-reads itself.
 - A watched position (`src/server/watched-positions.ts`) is the one account-like thing a member may
-  store: the contract, entry price, and their own words, never a quantity, account, or balance. The
-  monitor (`src/server/position-monitor.ts`) reads public facts only, never a quote, and states them
-  beside the member's reason without advising. Watching is Pro; reading and deleting on the site is
-  open to every member, so a lapsed plan never traps what they saved.
+  store: the contract, entry price, optional EOD close/move thresholds, and their own words, never a
+  quantity, account, or balance. The monitor (`src/server/position-monitor.ts`) reads public facts
+  and Yahoo Finance EOD closes only, never a tastytrade quote, and states them beside the member's
+  reason without advising. Watching is Pro; reading and deleting on the site is open to every
+  member, so a lapsed plan never traps what they saved.
 - The daily brief has one writer: the private spicy-workflow Workflow, over a service binding into
   `BriefPublisher`, never over HTTP and never through a tool. What arrives is untrusted model
   output; this Worker parses it against its own schema and bounds, assigns the id and instant, and

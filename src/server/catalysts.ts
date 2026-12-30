@@ -8,9 +8,11 @@ import {
 } from '../domain/catalyst'
 import { chunked } from '../domain/chunked'
 import { EquitySymbolSchema } from '../domain/instrument'
+import { isValidIsoDate } from '../domain/iso-date'
 import { type AppEnv } from './env'
 import { d1RowPlaceholders, rowsPerD1Statement } from './d1-limits'
 import { CallerVisibleError } from './caller-visible-error'
+import { type YahooQuoteSummary, yahooSymbol } from './yahoo-finance-client'
 
 const CATALYST_BOUND_PARAMETERS_PER_ROW = 13
 const CATALYST_ROWS_PER_STATEMENT = rowsPerD1Statement(CATALYST_BOUND_PARAMETERS_PER_ROW)
@@ -27,7 +29,51 @@ const CATALYST_ROWS_PER_STATEMENT = rowsPerD1Statement(CATALYST_BOUND_PARAMETERS
  * tastytrade licenses its earnings dates to the customer who asks, so they may not be public. `daily-research` is written only by the private spicy-workflow
  * curation pass after this Worker re-reads every cited page itself.
  */
-export type CatalystProvider = 'gemini' | 'member-research' | 'daily-research'
+export type CatalystProvider = 'yahoo' | 'gemini' | 'member-research' | 'daily-research'
+
+/** Build one upcoming Yahoo Finance earnings catalyst from `quoteSummary.calendarEvents`. */
+export function yahooEarningsCatalyst(
+  symbol: string,
+  summary: YahooQuoteSummary,
+  now = new Date(),
+): Catalyst | undefined {
+  const canonical = EquitySymbolSchema.parse(symbol)
+  const earnings = summary.calendarEvents?.earnings
+  const dates = (earnings?.earningsDate ?? [])
+    .map((raw) => raw?.slice(0, 10))
+    .filter((date): date is string => Boolean(date && isValidIsoDate(date)))
+    .sort()
+  const today = marketDate(now)
+  const nextDate = dates.find((date) => date >= today)
+  if (!nextDate) return undefined
+  const confidence = earnings?.isEarningsDateEstimate === false ? 'confirmed' : 'estimated'
+  return CatalystSchema.parse({
+    confidence,
+    date: nextDate,
+    id: `yahoo:${canonical}:earnings`,
+    kind: 'earnings',
+    source: 'Yahoo Finance',
+    sourceUrl: `https://finance.yahoo.com/quote/${encodeURIComponent(yahooSymbol(canonical))}`,
+    symbol: canonical,
+    timing: 'unknown',
+    title: `${canonical} earnings`,
+    updatedAt: now.toISOString(),
+  })
+}
+
+/** Upsert a Yahoo Finance earnings catalyst row when `quoteSummary` reports an upcoming date. */
+export async function persistYahooEarningsCatalyst(
+  db: D1Database,
+  symbol: string,
+  summary: YahooQuoteSummary,
+  now = new Date(),
+): Promise<boolean> {
+  const catalyst = yahooEarningsCatalyst(symbol, summary, now)
+  if (!catalyst) return false
+  const statements = catalystUpsertStatements(db, 'yahoo', [catalyst], now.toISOString())
+  if (statements.length) await db.batch(statements)
+  return true
+}
 
 export function catalystUpsertStatements(
   db: D1Database,

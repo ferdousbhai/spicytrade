@@ -45,6 +45,8 @@ export type ThesisPageData = {
   /** When the page was read, which its day countdowns are measured from. */
   readAt: string
   thesis: ThesisWithUpdates
+  /** Public ticker row (with Yahoo EOD close/52w range when stored) for the underlying symbol. */
+  ticker?: PublicTicker
 }
 
 /** One published brief with the market dates of its archive neighbours, when it has them. */

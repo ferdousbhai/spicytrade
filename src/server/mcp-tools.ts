@@ -39,7 +39,12 @@ import {
   STUDY_ALIGNMENT_NOTE,
 } from './market-research-contracts'
 import { createYahooPriceHistoryProvider, readPriceHistory } from './market-research-tools'
-import { type BrokerCredentialSource, marketCredentialFrom } from './multi-broker-credentials'
+import {
+  type BrokerCredentialSource,
+  credentialBagFrom,
+  marketCredentialFrom,
+  quoteCredentialFrom,
+} from './multi-broker-credentials'
 import { readExactOptionGreeks } from './option-greeks-tool'
 import { cancelBrokerageOrder } from './order-placement'
 import { readCatalysts, readDailyBriefState, readThesesState } from './research-read-tools'
@@ -90,6 +95,7 @@ function resolveMarketParts(
   include: readonly MarketPart[] | undefined,
   hasHistoryOptions: boolean,
   hasSymbols: boolean,
+  hasTastytradeMetrics: boolean,
 ): readonly MarketPart[] {
   if (include) {
     return hasHistoryOptions && !include.includes('history')
@@ -97,7 +103,8 @@ function resolveMarketParts(
       : include
   }
   if (!hasSymbols) return ['quotes']
-  return hasHistoryOptions ? ['quotes', 'metrics', 'history'] : ['quotes', 'metrics']
+  const base: MarketPart[] = hasTastytradeMetrics ? ['quotes', 'metrics'] : ['quotes']
+  return hasHistoryOptions ? [...base, 'history'] : base
 }
 
 async function readHistories(
@@ -148,7 +155,9 @@ export function createLiveMarketTool(
       if (!symbols.length && !contracts.length) {
         throw new CallerVisibleError('Provide at least one symbol or option contract.')
       }
-      const parts = resolveMarketParts(params.include, params.history !== undefined, symbols.length > 0)
+      const bag = credentialBagFrom(credentials)
+      const hasTastytradeMetrics = bag.has('tastytrade') || !bag.has('alpaca')
+      const parts = resolveMarketParts(params.include, params.history !== undefined, symbols.length > 0, hasTastytradeMetrics)
       if (!symbols.length && (parts.includes('metrics') || parts.includes('history'))) {
         throw new CallerVisibleError('Metrics and price history require at least one equity symbol.')
       }
@@ -157,7 +166,7 @@ export function createLiveMarketTool(
           ? readInstrumentQuotes(env, {
             contracts: contracts.length ? contracts : undefined,
             symbols: symbols.length ? symbols : undefined,
-          }, marketCredentialFrom(credentials))
+          }, quoteCredentialFrom(credentials))
           : undefined,
         parts.includes('metrics') && symbols.length ? readMarketMetrics(env, symbols, marketCredentialFrom(credentials)) : undefined,
         parts.includes('history') && symbols.length ? readHistories(symbols, params.history) : undefined,
@@ -349,9 +358,9 @@ export function createOptionsReadTool(
             optionType: params.optionType,
             strike: params.strike,
             underlying,
-          }, marketCredentialFrom(credentials))
+          }, quoteCredentialFrom(credentials))
           : undefined,
-        params.contracts ? readExactOptionGreeks(env, { contracts: params.contracts }, marketCredentialFrom(credentials)) : undefined,
+        params.contracts ? readExactOptionGreeks(env, { contracts: params.contracts }, quoteCredentialFrom(credentials)) : undefined,
       ])
       if (chain && !greeks) return textResult(chain)
       if (greeks && !chain) return textResult(greeks)

@@ -13,6 +13,7 @@ import {
 } from '../domain/fundamentals'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { addDays, isValidIsoDate } from '../domain/iso-date'
+import { persistYahooEarningsCatalyst } from './catalysts'
 import { DD_FAILED_RETRY_MS, DD_REFRESH_RUN_BUDGET_MS } from './sec-edgar'
 import {
   yahooFinance,
@@ -320,6 +321,9 @@ export async function readOrRefreshYahooPositioning(
         : Promise.resolve(undefined),
     ])
     const parsed = parseYahooPositioning(summary, adrSeries)
+    await persistYahooEarningsCatalyst(db, canonical, summary, now).catch((cause: unknown) => {
+      console.error('YahooEarningsCatalystPersistFailed', errorName(toError(cause)))
+    })
     if (!parsed) {
       await db.prepare(
         `UPDATE yahoo_positioning

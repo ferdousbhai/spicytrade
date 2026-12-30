@@ -5,7 +5,6 @@ import { marketDate } from '../domain/catalyst'
 import { errorName, toError } from '../domain/failure'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { addDays } from '../domain/iso-date'
-import { optionalPublicText, publicText } from '../domain/licensed-prices'
 import { isAfterCashClose } from '../domain/market'
 import {
   PublicThesesResponseSchema,
@@ -33,9 +32,8 @@ import { yahooFinance } from './yahoo-finance-client'
  * All public read functions execute only `SELECT` statements so SSR pages and sitemaps remain
  * strictly read-only.
  *
- * The rows keep the price levels a thesis is scored from; every read below turns them into
- * percentages before returning, so a level never leaves this module. The prose is held to the same
- * rule by `publicText`.
+ * The rows keep the Yahoo close price levels a thesis is scored from; every public read exposes
+ * the thesis prose, monitoring updates, and entry/close price levels intact.
  */
 
 const THESIS_SELECT_COLUMNS = `
@@ -61,17 +59,8 @@ const WATCHING_SETUP_SELECT_COLUMNS = `
   status, promoted_thesis_id AS "promotedThesisId", source_brief_id AS "sourceBriefId"
 `
 
-const StoredPriceSchema = z.number().finite().positive().nullable()
-const StoredThesisSchema = ThesisSchema.extend({
-  entryPrice: StoredPriceSchema,
-  entrySpyPrice: StoredPriceSchema,
-  exitPrice: StoredPriceSchema,
-  exitSpyPrice: StoredPriceSchema,
-})
-const StoredThesisUpdateSchema = ThesisUpdateSchema.extend({
-  spyPrice: StoredPriceSchema,
-  underlyingPrice: StoredPriceSchema,
-})
+const StoredThesisSchema = ThesisSchema
+const StoredThesisUpdateSchema = ThesisUpdateSchema
 type StoredThesis = z.infer<typeof StoredThesisSchema>
 type StoredThesisUpdate = z.infer<typeof StoredThesisUpdateSchema>
 const IdRowSchema = z.object({ id: z.string() })
@@ -424,24 +413,15 @@ function scoreOf(thesis: StoredThesis, updates: readonly StoredThesisUpdate[]): 
     : null
 }
 
-/** Watching setups for a public reader, without the licensed figures their prose may quote. */
 function publicWatching(rows: readonly unknown[] | undefined): WatchingSetup[] {
-  return WatchingSetupSchema.array().parse(rows ?? []).map((setup) => ({
-    ...setup, thesis: publicText(setup.thesis), trigger: publicText(setup.trigger),
-  }))
+  return WatchingSetupSchema.array().parse(rows ?? [])
 }
 
-/** The public form: scored, with every price level left behind. */
 function publicThesis(thesis: StoredThesis, updates: readonly StoredThesisUpdate[]): ThesisWithUpdates {
-  const { entryPrice: _entry, entrySpyPrice: _entrySpy, exitPrice: _exit, exitSpyPrice: _exitSpy, ...rest } = thesis
   return {
-    ...rest,
-    closeReason: optionalPublicText(rest.closeReason),
-    killSwitch: optionalPublicText(rest.killSwitch),
+    ...thesis,
     score: scoreOf(thesis, updates),
-    thesisMarkdown: publicText(rest.thesisMarkdown),
-    updates: updates.map(({ spyPrice: _spy, underlyingPrice: _underlying, ...update }) => ({ ...update, note: publicText(update.note) })),
-    variant: optionalPublicText(rest.variant),
+    updates: [...updates],
   }
 }
 

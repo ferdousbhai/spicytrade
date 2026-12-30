@@ -54,13 +54,15 @@ export async function readThesisPage(env: AppEnv, slug: string, now = new Date()
     loadStoredPublicSymbol(env, thesis.symbol).catch(() => undefined),
     readSymbolEvidence(db, thesis.symbol),
   ])
-  return {
+  const page: ThesisPageData = {
     catalysts: stored ? upcomingCatalystsForSymbol(thesis.symbol, stored.catalysts, now) : [],
     evidence,
     hasSymbolPage: stored !== undefined,
     readAt: now.toISOString(),
     thesis,
   }
+  if (stored) page.ticker = stored.ticker
+  return page
 }
 
 /** Every published thesis slug for `/sitemap.xml`. */

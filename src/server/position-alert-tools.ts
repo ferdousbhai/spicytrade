@@ -30,9 +30,8 @@ export function createPositionAlertTools(env: AppEnv, userId: string): AgentTool
       parameters: ReadAlertsParameters,
     },
     {
-      description: 'Watch a position for new SEC filings, catalysts, the user\'s own dates, and expiry, with alerts by '
-        + 'email and read_alerts; remove one; or dismiss an alert. Not price alerts. Ask before the first save, and '
-        + 'leave quantity, account, and balance out of every field. Watching the same contract again edits it.',
+      description: 'Watch a position for filings, catalysts, dates, expiry, and EOD close/move thresholds, with email '
+        + 'and read_alerts delivery; remove one; or dismiss an alert. Ask before the first save, omit quantity/account/balance.',
       execute: async (params) => {
         // SAFETY: re-parsed here whatever the transport already checked.
         const action = ManageAlertsParameters.parse(params)

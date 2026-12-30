@@ -32,6 +32,9 @@ type PositionRow = {
   entry_price: number
   filings_checked_at: string | null
   id: string
+  move_percent?: number | null
+  price_above?: number | null
+  price_below?: number | null
   proves_wrong: string
   reason: string
   symbol: string
@@ -67,6 +70,9 @@ export function positionFromRow(row: PositionRow, alerts: PositionAlert[]): Watc
     entryPrice: row.entry_price,
     filingsCheckedAt: row.filings_checked_at,
     id: row.id,
+    movePercent: row.move_percent ?? undefined,
+    priceAbove: row.price_above ?? undefined,
+    priceBelow: row.price_below ?? undefined,
     provesWrong: row.proves_wrong,
     reason: row.reason,
     symbol: row.symbol,
@@ -108,6 +114,9 @@ export async function watchPosition(
   const reason = input.reason.trim()
   const provesWrong = input.provesWrong.trim()
   if (!reason || !provesWrong) throw new CallerVisibleError('reason and provesWrong cannot be blank.')
+  if (input.priceAbove !== undefined && input.priceBelow !== undefined && input.priceBelow >= input.priceAbove) {
+    throw new CallerVisibleError('priceBelow must be lower than priceAbove.')
+  }
 
   const { data } = contract
   const key = data ? [data.expiry, data.optionType, data.strike, data.shortStrike ?? ''].join(':') : 'shares'
@@ -115,19 +124,22 @@ export async function watchPosition(
   // The count is checked in the statement that writes, so two agents cannot both take the last place.
   const row = await db.prepare(
     `INSERT INTO watched_positions
-       (id, user_id, symbol, position_key, contract_json, entry_price, reason, proves_wrong, dates_json, watched_since, updated_at)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+       (id, user_id, symbol, position_key, contract_json, entry_price, reason, proves_wrong, dates_json, watched_since, updated_at, price_above, price_below, move_percent)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?14, ?15, ?16
       WHERE (SELECT count(*) FROM watched_positions WHERE user_id = ?2) < ?12
          OR EXISTS (SELECT 1 FROM watched_positions WHERE user_id = ?2 AND symbol = ?3 AND position_key = ?4)
      ON CONFLICT (user_id, symbol, position_key) DO UPDATE SET
        entry_price = excluded.entry_price, reason = excluded.reason, proves_wrong = excluded.proves_wrong,
-       dates_json = CASE WHEN ?13 THEN excluded.dates_json ELSE dates_json END, updated_at = excluded.updated_at
+       dates_json = CASE WHEN ?13 THEN excluded.dates_json ELSE dates_json END,
+       price_above = excluded.price_above, price_below = excluded.price_below, move_percent = excluded.move_percent,
+       updated_at = excluded.updated_at
      RETURNING id`,
   ).bind(
     crypto.randomUUID(), userId, symbol, key, data ? JSON.stringify(data) : null, input.entryPrice,
     reason, provesWrong, JSON.stringify(dates.data), marketDate(now), at, MAX_WATCHED_POSITIONS,
     // The website's form has no dates, so an edit there must not drop the ones an agent saved.
     input.dates === undefined ? 0 : 1,
+    input.priceAbove ?? null, input.priceBelow ?? null, input.movePercent ?? null,
   ).first<{ id: string }>()
   if (!row) throw new CallerVisibleError(`You are already watching ${MAX_WATCHED_POSITIONS} positions. Remove one first.`)
   return { id: row.id, position: positionLabel({ contract: data, symbol }), symbol }

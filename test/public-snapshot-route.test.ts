@@ -101,7 +101,7 @@ describe('public snapshot route cache', () => {
     expect(broker.loadStoredPublicMarketSnapshot).not.toHaveBeenCalled()
     expect(cache.putCalls).toBe(0)
     expect(cache.matchedUrls).toEqual([
-      'https://spicy.trade/api/public-snapshot?schema=7&deployment=test&copy=fresh',
+      'https://spicy.trade/api/public-snapshot?schema=8&deployment=test&copy=fresh',
     ])
   })
 
@@ -110,7 +110,7 @@ describe('public snapshot route cache', () => {
     const response = await servePublicSnapshot(new Request(`${SNAPSHOT_URL}?fields=session`), {}, cache, () => undefined, NOW)
     await expect(response.json()).resolves.toEqual({ label: 'whole' })
     expect(cache.matchedUrls).toEqual([
-      'https://spicy.trade/api/public-snapshot?schema=7&deployment=test&copy=fresh',
+      'https://spicy.trade/api/public-snapshot?schema=8&deployment=test&copy=fresh',
     ])
   })
 

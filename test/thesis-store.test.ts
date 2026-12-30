@@ -245,8 +245,8 @@ describe('thesis store lifecycle', () => {
     expect(parsed.theses[0]?.id).toBe('brk-b-2026-12-17')
     expect(raw.content[0]!.text).not.toContain('created_by_user_id')
     expect(raw.content[0]!.text).not.toContain('createdByUserId')
-    // The price levels a score is made from stay in the store.
-    expect(raw.content[0]!.text).not.toMatch(/entryPrice|spyPrice|underlyingPrice|448/i)
+    expect(parsed.theses[0]?.entryPrice).toBe(448)
+    expect(parsed.theses[0]?.updates[0]?.underlyingPrice).toBe(448)
 
     const bySlug = await queryTheses(store.database, { slug: 'brk-b-2026-12-17' })
     expect(bySlug.theses[0]?.symbol).toBe('BRK/B')

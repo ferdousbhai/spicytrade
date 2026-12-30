@@ -12,7 +12,7 @@ import {
 } from '../domain/display-format'
 import { frontExpectedMove, thirtyDayExpectedMove } from '../domain/expected-move'
 import { issuerName } from '../domain/issuer-name'
-import { fiftyTwoWeekPosition, volatilityVerdict, type QuotedTicker, type VolatilityVerdict } from '../domain/market'
+import { fiftyTwoWeekPosition, volatilityVerdict, type QuotedTicker, type Ticker, type VolatilityVerdict } from '../domain/market'
 import type { SymbolPageData } from '../domain/public-page'
 import { latestThesisCheckIn, THESIS_STATUS_LABELS, THESIS_UPDATE_LABELS } from '../domain/thesis'
 import { useMemberQuote } from '../data/member-quotes'
@@ -122,20 +122,27 @@ function SymbolSegments({ filled, tone }: { filled: number; tone: 'cheap' | 'fai
   )
 }
 
-function QuoteHero({ ticker }: { ticker: QuotedTicker }) {
+function QuoteHero({ ticker }: { ticker: Ticker & { price: number } }) {
   const verdict = volatilityVerdict(ticker)
   const rangePos = fiftyTwoWeekPosition(ticker)
-  const roundedChangePercent = Math.round(ticker.changePercent * 100) / 100
-  const dayTone = roundedChangePercent > 0 ? 'up' : roundedChangePercent < 0 ? 'down' : 'flat'
+  const roundedChangePercent = ticker.changePercent === undefined ? undefined : Math.round(ticker.changePercent * 100) / 100
+  const dayTone = roundedChangePercent === undefined ? 'flat' : roundedChangePercent > 0 ? 'up' : roundedChangePercent < 0 ? 'down' : 'flat'
   const showHeroRange = rangePos !== undefined && ticker.yearLow !== undefined && ticker.yearHigh !== undefined
+  const isEod = ticker.priceSource === 'yahoo-eod'
   return (
     <div className="symbol-hero-metrics">
       <div className="symbol-hero-price">
-        <span className="symbol-hero-label">Price</span>
-        <strong>{formatMarketPrice(ticker.price)}</strong>
-        <span className="symbol-hero-change" data-tone={dayTone}>
-          {`${signed(ticker.change, formatMarketPrice)} (${signed(ticker.changePercent, (value) => `${value.toFixed(2)}%`)})`}
+        <span className="symbol-hero-label">
+          {isEod
+            ? (ticker.priceAsOf ? `Close · ${formatCalendarDay(ticker.priceAsOf)}` : 'Last close')
+            : 'Price'}
         </span>
+        <strong>{formatMarketPrice(ticker.price)}</strong>
+        {ticker.change !== undefined && ticker.changePercent !== undefined && (
+          <span className="symbol-hero-change" data-tone={dayTone}>
+            {`${signed(ticker.change, formatMarketPrice)} (${signed(ticker.changePercent, (value) => `${value.toFixed(2)}%`)})`}
+          </span>
+        )}
       </div>
       <div className="symbol-hero-pills">
         {ticker.ivRank !== undefined && (
@@ -233,10 +240,11 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
   const expectedMovePct = frontExpectedMove(ticker, today)?.percent
     ?? thirtyDayExpectedMove(ticker)?.impliedPercent
 
+  const liveQuote = ticker.updatedAt !== undefined ? ticker : undefined
   return (
     <SitePage
       activeNav="watch"
-      hero={ticker.price === undefined ? undefined : <QuoteHero ticker={ticker} />}
+      hero={ticker.price === undefined ? undefined : <QuoteHero ticker={{ ...ticker, price: ticker.price }} />}
       intro={name}
       layout="wide"
       title={`${ticker.symbol} options`}
@@ -333,7 +341,7 @@ export function SymbolPage({ page }: { page: SymbolPageData }) {
             </section>
           )}
           <DdWorkbenchPanels initialResearch={page.research} symbol={ticker.symbol} />
-          {ticker.price !== undefined && <QuoteReadings ticker={ticker} today={today} />}
+          {liveQuote && <QuoteReadings ticker={liveQuote} today={today} />}
           <section aria-labelledby="symbol-catalysts-title" className="symbol-card">
             <h2 id="symbol-catalysts-title">Upcoming catalysts</h2>
             {catalysts.length

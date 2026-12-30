@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { Alert, AlertDescription } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
-import { MAX_POSITION_TEXT_LENGTH, positionLabel, type WatchedPositions as Watched, WatchedPositionsSchema } from '../domain/watched-position'
+import { formatMarketPrice } from '../domain/display-format'
+import { MAX_POSITION_TEXT_LENGTH, positionLabel, type WatchedPosition, type WatchedPositions as Watched, WatchedPositionsSchema } from '../domain/watched-position'
 
 const LOAD_FAILED = 'Watched positions could not be loaded. Reload the page to try again.'
 const REMOVE_FAILED = 'That position could not be deleted. Try again.'
@@ -19,6 +20,15 @@ async function readPositions(response: Response): Promise<Watched> {
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '')
 const price = (form: FormData, name: string) => Number(text(form, name))
+const optionalNumber = (form: FormData, name: string) => (text(form, name).trim() ? price(form, name) : undefined)
+
+function priceAlertsSummary(position: WatchedPosition): string | undefined {
+  const parts: string[] = []
+  if (position.priceAbove !== undefined) parts.push(`above ${formatMarketPrice(position.priceAbove)}`)
+  if (position.priceBelow !== undefined) parts.push(`below ${formatMarketPrice(position.priceBelow)}`)
+  if (position.movePercent !== undefined) parts.push(`±${position.movePercent}% day move`)
+  return parts.length ? `EOD alerts: ${parts.join(' · ')}` : undefined
+}
 
 /** The website's way to add a position, for a member with no agent connected. */
 function AddPosition({ onSaved }: { onSaved: (watched: Watched) => void }) {
@@ -42,6 +52,9 @@ function AddPosition({ onSaved }: { onSaved: (watched: Watched) => void }) {
           },
           entryPrice: price(form, 'entryPrice'),
           kind: 'watch',
+          movePercent: optionalNumber(form, 'movePercent'),
+          priceAbove: optionalNumber(form, 'priceAbove'),
+          priceBelow: optionalNumber(form, 'priceBelow'),
           provesWrong: text(form, 'provesWrong'),
           reason: text(form, 'reason'),
           symbol: text(form, 'symbol'),
@@ -87,6 +100,9 @@ function AddPosition({ onSaved }: { onSaved: (watched: Watched) => void }) {
         </>
       )}
       <label>Entry price<Input inputMode="decimal" min="0" name="entryPrice" required step="any" type="number" /></label>
+      <label>Alert above (EOD $)<Input inputMode="decimal" min="0" name="priceAbove" placeholder="Optional" step="any" type="number" /></label>
+      <label>Alert below (EOD $)<Input inputMode="decimal" min="0" name="priceBelow" placeholder="Optional" step="any" type="number" /></label>
+      <label>Daily move alert (%)<Input inputMode="decimal" max="100" min="1" name="movePercent" placeholder="e.g. 8" step="any" type="number" /></label>
       <label className="watch-form-wide">
         Why you hold it
         <textarea maxLength={MAX_POSITION_TEXT_LENGTH} name="reason" required rows={2} />
@@ -140,30 +156,34 @@ export function WatchedPositions() {
       <h2>Watched positions</h2>
       {positions.length > 0 && (
         <ul className="connect-tokens">
-          {positions.map((position) => (
-            <li key={position.id}>
-              <div>
-                <strong>{positionLabel(position)}</strong>
-                <span>{position.reason}</span>
-                {position.alerts.map((alert) => (
-                  <p className="watched-alert" key={alert.id}>
-                    {alert.sourceUrl
-                      ? <a href={alert.sourceUrl} rel="noreferrer" target="_blank">{alert.title}</a>
-                      : alert.title}
-                  </p>
-                ))}
-              </div>
-              <Button
-                aria-label={`Delete ${positionLabel(position)}`}
-                disabled={removing !== undefined}
-                onClick={() => void remove(position.id)}
-                size="sm"
-                variant="ghost"
-              >
-                Delete
-              </Button>
-            </li>
-          ))}
+          {positions.map((position) => {
+            const thresholds = priceAlertsSummary(position)
+            return (
+              <li key={position.id}>
+                <div>
+                  <strong>{positionLabel(position)}</strong>
+                  <span>{position.reason}</span>
+                  {thresholds && <span className="watched-thresholds">{thresholds}</span>}
+                  {position.alerts.map((alert) => (
+                    <p className="watched-alert" key={alert.id}>
+                      {alert.sourceUrl
+                        ? <a href={alert.sourceUrl} rel="noreferrer" target="_blank">{alert.title}</a>
+                        : alert.title}
+                    </p>
+                  ))}
+                </div>
+                <Button
+                  aria-label={`Delete ${positionLabel(position)}`}
+                  disabled={removing !== undefined}
+                  onClick={() => void remove(position.id)}
+                  size="sm"
+                  variant="ghost"
+                >
+                  Delete
+                </Button>
+              </li>
+            )
+          })}
         </ul>
       )}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}

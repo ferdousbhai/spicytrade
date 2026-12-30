@@ -95,7 +95,7 @@ function cacheKeyFor(request: Request): Request {
   cacheUrl.search = ''
   // Scope the private Cache API copy to the code that serialized it. The request's
   // query remains untrusted and is discarded, so visitors cannot create cache shards.
-  cacheUrl.searchParams.set('schema', '7')
+  cacheUrl.searchParams.set('schema', '8')
   cacheUrl.searchParams.set('deployment', SPICE_DEPLOYMENT_ID)
   cacheUrl.searchParams.set('copy', 'fresh')
   return new Request(cacheUrl, { method: 'GET' })

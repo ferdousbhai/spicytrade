@@ -240,7 +240,7 @@ export type CompactOptionContract = {
 
 type OptionContractFindBase = {
   asOf: string
-  source: 'tastytrade'
+  source: 'alpaca' | 'tastytrade'
 }
 
 export type OptionContractFindResult = OptionContractFindBase & (
@@ -261,5 +261,5 @@ export type InstrumentQuoteReadResult = {
     symbol: string
     underlying?: string
   }>
-  source: 'tastytrade-rest-market-data'
+  source: 'alpaca-market-data' | 'tastytrade-rest-market-data'
 }

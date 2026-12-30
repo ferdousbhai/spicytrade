@@ -226,8 +226,8 @@ describe('daily market refresh', () => {
     const { fetchMock } = workerProvider()
     const { refreshDailyMarket } = await import('../src/server/scheduled-jobs')
     await expect(refreshDailyMarket(marketEnv(store), postClose)).resolves
-      .toEqual({ event: 'DailyMarketRefreshed', symbolCount: 2 })
-    expect(fetchMock).not.toHaveBeenCalled()
+      .toEqual({ candleCount: 0, earningsCount: 0, event: 'DailyMarketRefreshed', symbolCount: 2 })
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('tasty'))).toEqual([])
     store.close()
   })
 

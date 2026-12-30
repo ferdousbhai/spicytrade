@@ -105,12 +105,28 @@ describe('ticker metric presentation', () => {
 })
 
 describe('snapshot contract', () => {
-  it('names each symbol and refuses anything that moves', () => {
+  it('admits Yahoo EOD closes while refusing tastytrade live volatility and broker fields', () => {
     const snapshot = marketSnapshotFixture()
     expect(MarketSnapshotSchema.parse(snapshot)).toEqual(snapshot)
-    // One priced row condemns the snapshot: the wire is public and quotes are not.
+    const withYahooEod = {
+      ...snapshot,
+      tickers: [{
+        ...snapshot.tickers[0]!,
+        change: 1.5,
+        changePercent: 1.2,
+        price: 126.5,
+        priceAsOf: '2026-08-12',
+        priceSource: 'yahoo-eod' as const,
+        volume: 1_200_000,
+        yearAgoClose: 95,
+        yearHigh: 140,
+        yearLow: 80,
+      }],
+    }
+    expect(MarketSnapshotSchema.parse(withYahooEod)).toEqual(withYahooEod)
+    // Live tastytrade quotes and volatility metrics never belong on the public snapshot wire.
     expect(() => MarketSnapshotSchema.parse({ ...snapshot, tickers: marketTickersFixture })).toThrow()
-    for (const field of ['price', 'ivRank', 'marketCap', 'yearHigh']) {
+    for (const field of ['ivRank', 'ivPercentile', 'ivIndex', 'liquidity', 'marketCap', 'updatedAt']) {
       expect(() => MarketSnapshotSchema.parse({
         ...snapshot, tickers: [{ ...snapshot.tickers[0]!, [field]: 1 }],
       })).toThrow()

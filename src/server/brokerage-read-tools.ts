@@ -64,6 +64,7 @@ import {
   requiredTimestamp,
 } from './brokerage-read-normalization'
 import { resolveEquityOptionTuples } from './option-contract'
+import { findAlpacaOptionContracts, readAlpacaInstrumentQuotes } from './alpaca-market'
 import { textResult } from './agent-tool-result'
 import { BROKER_SYMBOL_CHUNK_SIZE, brokerApi } from './tastytrade'
 import {
@@ -84,6 +85,7 @@ import {
   attachedBrokerIds,
   credentialBagFrom,
   marketCredentialFrom,
+  quoteCredentialFrom,
   selectCredential,
   type BrokerCredentialSource,
 } from './multi-broker-credentials'
@@ -388,6 +390,9 @@ export async function readInstrumentQuotes(
       || contract.strike <= 0)) {
     throw new CallerVisibleError('Quote instruments are invalid.')
   }
+  if (credential.broker === 'alpaca') {
+    return readAlpacaInstrumentQuotes(env, symbols, contracts, credential, now)
+  }
   const resolvedContracts = await resolveEquityOptionTuples(env, contracts, credential)
   const requested = [
     ...symbols.map((symbol) => ({
@@ -580,6 +585,9 @@ export async function findOptionContracts(
   ))) {
     throw new CallerVisibleError('Option strike is invalid.')
   }
+  if (credential.broker === 'alpaca') {
+    return findAlpacaOptionContracts(env, { ...input, underlying }, credential, now)
+  }
   const envelope = itemEnvelope(
     await brokerApi().tastyRequest(env, `/option-chains/${encodeURIComponent(underlying)}`, {}, credential),
     'Tastytrade option chain',
@@ -709,7 +717,7 @@ export function createOptionContractFindTool(
       + 'listed contracts and strike matches an exact strike.',
     execute: async (params) => {
       const underlying = tickerSymbolArgument(params.underlying, 'underlying')
-      return textResult(await findOptionContracts(env, { ...params, underlying }, marketCredentialFrom(credentials)))
+      return textResult(await findOptionContracts(env, { ...params, underlying }, quoteCredentialFrom(credentials)))
     },
     name: 'find_option_contracts',
     parameters: OptionContractFindParameters,
@@ -723,8 +731,8 @@ export function createInstrumentQuoteReadTool(
   return {
     description: 'Current broker bid/ask/mid for equities or option tuples.',
     execute: async (params) => {
-      if (params.symbols === undefined) return textResult(await readInstrumentQuotes(env, params, marketCredentialFrom(credentials)))
-      return textResult(await readInstrumentQuotes(env, { ...params, symbols: tickerSymbolsArgument(params.symbols) }, marketCredentialFrom(credentials)))
+      if (params.symbols === undefined) return textResult(await readInstrumentQuotes(env, params, quoteCredentialFrom(credentials)))
+      return textResult(await readInstrumentQuotes(env, { ...params, symbols: tickerSymbolsArgument(params.symbols) }, quoteCredentialFrom(credentials)))
     },
     name: 'read_instrument_quotes',
     parameters: InstrumentQuoteReadParameters,
