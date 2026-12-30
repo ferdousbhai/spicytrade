@@ -10,13 +10,16 @@ export type ThesesRead = {
   loading: boolean
 }
 
+/** Preloaded by the app shell's document head (`routes/_app.tsx`), so this read starts at parse time. */
+export const PUBLIC_THESES_URL = '/api/public-theses'
+
 let inFlight: Promise<ThesesRead> | undefined
 let cached: PublicThesesResponse | undefined
 
 function fetchPublicTheses(force = false): Promise<ThesesRead> {
   if (!force && cached) return Promise.resolve({ data: cached, failed: false, loading: false })
   if (inFlight) return inFlight
-  const pending = loadPublicJson('/api/public-theses', PublicThesesResponseSchema)
+  const pending = loadPublicJson(PUBLIC_THESES_URL, PublicThesesResponseSchema)
     .then((data): ThesesRead => {
       cached = data
       return { data, failed: false, loading: false }

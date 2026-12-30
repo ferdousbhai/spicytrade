@@ -12,6 +12,8 @@ import {
 } from '@tanstack/react-router'
 import { expect, it } from 'vitest'
 
+import { PUBLIC_THESES_URL } from '../src/data/theses'
+import { PUBLIC_SNAPSHOT_URL } from '../src/deployment'
 import { GLAMA_CONNECTOR_URL } from '../src/domain/site'
 import { Route as AppRoute } from '../src/routes/_app'
 import { Route as BriefRedirectRoute } from '../src/routes/brief'
@@ -60,7 +62,7 @@ it('uses a permanent 301 redirect from the root so crawlers index /dd as canonic
   expect(isRedirect(caught) && caught.status).toBe(301)
 })
 
-it('keeps the snapshot preload alongside canonical and social metadata in the app shell head', () => {
+it('keeps the snapshot and theses preloads alongside canonical and social metadata in the app shell head', () => {
   for (const [path, title] of [
     ['/watch', 'Watch | spicytrade'],
     ['/dd', 'DD | spicytrade'],
@@ -70,7 +72,8 @@ it('keeps the snapshot preload alongside canonical and social metadata in the ap
     // SAFETY: `_app` `head` reads only the last matched route's `fullPath`.
     const viewHead = AppRoute.options.head?.({ matches: [{ fullPath: path }] } as never)
     expect(viewHead && 'links' in viewHead ? viewHead.links : []).toEqual(expect.arrayContaining([
-      expect.objectContaining({ rel: 'preload' }),
+      { as: 'fetch', crossOrigin: 'anonymous', href: PUBLIC_SNAPSHOT_URL, rel: 'preload' },
+      { as: 'fetch', crossOrigin: 'anonymous', href: PUBLIC_THESES_URL, rel: 'preload' },
       { href: `https://spicy.trade${path}`, rel: 'canonical' },
     ]))
     const meta = viewHead && 'meta' in viewHead ? viewHead.meta : []

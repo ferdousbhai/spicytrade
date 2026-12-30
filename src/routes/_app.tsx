@@ -3,6 +3,7 @@ import { createFileRoute, useLocation } from '@tanstack/react-router'
 import { AppFooter, PrimaryNav, SpiceApp } from '../components/spice-app'
 import { DdSkeleton, WatchSkeleton } from '../components/view-skeletons'
 import { BrandMark, HOME_LINK_LABEL } from '../components/wordmark'
+import { PUBLIC_THESES_URL } from '../data/theses'
 import { PUBLIC_SNAPSHOT_URL } from '../deployment'
 import {
   appViewHead,
@@ -31,19 +32,20 @@ export const Route = createFileRoute('/_app')({
    */
   head: ({ matches }) => {
     const view = matches.at(-1)?.fullPath
-    // Starts the public boot read alongside the app shell bundle, without preloading it on
-    // static legal or server-rendered pages. `syncFromCloud` only reuses this preload while
-    // both sides stay a plain CORS fetch, so keep `crossOrigin` here and request headers off
-    // the initial public read there.
-    const preload = {
+    // Starts the public boot reads alongside the app shell bundle, without preloading them on
+    // static legal or server-rendered pages. Watch and DD hold their skeleton until both the
+    // snapshot and the theses settle, so both start at parse time. `syncFromCloud` and
+    // `loadPublicJson` only reuse a preload while both sides stay a plain CORS fetch, so keep
+    // `crossOrigin` here and request headers off those reads.
+    const preloads = [PUBLIC_SNAPSHOT_URL, PUBLIC_THESES_URL].map((href) => ({
       as: 'fetch' as const,
       crossOrigin: 'anonymous' as const,
-      href: PUBLIC_SNAPSHOT_URL,
+      href,
       rel: 'preload',
-    }
-    if (view === undefined || !isAppViewPath(view)) return { links: [preload] }
+    }))
+    if (view === undefined || !isAppViewPath(view)) return { links: preloads }
     const head = appViewHead(view)
-    return { ...head, links: [preload, ...(head.links ?? [])] }
+    return { ...head, links: [...preloads, ...(head.links ?? [])] }
   },
 })
 
