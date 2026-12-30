@@ -20,7 +20,8 @@ const compactNumberFormatter = new Intl.NumberFormat('en-US', { maximumFractionD
 
 export function formatMarketMetric(value: number): string {
   const rounded = Math.round(value * 10) / 10
-  return marketMetricFormatter.format(rounded === 0 ? 0 : rounded)
+  if (rounded === 0) return '0'
+  return `${rounded < 0 ? '−' : ''}${marketMetricFormatter.format(Math.abs(rounded))}`
 }
 
 /**

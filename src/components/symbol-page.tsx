@@ -173,7 +173,7 @@ function QuoteHero({ ticker }: { ticker: Ticker & { price: number } }) {
             <div className="symbol-hero-stat">
               <span className="symbol-hero-label">
                 52-week range · {Math.round(rangePos)}%
-                {drawdown !== undefined && drawdown <= -1 ? ` (${Math.round(drawdown)}% off high)` : ''}
+                {drawdown !== undefined && drawdown <= -1 ? ` (−${Math.abs(Math.round(drawdown))}% off high)` : ''}
               </span>
               <div className="symbol-hero-range">
                 <span>{formatMarketPrice(ticker.yearLow!)}</span>

@@ -101,6 +101,7 @@ function ClientPicker({ client, onChange }: { client: AgentClient; onChange: (cl
           <label key={option}>
             <input
               checked={client === option}
+              id={`agent-client-${option}`}
               name="agent-client"
               onChange={() => onChange(option)}
               type="radio"
@@ -381,7 +382,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
       </section>
 
       {signedIn && (
-        <section className="connect-card" data-connected-apps="true">
+        <section className="connect-card connect-connected-apps" data-connected-apps="true">
           <h2>Connected apps</h2>
           <ConnectedOAuthApps />
         </section>
@@ -519,7 +520,9 @@ function HeadlessTokens() {
       >
         <Input
           aria-label="Token name"
+          id="headless-token-label"
           maxLength={MAX_MCP_TOKEN_LABEL_LENGTH}
+          name="label"
           onChange={(event) => setLabel(event.target.value)}
           placeholder="Nightly job"
           value={label}

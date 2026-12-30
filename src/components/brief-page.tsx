@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router'
 
-import { BRIEF_DIRECTION_LABELS } from '../domain/brief'
 import type { BriefArchiveEntry, BriefPageData } from '../domain/public-page'
 import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
@@ -46,10 +45,7 @@ export function BriefPage({ page }: { page: BriefPageData }) {
       {brief.recommendations.length === 0 && <section><h2>No trades</h2></section>}
       {brief.recommendations.map((recommendation, index) => (
         <section className="public-brief-trade" key={`${recommendation.symbol}-${index}`}>
-          <h2>
-            {linkSymbol(recommendation.symbol)}
-            {recommendation.direction && ` · ${BRIEF_DIRECTION_LABELS[recommendation.direction]}`}
-          </h2>
+          <h2>{linkSymbol(recommendation.symbol)}</h2>
           <RecommendationCard recommendation={recommendation} />
         </section>
       ))}

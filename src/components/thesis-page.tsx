@@ -40,15 +40,93 @@ const VERDICT_NAMES = {
 
 const signedPercent = (value: number) => formatSignedMarketMetric(value, '%')
 
-function defaultKindForThesis(thesis: Pick<Thesis, 'direction' | 'horizon' | 'trade'>): OptionStructureKind {
+const BUY_LEG_RE = /\bbuy\s+(?:(?!sell\b)[A-Z0-9./-]+\s+){0,2}\$?(\d+(?:\.\d+)?)\s*(c|p|calls?|puts?)\b/i
+const SELL_LEG_RE = /\bsell\s+(?:[A-Z0-9./-]+\s+){0,2}\$?(\d+(?:\.\d+)?)\s*(c|p|calls?|puts?)\b/i
+const SLASH_SPREAD_RE = /\$?(\d+(?:\.\d+)?)\s*(c|p)?\s*\/\s*\$?(\d+(?:\.\d+)?)\s*(c|p)\b/i
+const SINGLE_STRIKE_RE = /(?:^|[\s:])\$?(\d+(?:\.\d+)?)\s*(c|p|calls?|puts?)\b/i
+
+type ThesisPayoffSeed = {
+  kind: OptionStructureKind
+  longStrike?: number
+  shortStrike?: number
+}
+
+function parsePositiveStrike(raw: string | undefined): number | undefined {
+  if (!raw) return undefined
+  const value = Number(raw)
+  return Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+function optionSide(token: string | undefined): 'c' | 'p' | undefined {
+  if (!token) return undefined
+  const lower = token.toLowerCase()
+  if (lower.startsWith('c')) return 'c'
+  if (lower.startsWith('p')) return 'p'
+  return undefined
+}
+
+function isLeapsCallHorizon(tradeLower: string, horizonLower: string): boolean {
+  return /\bleaps?\b/.test(tradeLower)
+    || horizonLower.includes('leaps')
+    || horizonLower.includes('12m')
+    || horizonLower.includes('18m')
+}
+
+function spreadSeed(
+  longRaw: string | undefined,
+  shortRaw: string | undefined,
+  side: 'c' | 'p' | undefined,
+): ThesisPayoffSeed | undefined {
+  const longStrike = parsePositiveStrike(longRaw)
+  const shortStrike = parsePositiveStrike(shortRaw)
+  if (longStrike === undefined || shortStrike === undefined) return undefined
+  if (side === 'p' && shortStrike < longStrike) return { kind: 'put_spread', longStrike, shortStrike }
+  if (side === 'c' && shortStrike > longStrike) return { kind: 'call_spread', longStrike, shortStrike }
+  return undefined
+}
+
+export function thesisPayoffSeed(thesis: Pick<Thesis, 'direction' | 'horizon' | 'trade'>): ThesisPayoffSeed {
   const tradeLower = thesis.trade.toLowerCase()
   const horizonLower = (thesis.horizon ?? '').toLowerCase()
-  if (thesis.direction === 'bearish') {
-    return tradeLower.includes('sell') ? 'put_spread' : 'long_put'
+
+  const buyMatch = BUY_LEG_RE.exec(thesis.trade)
+  const sellMatch = SELL_LEG_RE.exec(thesis.trade)
+  if (buyMatch && sellMatch) {
+    const spread = spreadSeed(buyMatch[1], sellMatch[1], optionSide(buyMatch[2]) ?? optionSide(sellMatch[2]))
+    if (spread) return spread
   }
-  if (tradeLower.includes('sell')) return 'call_spread'
-  if (horizonLower.includes('leaps') || horizonLower.includes('12m') || horizonLower.includes('18m')) return 'leaps_call'
-  return 'long_call'
+
+  const slashMatch = SLASH_SPREAD_RE.exec(thesis.trade)
+  if (slashMatch) {
+    const spread = spreadSeed(slashMatch[1], slashMatch[3], optionSide(slashMatch[2]) ?? optionSide(slashMatch[4]))
+    if (spread) return spread
+  }
+
+  const singleMatch = buyMatch ?? SINGLE_STRIKE_RE.exec(thesis.trade)
+  if (singleMatch) {
+    const longStrike = parsePositiveStrike(singleMatch[1])
+    const side = optionSide(singleMatch[2])
+    if (longStrike !== undefined) {
+      if (side === 'p') return { kind: 'long_put', longStrike }
+      if (side === 'c') {
+        return { kind: isLeapsCallHorizon(tradeLower, horizonLower) ? 'leaps_call' : 'long_call', longStrike }
+      }
+    }
+  }
+
+  if (thesis.direction === 'bearish') {
+    return { kind: tradeLower.includes('sell') ? 'put_spread' : 'long_put' }
+  }
+  if (tradeLower.includes('sell')) return { kind: 'call_spread' }
+  // Only default to LEAPS when the trade itself names options/calls/LEAPS; plain share turnarounds
+  // with a "6-12m" horizon should not seed an OTM LEAPS call.
+  const tradeNamesCallOption = /\b(?:leaps?|calls?|options?)\b/.test(tradeLower)
+  if (tradeNamesCallOption && isLeapsCallHorizon(tradeLower, horizonLower)) return { kind: 'leaps_call' }
+  return { kind: 'long_call' }
+}
+
+export function defaultKindForThesis(thesis: Pick<Thesis, 'direction' | 'horizon' | 'trade'>): OptionStructureKind {
+  return thesisPayoffSeed(thesis).kind
 }
 
 /**
@@ -79,6 +157,7 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
         ? `Close ${formatCalendarDay(ticker.priceAsOf)}`
         : 'Close'
   const payoffPrice = ticker.price ?? latestUpdatePrice ?? thesis.entryPrice ?? undefined
+  const payoffSeed = thesisPayoffSeed(thesis)
   const sourceBriefDate = thesis.sourceBriefId?.startsWith('brief-')
     ? thesis.sourceBriefId.slice('brief-'.length)
     : undefined
@@ -274,7 +353,9 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
           {payoffPrice !== undefined && payoffPrice > 0 && (
             <StructureExplorer
               expectedMovePct={expectedMovePct}
-              initialKind={defaultKindForThesis(thesis)}
+              initialKind={payoffSeed.kind}
+              initialLongStrike={payoffSeed.longStrike}
+              initialShortStrike={payoffSeed.shortStrike}
               price={payoffPrice}
               symbol={thesis.symbol}
             />

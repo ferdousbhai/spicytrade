@@ -6,8 +6,10 @@ import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { BriefArchivePage, BriefPage } from '../src/components/brief-page'
+import { DdWorkbenchPanels } from '../src/components/dd-workbench-panels'
 import { briefArchiveHead, briefPageHead, publicPageHead, symbolPageHead } from '../src/components/public-page-head'
 import { SymbolPage } from '../src/components/symbol-page'
+import type { SymbolDdResearchResponse } from '../src/domain/fundamentals'
 import { type SymbolPageData } from '../src/domain/public-page'
 import { Route as RootRoute } from '../src/routes/__root'
 import { ThesisPage } from '../src/components/thesis-page'
@@ -109,6 +111,71 @@ describe('symbol page', () => {
     const container = await renderPage(createElement(SymbolPage, { page: { ...symbolPage, catalysts: [] } }))
     expect(container.textContent).toContain('None on file; this page does not run a search.')
   })
+
+  it('uses a Unicode minus sign on 52-week drawdown labels', async () => {
+    const container = await renderPage(createElement(SymbolPage, {
+      page: {
+        ...symbolPage,
+        ticker: { ...symbolPage.ticker, price: 115, priceAsOf: '2026-12-29', priceSource: 'yahoo-eod', yearHigh: 250, yearLow: 100 },
+      },
+    }))
+    expect(container.textContent).toContain('(−54% off high)')
+    expect(container.textContent).not.toContain('(-54% off high)')
+  })
+
+  it('renders DD positioning KPIs in a multi-column grid, labels Yahoo quarterly statements neutrally, and cleans redundant SEC filing noise', async () => {
+    const research: SymbolDdResearchResponse = {
+      filings: {
+        data: {
+          cik: '0001437107',
+          entityName: 'Warner Bros. Discovery, Inc.',
+          filings: [
+            { accessionNumber: '0001437107-26-000010', category: 'event', description: '8-K', filingDate: '2026-12-20', form: '8-K', url: 'https://www.sec.gov/Archives/edgar/data/1437107/10/d1.htm' },
+            { accessionNumber: '0001437107-26-000009', category: 'insider', description: 'PRIMARY DOCUMENT', filingDate: '2026-12-18', form: '4', url: 'https://www.sec.gov/Archives/edgar/data/1437107/09/d2.htm' },
+            { accessionNumber: '0001437107-26-000008', category: 'dilution', description: 'EX-FILING FEES', filingDate: '2026-12-10', form: 'S-3ASR', url: 'https://www.sec.gov/Archives/edgar/data/1437107/08/d3.htm' },
+            { accessionNumber: '0001437107-26-000007', category: 'periodic', description: 'Quarterly report on Form 10-Q', filingDate: '2026-11-05', form: '10-Q', reportDate: '2026-09-30', url: 'https://www.sec.gov/Archives/edgar/data/1437107/07/d4.htm' },
+          ],
+          flags: { activistFilings90d: 0, dilutionFilings180d: 1, form4Count30d: 1 },
+          provider: 'sec-edgar',
+        },
+        fetchedAt: '2026-12-29T12:00:00.000Z',
+        status: 'ready',
+      },
+      fundamentals: { data: null, fetchedAt: null, status: 'unavailable' },
+      positioning: {
+        data: {
+          adrQuarterly: [{ endDate: '2026-09-30', fiscalLabel: "Q3 '26", operatingMarginPercent: -0.8, revenue: 8_500_000_000 }],
+          delayNote: 'Delayed market, insider, and bi-monthly short-interest snapshot via Yahoo Finance',
+          estimates: [],
+          insiderTransactions: [],
+          ownership: { heldPercentInsiders: 2.1, heldPercentInstitutions: 71.4 },
+          provider: 'yahoo-finance',
+          shortInterest: { shortPercentOfFloat: 5.4, shortRatioDays: 3.2 },
+          valuation: { beta: 1.4 },
+        },
+        fetchedAt: '2026-12-29T12:00:00.000Z',
+        status: 'ready',
+      },
+      symbol: 'WBD',
+    }
+
+    const container = await renderPage(createElement(DdWorkbenchPanels, { initialResearch: research, symbol: 'WBD' }))
+    expect(container.querySelector('dl.symbol-readings-grid.dd-positioning-grid')).not.toBeNull()
+    expect(container.textContent).toContain('Yahoo Finance quarterly statements')
+    expect(container.textContent).not.toContain('non-US ADR')
+    expect(container.textContent).toContain('−0.8%')
+    const filingRows = [...container.querySelectorAll('.dd-filings-list li')].map((row) => ({
+      desc: row.querySelector('.dd-filing-desc')?.textContent,
+      form: row.querySelector('.dd-filing-form')?.textContent,
+      tag: row.querySelector('.dd-filing-tag')?.textContent,
+    }))
+    expect(filingRows).toEqual([
+      { desc: 'Current report', form: '8-K', tag: 'Event' },
+      { desc: 'Insider transaction', form: '4', tag: 'Insider' },
+      { desc: 'Shelf registration', form: 'S-3ASR', tag: 'Dilution' },
+      { desc: 'Quarterly report on Form 10-Q', form: '10-Q', tag: 'Periodic' },
+    ])
+  })
 })
 
 describe('thesis page', () => {
@@ -192,8 +259,10 @@ describe('brief pages', () => {
     const container = await renderPage(createElement(BriefPage, { page }))
     const text = container.textContent ?? ''
     expect(container.querySelector('h1')?.textContent).toBe('Options brief, Aug 13, 2026')
-    expect(text).toContain('NVDA · Bullish')
-    expect(text).toContain('TSLA · Bearish')
+    const tradeHeadings = [...container.querySelectorAll('.public-brief-trade h2')].map((heading) => heading.textContent)
+    expect(tradeHeadings).toEqual(['NVDA', 'TSLA'])
+    const directionPills = [...container.querySelectorAll('.public-brief-trade .brief-dir-pill')].map((pill) => pill.textContent)
+    expect(directionPills).toEqual(['Bullish', 'Bearish'])
     expect(text).toContain('Buy NVDA 205c 10/16/26')
     expect(text).toContain('@cf/zai-org/glm-5.3')
     expect(container.querySelector('.site-title p')).toBeNull()
@@ -279,10 +348,12 @@ describe('public page heads', () => {
     const rootHead = RootRoute.options.head?.({} as never)
     const rootMeta = rootHead && 'meta' in rootHead ? rootHead.meta : []
     expect(rootMeta).toEqual(expect.arrayContaining([
+      { content: 'yes', name: 'mobile-web-app-capable' },
       { content: 'image/png', property: 'og:image:type' },
       expect.objectContaining({ property: 'og:image:alt' }),
       expect.objectContaining({ name: 'twitter:image:alt' }),
     ]))
+    expect((rootMeta ?? []).some((entry) => entry !== undefined && 'name' in entry && entry.name === 'apple-mobile-web-app-capable')).toBe(false)
 
     const longHead = publicPageHead({
       description: `Line one\n${'word '.repeat(60)}`,

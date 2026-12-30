@@ -1051,6 +1051,8 @@ function SortControl({
     <div className="watch-sort">
       <select
         aria-label="Sort by"
+        id="watch-sort-by"
+        name="sort-by"
         onChange={(event) => {
           const column = columns.find((candidate) => candidate.key === event.target.value)
           if (column) onChange({ direction: column.defaultDirection, key: column.key })
@@ -1474,6 +1476,7 @@ export function MarketScreen({
             <MagnifyingGlass aria-hidden="true" />
             <input
               aria-label="Search all symbols"
+              id="watch-symbol-search"
               name="symbol-search"
               onChange={(event) => {
                 setQuery(event.target.value)
@@ -1484,7 +1487,7 @@ export function MarketScreen({
               value={query}
             />
           </div>
-          {narrow && hasAnyPrice && <SortControl columns={visibleSortColumns} onChange={applySort} sort={sort} relevance={relevance} />}
+          {!wide && hasAnyPrice && <SortControl columns={visibleSortColumns} onChange={applySort} sort={sort} relevance={relevance} />}
           {!trimmedQuery && (
             <div aria-label="Watchlist filters" className="watch-filters" role="group">
               {filterChips.map((chip) => {

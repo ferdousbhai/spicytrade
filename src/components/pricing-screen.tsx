@@ -167,6 +167,7 @@ export function PricingScreen({
             <label>
               <input
                 checked={interval === 'month'}
+                id="billing-interval-month"
                 name="billing-interval"
                 onChange={() => setInterval('month')}
                 type="radio"
@@ -177,6 +178,7 @@ export function PricingScreen({
             <label>
               <input
                 checked={interval === 'year'}
+                id="billing-interval-year"
                 name="billing-interval"
                 onChange={() => setInterval('year')}
                 type="radio"
@@ -196,7 +198,7 @@ export function PricingScreen({
               ? (
                   <>
                     <p>
-                      SpicyTrade Pro is active on your account. <a href="/connect">Add a position to watch</a>, or connect
+                      spicytrade Pro is active on your account. <a href="/connect">Add a position to watch</a>, or connect
                       your agent there and give it this:
                     </p>
                     <CopyBlock label="Prompt" value={WATCH_PROMPT} />

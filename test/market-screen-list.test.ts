@@ -43,4 +43,22 @@ describe('the phone list', () => {
     fireEvent.change(sortBy, { target: { value: 'liquidity' } })
     expect(pill('NVDA').textContent).toMatch(/\/5$/)
   })
+
+  it('keeps SortControl available on tablet widths (960–1119px) so 1Y remains sortable when the 1Y column is hidden', () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      addEventListener: () => undefined,
+      matches: false,
+      removeEventListener: () => undefined,
+    })))
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ catalysts: [], ran: false })))
+    renderMarketScreen({ symbol: 'NVDA' })
+
+    const sortBy = screen.getByLabelText('Sort by')
+    expect(sortBy.getAttribute('id')).toBe('watch-sort-by')
+    expect(sortBy.getAttribute('name')).toBe('sort-by')
+    expect(screen.getByLabelText('Search all symbols').getAttribute('id')).toBe('watch-symbol-search')
+    expect(document.querySelector('table.premium-data-table')).not.toBeNull()
+    fireEvent.change(sortBy, { target: { value: 'year' } })
+    expect(sortBy).toHaveProperty('value', 'year')
+  })
 })

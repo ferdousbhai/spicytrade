@@ -11,6 +11,7 @@ import {
   SymbolDdResearchResponseSchema,
   type FinancialPeriod,
   type SecFilingCategory,
+  type SecFilingItem,
   type SymbolDdResearchResponse,
 } from '../domain/fundamentals'
 import { ArrowUpRight } from './icons'
@@ -66,10 +67,38 @@ const ESTIMATE_PERIOD_LABELS = new Map<string, string>([
 const FILING_CATEGORY_LABELS = {
   activist: 'Activist',
   dilution: 'Dilution',
-  event: '8-K',
-  insider: 'Form 4',
-  periodic: 'Filing',
+  event: 'Event',
+  insider: 'Insider',
+  periodic: 'Periodic',
 } as const satisfies Record<SecFilingCategory, string>
+
+const BOILERPLATE_FILING_DESC = /^(?:primary\s+document|ex-?filing\s+fees?|filing\s+fees?(?:\s+table)?|ex-?107|document|complete\s+submission\s+text\s+file)$/i
+
+function normalizeFormToken(value: string): string {
+  return value.trim().toUpperCase().replace(/^(?:FORM|SCHEDULE)\s+/, '').replace(/\s+/g, ' ')
+}
+
+function standardFilingDescription(filing: Pick<SecFilingItem, 'form' | 'reportDate'>): string {
+  const form = normalizeFormToken(filing.form)
+  const periodSuffix = filing.reportDate ? ` (${formatCalendarDay(filing.reportDate)})` : ''
+  if (form.startsWith('10-K') || form.startsWith('20-F')) return `Annual report${periodSuffix}`
+  if (form.startsWith('10-Q')) return `Quarterly report${periodSuffix}`
+  if (form.startsWith('8-K') || form.startsWith('6-K')) return 'Current report'
+  if (form === '4' || form === '4/A') return 'Insider transaction'
+  if (form.startsWith('S-3') || form.startsWith('F-3')) return 'Shelf registration'
+  if (form.startsWith('424B')) return 'Prospectus supplement'
+  if (form.startsWith('SC 13D') || form.startsWith('13D')) return 'Activist stake report'
+  if (form.startsWith('SC 13G') || form.startsWith('13G')) return 'Beneficial ownership report'
+  return filing.reportDate ? `Period ended ${formatCalendarDay(filing.reportDate)}` : ''
+}
+
+function filingDescription(filing: SecFilingItem): string {
+  const raw = filing.description?.trim()
+  if (raw && !BOILERPLATE_FILING_DESC.test(raw) && normalizeFormToken(raw) !== normalizeFormToken(filing.form)) {
+    return raw
+  }
+  return standardFilingDescription(filing)
+}
 
 function FinancialsTable({ periods }: { periods: readonly FinancialPeriod[] }) {
   const revenueRows = periods.filter((row) => row.revenue !== undefined)
@@ -221,7 +250,7 @@ export function DdWorkbenchPanels({
               {secData
                 ? `SEC EDGAR XBRL · CIK ${secData.cik}${secData.latestFilingDate ? ` · filed ${formatCalendarDay(secData.latestFilingDate)}` : ''}`
                 : usingAdrFallback
-                  ? 'Yahoo Finance quarterly statements (non-US ADR)'
+                  ? 'Yahoo Finance quarterly statements'
                   : refreshing
                     ? 'Fetching SEC EDGAR XBRL…'
                     : research?.fundamentals.status === 'unavailable'
@@ -289,16 +318,26 @@ export function DdWorkbenchPanels({
           </div>
         )}
 
-        {positioningKpis.length > 0 && (
-          <dl className="public-readings dd-positioning-grid">
-            {positioningKpis.map(([label, value, tone]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd data-tone={tone}>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
+        {positioningKpis.length > 0 && (() => {
+          const remainder = positioningKpis.length % 3
+          return (
+            <dl
+              className="public-readings symbol-readings-grid dd-positioning-grid"
+              data-odd={positioningKpis.length % 2 === 1 ? 'true' : undefined}
+            >
+              {positioningKpis.map(([label, value, tone], index) => {
+                const isLast = index === positioningKpis.length - 1
+                const span = isLast && remainder !== 0 ? 4 - remainder : 1
+                return (
+                  <div data-span={span > 1 ? String(span) : undefined} key={label}>
+                    <dt>{label}</dt>
+                    <dd data-tone={tone}>{value}</dd>
+                  </div>
+                )
+              })}
+            </dl>
+          )
+        })()}
 
         {posData && posData.estimates.length > 0 && (
           <div className="dd-subblock">
@@ -377,7 +416,7 @@ export function DdWorkbenchPanels({
                 <a href={filing.url} rel="noreferrer" target="_blank">
                   <span className="dd-filing-form" data-category={filing.category}>{filing.form}</span>
                   <span className="dd-filing-tag">{FILING_CATEGORY_LABELS[filing.category]}</span>
-                  <span className="dd-filing-desc">{filing.description ?? filing.accessionNumber}</span>
+                  <span className="dd-filing-desc">{filingDescription(filing)}</span>
                   <time dateTime={filing.filingDate}>{formatCalendarDay(filing.filingDate)}</time>
                   <ArrowUpRight aria-hidden="true" />
                 </a>

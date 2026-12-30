@@ -77,10 +77,15 @@ function AddPosition({ onSaved }: { onSaved: (watched: Watched) => void }) {
 
   return (
     <form className="watch-form" onSubmit={(event) => void save(event)}>
-      <label>Ticker<Input autoCapitalize="characters" autoComplete="off" name="symbol" required /></label>
-      <label>
+      <label htmlFor="watch-pos-symbol">
+        Ticker
+        <Input autoCapitalize="characters" autoComplete="off" id="watch-pos-symbol" name="symbol" required />
+      </label>
+      <label htmlFor="watch-pos-instrument">
         Position
         <select
+          id="watch-pos-instrument"
+          name="instrument"
           onChange={(event) => {
             const { value } = event.target
             setInstrument(value === 'C' || value === 'P' ? value : 'shares')
@@ -94,25 +99,25 @@ function AddPosition({ onSaved }: { onSaved: (watched: Watched) => void }) {
       </label>
       {instrument !== 'shares' && (
         <>
-          <label>Expiry<Input name="expiry" required type="date" /></label>
-          <label>Strike<Input inputMode="decimal" min="0" name="strike" required step="any" type="number" /></label>
-          <label>Short strike, if a spread<Input inputMode="decimal" min="0" name="shortStrike" step="any" type="number" /></label>
+          <label htmlFor="watch-pos-expiry">Expiry<Input id="watch-pos-expiry" name="expiry" required type="date" /></label>
+          <label htmlFor="watch-pos-strike">Strike<Input id="watch-pos-strike" inputMode="decimal" min="0" name="strike" required step="any" type="number" /></label>
+          <label htmlFor="watch-pos-short-strike">Short strike, if a spread<Input id="watch-pos-short-strike" inputMode="decimal" min="0" name="shortStrike" step="any" type="number" /></label>
         </>
       )}
-      <label>Entry price<Input inputMode="decimal" min="0" name="entryPrice" required step="any" type="number" /></label>
-      <label>Alert above (EOD $)<Input inputMode="decimal" min="0" name="priceAbove" placeholder="Optional" step="any" type="number" /></label>
-      <label>Alert below (EOD $)<Input inputMode="decimal" min="0" name="priceBelow" placeholder="Optional" step="any" type="number" /></label>
-      <label>Daily move alert (%)<Input inputMode="decimal" max="100" min="1" name="movePercent" placeholder="e.g. 8" step="any" type="number" /></label>
-      <label className="watch-form-wide">
+      <label htmlFor="watch-pos-entry">Entry price<Input id="watch-pos-entry" inputMode="decimal" min="0" name="entryPrice" required step="any" type="number" /></label>
+      <label htmlFor="watch-pos-above">Alert above (EOD $)<Input id="watch-pos-above" inputMode="decimal" min="0" name="priceAbove" placeholder="Optional" step="any" type="number" /></label>
+      <label htmlFor="watch-pos-below">Alert below (EOD $)<Input id="watch-pos-below" inputMode="decimal" min="0" name="priceBelow" placeholder="Optional" step="any" type="number" /></label>
+      <label htmlFor="watch-pos-move">Daily move alert (%)<Input id="watch-pos-move" inputMode="decimal" max="100" min="1" name="movePercent" placeholder="e.g. 8" step="any" type="number" /></label>
+      <label className="watch-form-wide" htmlFor="watch-pos-reason">
         Why you hold it
-        <textarea maxLength={MAX_POSITION_TEXT_LENGTH} name="reason" required rows={2} />
+        <textarea id="watch-pos-reason" maxLength={MAX_POSITION_TEXT_LENGTH} name="reason" required rows={2} />
       </label>
-      <label className="watch-form-wide">
+      <label className="watch-form-wide" htmlFor="watch-pos-proves-wrong">
         What would prove you wrong
-        <textarea maxLength={MAX_POSITION_TEXT_LENGTH} name="provesWrong" required rows={2} />
+        <textarea id="watch-pos-proves-wrong" maxLength={MAX_POSITION_TEXT_LENGTH} name="provesWrong" required rows={2} />
       </label>
-      {error && <Alert className="watch-form-wide" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-      <Button className="watch-form-wide" disabled={saving} type="submit">Watch position</Button>
+      {error && <Alert className="watch-form-full" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      <Button className="watch-form-full" disabled={saving} type="submit">Watch position</Button>
     </form>
   )
 }

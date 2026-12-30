@@ -161,28 +161,81 @@ function PayoffDiagram({
   )
 }
 
+function roundCents(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+function spreadDebit(width: number, intrinsic: number): number {
+  const target = Math.min(width * 0.9, Math.max(width * 0.4, intrinsic + (width - intrinsic) * 0.3))
+  const rounded = roundCents(target)
+  return rounded > 0 && rounded < width ? rounded : roundCents(width / 2)
+}
+
+function seededStructureInputs(
+  spotPrice: number,
+  kind: OptionStructureKind,
+  expectedMovePct: number | undefined,
+  longStrike?: number,
+  shortStrike?: number,
+) {
+  const base = defaultStructureInputs(spotPrice, kind, expectedMovePct)
+  if (longStrike === undefined || !Number.isFinite(longStrike) || longStrike <= 0) return base
+
+  if (kind === 'call_spread') {
+    if (shortStrike === undefined || !Number.isFinite(shortStrike) || shortStrike <= longStrike) return base
+    const width = roundCents(shortStrike - longStrike)
+    const intrinsic = Math.max(0, Math.min(spotPrice, shortStrike) - longStrike)
+    return { debit: spreadDebit(width, intrinsic), longStrike, shortStrike }
+  }
+
+  if (kind === 'put_spread') {
+    if (shortStrike === undefined || !Number.isFinite(shortStrike) || shortStrike <= 0 || shortStrike >= longStrike) return base
+    const width = roundCents(longStrike - shortStrike)
+    const intrinsic = Math.max(0, longStrike - Math.max(spotPrice, shortStrike))
+    return { debit: spreadDebit(width, intrinsic), longStrike, shortStrike }
+  }
+
+  if (kind === 'long_put') {
+    const intrinsic = Math.max(0, longStrike - spotPrice)
+    const raw = intrinsic > 0 ? intrinsic + base.debit * 0.5 : base.debit
+    const rounded = roundCents(Math.min(longStrike * 0.85, Math.max(0.05, raw)))
+    const debit = rounded > 0 && rounded < longStrike ? rounded : roundCents(longStrike / 2)
+    return { debit, longStrike }
+  }
+
+  const intrinsic = Math.max(0, spotPrice - longStrike)
+  return { debit: roundCents(Math.max(base.debit, intrinsic + base.debit * 0.5)), longStrike }
+}
+
 /**
  * Interactive defined-risk options payoff calculator shared by `/options/$symbol` and `/dd/$slug`.
  */
 export function StructureExplorer({
   expectedMovePct,
   initialKind = 'call_spread',
+  initialLongStrike,
+  initialShortStrike,
   price,
   symbol,
 }: {
   expectedMovePct: number | undefined
   initialKind?: OptionStructureKind
+  initialLongStrike?: number
+  initialShortStrike?: number
   price: number
   symbol: string
 }) {
-  const initial = defaultStructureInputs(price, initialKind, expectedMovePct)
+  const fieldPrefix = useId()
+  const initial = seededStructureInputs(price, initialKind, expectedMovePct, initialLongStrike, initialShortStrike)
   const [kind, setKind] = useState<OptionStructureKind>(initialKind)
   const [longStrikeText, setLongStrikeText] = useState(String(initial.longStrike))
   const [shortStrikeText, setShortStrikeText] = useState(initial.shortStrike === undefined ? '' : String(initial.shortStrike))
   const [debitText, setDebitText] = useState(String(initial.debit))
 
   const selectKind = (next: OptionStructureKind) => {
-    const seeded = defaultStructureInputs(price, next, expectedMovePct)
+    const seeded = next === initialKind
+      ? initial
+      : defaultStructureInputs(price, next, expectedMovePct)
     setKind(next)
     setLongStrikeText(String(seeded.longStrike))
     setShortStrikeText(seeded.shortStrike === undefined ? '' : String(seeded.shortStrike))
@@ -219,19 +272,19 @@ export function StructureExplorer({
         ))}
       </div>
       <div className="structure-inputs">
-        <label>
+        <label htmlFor={`${fieldPrefix}-long-strike`}>
           <span>Long strike</span>
-          <input inputMode="decimal" onChange={(event) => setLongStrikeText(event.target.value)} step="0.5" type="number" value={longStrikeText} />
+          <input id={`${fieldPrefix}-long-strike`} inputMode="decimal" name="longStrike" onChange={(event) => setLongStrikeText(event.target.value)} step="0.5" type="number" value={longStrikeText} />
         </label>
         {isSpread && (
-          <label>
+          <label htmlFor={`${fieldPrefix}-short-strike`}>
             <span>Short strike</span>
-            <input inputMode="decimal" onChange={(event) => setShortStrikeText(event.target.value)} step="0.5" type="number" value={shortStrikeText} />
+            <input id={`${fieldPrefix}-short-strike`} inputMode="decimal" name="shortStrike" onChange={(event) => setShortStrikeText(event.target.value)} step="0.5" type="number" value={shortStrikeText} />
           </label>
         )}
-        <label>
+        <label htmlFor={`${fieldPrefix}-debit`}>
           <span>Debit per share</span>
-          <input inputMode="decimal" onChange={(event) => setDebitText(event.target.value)} step="0.05" type="number" value={debitText} />
+          <input id={`${fieldPrefix}-debit`} inputMode="decimal" name="debit" onChange={(event) => setDebitText(event.target.value)} step="0.05" type="number" value={debitText} />
         </label>
       </div>
       {payoff ? (
@@ -268,7 +321,13 @@ export function StructureExplorer({
           </dl>
         </>
       ) : (
-        <p>{isSpread ? 'Enter valid strikes and a debit below spread width.' : 'Enter a debit above $0.'}</p>
+        <p>
+          {isSpread
+            ? 'Enter valid strikes and a debit below spread width.'
+            : kind === 'long_put' && Number.isFinite(longStrike) && Number.isFinite(debit) && debit >= longStrike
+              ? 'Debit must be below the strike.'
+              : 'Enter a debit above $0.'}
+        </p>
       )}
       <CopyBlock label="Agent prompt" value={prompt} />
     </section>

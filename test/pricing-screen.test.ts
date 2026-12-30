@@ -108,7 +108,7 @@ describe('PricingScreen', () => {
     const { container } = render(createElement(PricingScreen, { checkoutResult: 'success', signedIn: true }))
     expect(await screen.findByRole('button', { name: 'Manage billing' })).toBeTruthy()
     expect(container.textContent).toContain('Subscription started')
-    expect(container.textContent).toContain('SpicyTrade Pro is active on your account.')
+    expect(container.textContent).toContain('spicytrade Pro is active on your account.')
     expect(container.textContent).toContain('Use spicytrade to watch my open positions.')
     expect(container.textContent).toContain('Active · yearly')
     expect(screen.queryByRole('button', { name: /Subscribe|trial/i })).toBeNull()

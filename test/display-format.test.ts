@@ -19,7 +19,10 @@ describe('display formatters', () => {
     expect(formatMarketPrice(0.004)).toBe('$0.00')
   })
 
-  it('formats signed percents, points, and currency with the sign before the symbol', () => {
+  it('formats signed percents, points, metrics, and currency with the sign before the symbol', () => {
+    expect(formatMarketMetric(-0.8)).toBe('−0.8')
+    expect(formatMarketMetric(-1238)).toBe('−1,238')
+    expect(formatMarketMetric(1238.44)).toBe('1,238.4')
     expect(formatSignedMarketMetric(2.46, '%')).toBe('+2.5%')
     expect(formatSignedMarketMetric(-2.46, '%')).toBe('−2.5%')
     expect(formatSignedMarketMetric(-4.8, ' pts')).toBe('−4.8 pts')
