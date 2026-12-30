@@ -322,7 +322,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
     })).toEqual({ applied: true, eventType: 'checkout.session.completed' })
 
     expect(await readMemberEntitlement(env, { email: 'member-1@example.com', userId: 'member-1' })).toEqual({
-      canTrade: true,
       interval: 'month',
       maxAccounts: PRO_MAX_ACCOUNTS,
       multiBroker: true,
@@ -347,7 +346,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
     })).toEqual({ applied: true, eventType: 'customer.subscription.created' })
 
     expect(await readMemberEntitlement(env, { email: 'member-1@example.com', userId: 'member-1' })).toEqual({
-      canTrade: true,
       currentPeriodEnd: '2027-01-07T12:00:00.000Z',
       interval: 'month',
       maxAccounts: PRO_MAX_ACCOUNTS,
@@ -372,7 +370,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
     })).toEqual({ applied: true, eventType: 'customer.subscription.updated' })
 
     expect(await readMemberEntitlement(env, { email: 'member-1@example.com', userId: 'member-1' })).toMatchObject({
-      canTrade: true,
       currentPeriodEnd: '2027-02-07T12:00:00.000Z',
       multiBroker: true,
       status: 'active',
@@ -392,7 +389,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
     })).toEqual({ applied: true, eventType: 'invoice.payment_failed' })
 
     expect(await readMemberEntitlement(env, { email: 'member-1@example.com', userId: 'member-1' })).toEqual({
-      canTrade: false,
       currentPeriodEnd: '2027-02-07T12:00:00.000Z',
       interval: 'month',
       maxAccounts: FREE_MAX_ACCOUNTS,
@@ -416,7 +412,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
     })).toEqual({ applied: true, eventType: 'customer.subscription.deleted' })
 
     expect(await readMemberEntitlement(env, { email: 'member-1@example.com', userId: 'member-1' })).toEqual({
-      canTrade: false,
       currentPeriodEnd: '2027-02-07T12:00:00.000Z',
       interval: 'month',
       maxAccounts: FREE_MAX_ACCOUNTS,
@@ -443,7 +438,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
     })).toEqual({ applied: true, eventType: 'customer.subscription.created' })
 
     expect(await readMemberEntitlement(env, { email: 'member-1@example.com', userId: 'member-1' })).toEqual({
-      canTrade: true,
       currentPeriodEnd: '2028-02-07T12:00:00.000Z',
       interval: 'year',
       maxAccounts: PRO_MAX_ACCOUNTS,
@@ -533,7 +527,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
     })).toEqual({ applied: true, eventType: 'checkout.session.completed' })
 
     expect(await readMemberEntitlement(env, { email: 'member-1@example.com', userId: 'member-1' })).toEqual({
-      canTrade: true,
       currentPeriodEnd: new Date(newerEndUnix * 1000).toISOString(),
       interval: 'year',
       maxAccounts: PRO_MAX_ACCOUNTS,
@@ -675,7 +668,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
     })).toEqual({ applied: false, eventType: 'invoice.payment_failed', reason: 'incomplete_subscription' })
 
     expect(await readMemberEntitlement(env, { email: 'member-2@example.com', userId: 'member-2' })).toEqual({
-      canTrade: false,
       interval: 'month',
       maxAccounts: FREE_MAX_ACCOUNTS,
       multiBroker: false,
@@ -722,7 +714,6 @@ describe('handleStripeWebhookEvent lifecycle & stale-event protection', () => {
 describe('readMemberEntitlement & owner override', () => {
   it('grants Free read-only entitlement to a new member with no Stripe row', async () => {
     expect(await readMemberEntitlement(env, { email: 'member-2@example.com', userId: 'member-2' })).toEqual({
-      canTrade: false,
       maxAccounts: FREE_MAX_ACCOUNTS,
       multiBroker: false,
       status: 'none',
@@ -733,7 +724,6 @@ describe('readMemberEntitlement & owner override', () => {
 
   it('always grants Pro entitlement to OWNER_EMAIL and configured env.OWNER_EMAIL regardless of Stripe row', async () => {
     expect(await readMemberEntitlement(env, { email: OWNER_EMAIL.toUpperCase(), userId: 'owner-1' })).toEqual({
-      canTrade: true,
       maxAccounts: PRO_MAX_ACCOUNTS,
       multiBroker: true,
       status: 'owner',
@@ -744,7 +734,6 @@ describe('readMemberEntitlement & owner override', () => {
     // Even when DB is absent, owner still receives Pro while non-owner fails closed.
     const envWithoutDb: BillingRouteEnv = { OWNER_EMAIL: 'alt-owner@example.com' }
     expect(await readMemberEntitlement(envWithoutDb, { email: 'alt-owner@example.com', userId: 'any-id' })).toEqual({
-      canTrade: true,
       maxAccounts: PRO_MAX_ACCOUNTS,
       multiBroker: true,
       status: 'owner',
@@ -823,7 +812,6 @@ describe('HTTP billing route adapters', () => {
     expect(statusResponse.status).toBe(200)
     expect(statusResponse.headers.get('Cache-Control')).toBe('no-store')
     await expect(statusResponse.json()).resolves.toEqual({
-      canTrade: false,
       maxAccounts: 1,
       multiBroker: false,
       status: 'none',

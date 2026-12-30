@@ -18,7 +18,7 @@ import {
 } from './multi-broker-credentials'
 import { PRO_MAX_ACCOUNTS } from './stripe-billing'
 
-/** Plan limits enforced on Free-tier member account reads; omitted for Pro and Owner callers. */
+/** Plan limits on which accounts a Free caller may read or trade; omitted for Pro and Owner callers. */
 export type AccountAccessLimits = {
   maxAccounts: number
   multiBroker: boolean
@@ -39,7 +39,7 @@ export function enforceBrokerCountLimit(
 ): void {
   if (limits && !limits.multiBroker && bag.size > 1) {
     throw new CallerVisibleError(
-      `Multiple brokerages are attached, which requires SpicyTrade Pro. Upgrade at ${PRICING_URL} (14-day free trial) for multi-broker MCP, multi-account access, and guarded trade execution.`,
+      `Multiple brokerages are attached, which requires SpicyTrade Pro. Upgrade at ${PRICING_URL} (14-day free trial) to use more than one.`,
     )
   }
 }
@@ -48,7 +48,7 @@ export function enforceBrokerCountLimit(
  * Resolve one target account under optional Free-tier account limits.
  *
  * Pro/Owner callers (or callers without limits) delegate straight to `resolveBrokerAccount`.
- * On Free (`maxAccounts === 1`), a member with multiple open accounts may read only the primary
+ * On Free (`maxAccounts === 1`), a member with multiple open accounts may use only the primary
  * account handle or upgrade to Pro at `/pricing`; omitting `account` when >1 open accounts exist
  * or targeting a 2nd+ account explains the Pro upgrade path.
  */
@@ -72,7 +72,7 @@ export async function resolveBrokerAccountForAccess(
   if (accountHandle === undefined) {
     if (openAccounts.length > limits.maxAccounts) {
       throw new CallerVisibleError(
-        `Your brokerage has ${openAccounts.length} open accounts. SpicyTrade Free covers ${limits.maxAccounts} account in read-only mode — pass your primary account handle from read_account (include: ["accounts"]), or upgrade to SpicyTrade Pro at ${PRICING_URL} (14-day free trial) for multi-account access and guarded trade execution.`,
+        `Your brokerage has ${openAccounts.length} open accounts. SpicyTrade Free covers ${limits.maxAccounts} account — pass your primary account handle from read_account (include: ["accounts"]), or upgrade to SpicyTrade Pro at ${PRICING_URL} (14-day free trial) for the rest.`,
       )
     }
     return { accountNumber: openAccounts[0]!.accountNumber, broker: openAccounts[0]!.broker }
@@ -82,7 +82,7 @@ export async function resolveBrokerAccountForAccess(
     if (await brokerAccountKey(env, item.broker, item.accountNumber) === accountHandle) {
       if (index >= limits.maxAccounts) {
         throw new CallerVisibleError(
-          `SpicyTrade Free supports ${limits.maxAccounts} brokerage account. Upgrade to SpicyTrade Pro at ${PRICING_URL} (14-day free trial) for multi-account and multi-broker access plus guarded trade execution.`,
+          `SpicyTrade Free supports ${limits.maxAccounts} brokerage account. Upgrade to SpicyTrade Pro at ${PRICING_URL} (14-day free trial) for more accounts and brokerages.`,
         )
       }
       return { accountNumber: item.accountNumber, broker: item.broker }

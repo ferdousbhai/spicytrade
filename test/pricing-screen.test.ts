@@ -34,7 +34,6 @@ describe('PricingScreen', () => {
       const url = String(input)
       if (url === '/api/billing/status') {
         return Response.json({
-          canTrade: false,
           maxAccounts: 1,
           multiBroker: false,
           status: 'none',
@@ -67,7 +66,6 @@ describe('PricingScreen', () => {
       const url = String(input)
       if (url === '/api/billing/status') {
         return Response.json({
-          canTrade: false,
           currentPeriodEnd: '2027-01-24T00:00:00.000Z',
           interval: 'month',
           maxAccounts: 1,
@@ -97,7 +95,6 @@ describe('PricingScreen', () => {
 
   it('shows active Pro standing and opens billing portal, and hides portal for owner access', async () => {
     const fetchSpy = vi.fn(async () => Response.json({
-      canTrade: true,
       currentPeriodEnd: '2028-01-24T00:00:00.000Z',
       interval: 'year',
       maxAccounts: Number.MAX_SAFE_INTEGER,
@@ -117,7 +114,6 @@ describe('PricingScreen', () => {
 
     cleanup()
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({
-      canTrade: true,
       maxAccounts: Number.MAX_SAFE_INTEGER,
       multiBroker: true,
       status: 'owner',

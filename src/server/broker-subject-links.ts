@@ -24,7 +24,6 @@ const JwtSubjectSchema = z.looseObject({
 })
 
 export const FREE_BROKER_ENTITLEMENT: MemberEntitlement = {
-  canTrade: false,
   maxAccounts: FREE_MAX_ACCOUNTS,
   multiBroker: false,
   status: 'none',
@@ -125,7 +124,7 @@ export async function linkBrokerSubject(
 
 /**
  * Resolves the spicytrade entitlement attached to a verified brokerage OAuth subject. Unlinked
- * subjects and store faults fail closed to Free (`1` account, read-only).
+ * subjects and store faults fail closed to Free (1 account).
  */
 export async function readBrokerSubjectEntitlement(
   env: AppEnv,

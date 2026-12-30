@@ -204,6 +204,13 @@ describe('broker adapter seam', () => {
         symbol: 'SPY',
       }
 
+      // Free covers the primary account only, for orders as well as reads.
+      const free = { maxAccounts: 1, multiBroker: false }
+      const env = { ...KEYED, DB: store.database }
+      await expect(previewBrokerageOrder(KEYED, equityOrder, stubBrokerCredential, free)).rejects.toThrow('/pricing')
+      await expect(placeBrokerageOrder(env, equityOrder, stubBrokerCredential, () => undefined, free)).rejects.toThrow('/pricing')
+      expect(adapter.calls.some((call) => /^(dryRun|submit)Order/.test(call))).toBe(false)
+
       const preview = await previewBrokerageOrder(KEYED, equityOrder, stubBrokerCredential)
       expect(preview).toMatchObject({ admissible: true, buyingPowerChange: '-700.00', dryRun: true })
 

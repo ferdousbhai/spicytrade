@@ -139,7 +139,7 @@ const APP_VIEWS = {
     title: 'DD',
   },
   '/pricing': {
-    description: 'SpicyTrade Free and Pro plans ($10/mo or $99/yr, 14-day free trial) for multi-broker MCP, multi-account views, and guarded order execution.',
+    description: 'SpicyTrade Free and Pro plans ($10/mo or $99/yr, 14-day free trial) for guarded order execution, multi-broker MCP, and multi-account access.',
     title: 'Pricing',
   },
   '/watch': {

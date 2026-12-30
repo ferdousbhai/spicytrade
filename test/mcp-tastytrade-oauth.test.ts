@@ -302,21 +302,19 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     expect(JSON.stringify(logged.mock.calls)).not.toContain(accessToken)
   })
 
-  it('gates unlinked /mcp/tastytrade callers to Free read-only + /pricing CTA and unlocks full trade tools for linked Pro members', async () => {
+  it('gives every /mcp/tastytrade caller with trade scope the order tools, names /pricing on Free, and withholds orders from read-only grants', async () => {
     setTastytradeJwksFetcher(async () => ({ keys: [edKey1.jwk] }))
     setBrokerApi(stubBroker())
 
-    // 1. Unlinked direct tastytrade caller gets Free read-only (6 tools, 1 account, no order tools) + /pricing CTA even with `read trade` scope.
+    // 1. Unlinked direct tastytrade caller gets the order tools on Free, with the 1-account limit named.
     const unlinkedTradeToken = await signTastytradeToken(edKey1, { scope: 'read trade accounts:5WW00001:owner', sub: 'tt-free-unlinked' })
     const freeToolsPayload = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, unlinkedTradeToken), env, executionContext))
     const freeNames: string[] = freeToolsPayload.result.tools.map((tool: { name: string }) => tool.name)
     expect([...freeNames].sort()).toEqual([
+      'manage_order', 'place_order', 'preview_order',
       'read_account', 'read_brief', 'read_market', 'read_options', 'research_symbol', 'search_symbols',
     ])
-    for (const withheld of [
-      'preview_order', 'place_order', 'manage_order',
-      'remember_symbols', 'record_catalysts', 'record_evidence', 'manage_watchlist',
-    ]) {
+    for (const withheld of ['remember_symbols', 'record_catalysts', 'record_evidence', 'manage_watchlist']) {
       expect(freeNames).not.toContain(withheld)
     }
 

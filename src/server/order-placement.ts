@@ -15,6 +15,7 @@ import { type AppEnv } from './env'
 import { CallerVisibleError } from './caller-visible-error'
 import { PortfolioRiskError } from './portfolio-risk'
 import { brokerAdapterFor, resolveBrokerAccount } from './brokers'
+import { enforceBrokerCountLimit, resolveBrokerAccountForAccess, type AccountAccessLimits } from './brokerage-context'
 import { internalWatchlistWriter } from './internal-watchlist'
 import { BrokerCredentialMissingError } from './broker-credential'
 import { credentialBagFrom, selectCredential, type BrokerCredentialSource } from './multi-broker-credentials'
@@ -46,9 +47,11 @@ export async function placeBrokerageOrder(
   untrustedAction: JsonValue,
   credentials: BrokerCredentialSource,
   waitUntil: (task: Promise<unknown>) => void,
+  limits?: AccountAccessLimits,
 ): Promise<SubmissionReceipt> {
   const bag = credentialBagFrom(credentials)
   if (bag.size === 0) throw new BrokerCredentialMissingError()
+  enforceBrokerCountLimit(bag, limits)
   if (!env.DB) throw new PortfolioRiskError('The brokerage submission store is unavailable.')
   const action: OrderPlacement = parseOrderPlacement(untrustedAction)
   const credential = selectCredential(bag, action.broker)
@@ -60,7 +63,7 @@ export async function placeBrokerageOrder(
     throw new CallerVisibleError('OrderPlacement:invalid-orderId: invalid_string')
   }
   // Account discovery is an account read, so it goes through the adapter like cancellation's.
-  const { accountNumber } = await resolveBrokerAccount(adapter, env, credential, action.account)
+  const { accountNumber } = await resolveBrokerAccountForAccess(adapter, env, credential, action.account, limits)
   // The quarantine check is the write-ahead claim inside `executeOrderPlacement`, under the
   // mutation lease and atomic in D1; a check out here would race a concurrent placement.
   return executeOrderPlacement(
@@ -84,9 +87,11 @@ export async function previewBrokerageOrder(
   env: AppEnv,
   untrustedAction: JsonValue,
   credentials: BrokerCredentialSource,
+  limits?: AccountAccessLimits,
 ): Promise<OrderPreviewReceipt> {
   const bag = credentialBagFrom(credentials)
   if (bag.size === 0) throw new BrokerCredentialMissingError()
+  enforceBrokerCountLimit(bag, limits)
   const action: OrderPlacement = parseOrderPlacement(untrustedAction)
   const credential = selectCredential(bag, action.broker)
   const adapter = brokerAdapterFor(credential)
@@ -96,7 +101,7 @@ export async function previewBrokerageOrder(
   if (action.kind === 'replace_order' && !adapter.isValidOrderId(action.orderId)) {
     throw new CallerVisibleError('OrderPlacement:invalid-orderId: invalid_string')
   }
-  const { accountNumber } = await resolveBrokerAccount(adapter, env, credential, action.account)
+  const { accountNumber } = await resolveBrokerAccountForAccess(adapter, env, credential, action.account, limits)
   return executeOrderPreview(env, action, credential, accountNumber)
 }
 
@@ -105,7 +110,8 @@ export async function previewBrokerageOrder(
  *
  * There is deliberately no guard to run here: cancelling only ever reduces exposure, and the
  * thing that must not happen — an automatic retry after an ambiguous DELETE — is the adapter's
- * responsibility and it raises rather than retries.
+ * responsibility and it raises rather than retries. For the same reason no plan limit applies: a
+ * member whose Pro lapsed can still cancel an order working in a second account.
  */
 export async function cancelBrokerageOrder(
   env: AppEnv,

@@ -81,9 +81,10 @@ import { errorName, toError } from '../domain/failure'
  */
 function instructionTier(caller: McpCaller): SpiceInstructionTier {
   if (caller.kind === 'anonymous') return 'anonymous'
-  if (caller.kind === 'member') return caller.entitlement.canTrade ? 'member' : 'member-free'
-  if (caller.canTrade) return 'tastytrade-trade'
-  return caller.entitlement.tier === 'free' ? 'tastytrade-free' : 'tastytrade-read'
+  const free = caller.entitlement.tier === 'free'
+  if (caller.kind === 'member') return free ? 'member-free' : 'member'
+  if (!caller.canTrade) return 'tastytrade-read'
+  return free ? 'tastytrade-free' : 'tastytrade-trade'
 }
 
 function createSpiceMcpServer(
@@ -94,7 +95,7 @@ function createSpiceMcpServer(
 ): McpServer {
   const isOwner = caller.kind === 'member' && caller.owner
   const hasLiveBrokerMarket = caller.kind !== 'anonymous'
-  const canPlaceOrders = (caller.kind === 'member' && caller.entitlement.canTrade)
+  const canPlaceOrders = caller.kind === 'member'
     || (caller.kind === 'tastytrade' && caller.canTrade)
   const accountLimits: AccountAccessLimits | undefined = (caller.kind === 'member' || caller.kind === 'tastytrade')
     && caller.entitlement.tier === 'free'
@@ -139,11 +140,11 @@ function createSpiceMcpServer(
         createSymbolEvidenceTool(env, caller.userId),
       ]
       : []),
-    // Guarded order execution (+3 tools = 9 tools on Pro `/mcp/tastytrade`): preview, place, and
-    // cancel/reconcile. Free callers and read-only grants omit them rather than advertising tools
+    // Guarded order execution (+3 tools = 9 tools on `/mcp/tastytrade`): preview, place, and
+    // cancel/reconcile, on every plan. A read-only grant omits them rather than advertising tools
     // that would refuse on call.
     ...(canPlaceOrders
-      ? createOrderTools(env, credentials, waitUntil)
+      ? createOrderTools(env, credentials, waitUntil, accountLimits)
       : []),
     // Removing a name from the shared watchlist is an owner act. A member is not shown a surface
     // they cannot use, so it is absent from their tool list rather than present and refused.
@@ -238,6 +239,7 @@ function createOrderTools(
   env: AppEnv,
   credentials: BrokerCredentialSet,
   waitUntil: (task: Promise<unknown>) => void,
+  limits?: AccountAccessLimits,
 ): AgentTool[] {
   return [
     {
@@ -245,7 +247,7 @@ function createOrderTools(
       execute: async (params) => {
         // SAFETY: `previewBrokerageOrder` re-parses its input with `parseOrderPlacement` at the
         // trust boundary regardless of what the transport already checked.
-        return textResult(await previewBrokerageOrder(env, params as never, credentials))
+        return textResult(await previewBrokerageOrder(env, params as never, credentials, limits))
       },
       name: 'preview_order',
       parameters: OrderPlacementSchema,
@@ -259,7 +261,7 @@ function createOrderTools(
       execute: async (params) => {
         // SAFETY: `placeBrokerageOrder` re-parses its input with `parseOrderPlacement` at the
         // trust boundary regardless of what the transport already checked.
-        return textResult(await placeBrokerageOrder(env, params as never, credentials, waitUntil))
+        return textResult(await placeBrokerageOrder(env, params as never, credentials, waitUntil, limits))
       },
       name: 'place_order',
       // The model and security boundary share one order contract; Zod refinements run again
@@ -472,7 +474,7 @@ async function handleTastytradeMcpRequest(
     request,
     env,
     ctx,
-    { canTrade: verified.canTrade && entitlement.canTrade, entitlement, kind: 'tastytrade' },
+    { canTrade: verified.canTrade, entitlement, kind: 'tastytrade' },
     new Map([['tastytrade', { accessToken: presented, broker: 'tastytrade' }]]),
   )
 }

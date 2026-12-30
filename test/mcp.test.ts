@@ -267,7 +267,7 @@ describe('MCP tool tiers', () => {
     }
   }
 
-  it('gives a Free member read-only account tools, omits trade tools, and enforces 1-broker / 1-account caps', async () => {
+  it('gives a Free member account and trade tools, and enforces 1-broker / 1-account caps on reads and orders', async () => {
     const { env, store, token } = await harness('member@example.com')
     const keyedEnv = { ...env, BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-32' }
     const names = await toolNames(token, store.database)
@@ -275,10 +275,11 @@ describe('MCP tool tiers', () => {
       'read_market', 'research_symbol', 'read_brief', 'search_symbols',
       'read_options', 'read_account',
       'remember_symbols', 'record_catalysts', 'record_evidence',
+      ...TRADE_TOOLS,
     ]) {
       expect(names).toContain(expected)
     }
-    for (const withheld of [...OWNER_ONLY, ...TRADE_TOOLS]) expect(names).not.toContain(withheld)
+    for (const withheld of OWNER_ONLY) expect(names).not.toContain(withheld)
 
     setBrokerAdapters({
       alpaca: fakeAdapter('alpaca', [{ accountNumber: 'ALP-1', broker: 'alpaca' }]),

@@ -88,7 +88,6 @@ export interface StripeBillingEnv {
 export type BillingRouteEnv = AppEnv & StripeBillingEnv
 
 export type MemberEntitlement = {
-  canTrade: boolean
   currentPeriodEnd?: string
   interval?: BillingInterval
   maxAccounts: number
@@ -953,7 +952,7 @@ export async function handleStripeWebhookEvent(
  * Owner email (`isOwnerEmail` or configured `OWNER_EMAIL`) always receives full Pro access
  * regardless of Stripe state. All other members receive Pro only while their stored Stripe
  * subscription standing is `trialing` or `active`; every other standing (including `past_due`
- * and `canceled`) resolves to Free (`canTrade: false`, `multiBroker: false`, `maxAccounts: 1`).
+ * and `canceled`) resolves to Free (`multiBroker: false`, `maxAccounts: 1`).
  */
 export async function readMemberEntitlement(
   env: StripeBillingEnv,
@@ -969,7 +968,6 @@ export async function readMemberEntitlement(
   if (owner) {
     const hasActiveSub = Boolean(row && isProSubscriptionStatus(row.status))
     const entitlement: MemberEntitlement = {
-      canTrade: true,
       maxAccounts: PRO_MAX_ACCOUNTS,
       multiBroker: true,
       status: hasActiveSub && row ? row.status : 'owner',
@@ -983,7 +981,6 @@ export async function readMemberEntitlement(
 
   const pro = Boolean(row && isProSubscriptionStatus(row.status))
   const entitlement: MemberEntitlement = {
-    canTrade: pro,
     maxAccounts: pro ? PRO_MAX_ACCOUNTS : FREE_MAX_ACCOUNTS,
     multiBroker: pro,
     status: row ? row.status : 'none',

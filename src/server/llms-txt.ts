@@ -48,7 +48,7 @@ server's own guards decide what is admissible.
 
 - [Public Read-Only MCP endpoint (Free, 4 tools)](${MCP_ENDPOINT}): Connect directly with no credential for public snapshot quotes, IV metrics, price history, SEC filings, fundamentals, short interest, catalysts, and the daily brief (\`read_market\`, \`research_symbol\`, \`read_brief\`, \`search_symbols\`). Zero order tools; not financial advice.
 - [Member MCP endpoint (OAuth 2.1 required)](${MCP_MEMBER_ENDPOINT}): Launches OAuth 2.1 sign-in for live broker quotes, option chains, Greeks, and research writes.
-- [Direct tastytrade MCP endpoint (1-click broker OAuth 2.1)](${MCP_TASTYTRADE_ENDPOINT}): Stateless OAuth 2.1 + DCR + PKCE S256 bridge with zero D1 token storage. Free tier includes 1-account read-only brokerage access (6 tools); Pro ($10/mo or $99/yr, 14-day free trial) adds multi-broker, multi-account, and guarded order execution (9 tools).
+- [Direct tastytrade MCP endpoint (1-click broker OAuth 2.1)](${MCP_TASTYTRADE_ENDPOINT}): Stateless OAuth 2.1 + DCR + PKCE S256 bridge with zero D1 token storage. Free covers 1 account with guarded order execution (9 tools); Pro ($10/mo or $99/yr, 14-day free trial) adds multi-broker and multi-account access.
 - [Connect in the current agent](${CONNECT_GUIDE_URL}): Follow this guide to install the local \`spicytrade\` command and approve browser authorization without launching a new agent. The agent then calls tools from its own shell. The command keeps credentials in the OS keyring; no agent configuration holds a credential.
 - [Local command installer](${INSTALL_SCRIPT_URL}): Use \`--connector-only\` for agent-driven onboarding. Manual terminal setup remains available.
 - [OAuth protected resource metadata](${at(`/.well-known/oauth-protected-resource${MCP_PATH}`)}): How an HTTP MCP client discovers sign-in for \`${MCP_PATH}\`.
@@ -74,7 +74,7 @@ server's own guards decide what is admissible.
 - [Brief Atom feed](${at(BRIEF_FEED_PATH)}): Atom 1.0 feed of published daily options briefs.
 - [Symbol pages](${at('/sitemap.xml')}): One server-rendered Ticker DD Workbench per symbol on the public watchlist at \`${symbolPagePath('SYMBOL')}\` -- living DD status, price regime & returns, 8-quarter SEC EDGAR financials, short interest & insider positioning, SEC primary filings, IV metrics, payoff calculator, catalysts, and verified evidence; the sitemap lists them all.
 - [Connect](${at('/connect')}): Setup commands for connecting an agent.
-- [Pricing](${PRICING_URL}): Free ($0: public Watch/DD + 1-broker, 1-account read-only MCP) and Pro ($10/mo or $99/yr, 14-day free trial: multi-broker & multi-account MCP across tastytrade and Alpaca + guarded order execution).
+- [Pricing](${PRICING_URL}): Free ($0: public Watch/DD + 1-broker, 1-account MCP with guarded order execution) and Pro ($10/mo or $99/yr, 14-day free trial: multi-broker & multi-account MCP across tastytrade and Alpaca).
 
 ## Optional
 

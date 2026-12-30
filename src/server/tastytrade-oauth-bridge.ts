@@ -616,7 +616,7 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
         if (identity) {
           signedInUserId = identity.id
           const entitlement = await readMemberEntitlement(env, { email: identity.email, userId: identity.id })
-          signedInPro = entitlement.canTrade
+          signedInPro = entitlement.tier === 'pro'
         }
       } catch {
         // Optional session lookup: unauthenticated 1-click connect still proceeds on Free tier.
@@ -644,10 +644,10 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
       ? 'This grants live quotes, account balances, positions, history, and defined-risk order placement through spicytrade\'s server-side guards.'
       : 'This grants read-only live quotes, account balances, positions, and history (no order placement).'
     const planNoticeHtml = signedInPro
-      ? '<p>Signed in to spicytrade Pro: multi-account reads and guarded order execution will activate automatically.</p>'
+      ? '<p>Signed in to spicytrade Pro: every account on this login will be available.</p>'
       : signedInUserId
-        ? `<p>Free plan: 1 account in read-only mode. <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Upgrade to Pro</a> ($10/mo, 14-day free trial) any time for multi-account access and guarded order execution.</p>`
-        : `<p>Free includes 1 account in read-only mode. Have SpicyTrade Pro? <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Sign in on spicy.trade</a> first, then continue to unlock multi-account and guarded order execution.</p>`
+        ? `<p>Free plan: 1 account. <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Upgrade to Pro</a> ($10/mo, 14-day free trial) any time for multi-account access.</p>`
+        : `<p>Free includes 1 account. Have SpicyTrade Pro? <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Sign in on spicy.trade</a> first, then continue to unlock multi-account access.</p>`
 
     return htmlPage(
       'Connect tastytrade',

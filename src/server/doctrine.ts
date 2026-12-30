@@ -35,36 +35,29 @@ const PLACEMENT_EXECUTION_RULES = `- Place from a live quote at tick-aligned mid
  * surface that caller was given.
  */
 export function spiceMcpInstructions(tier: SpiceInstructionTier): string {
-  const canPlace = tier === 'member' || tier === 'tastytrade-trade'
-  const summary = canPlace
-    ? ', research, and guarded order placement for a trader\'s own account'
-    : tier === 'tastytrade-read' || tier === 'tastytrade-free' || tier === 'member-free'
+  const free = tier === 'member-free' || tier === 'tastytrade-free'
+  const summary = tier === 'anonymous'
+    ? ' and research for an options trader'
+    : tier === 'tastytrade-read'
       ? ', research, and read-only brokerage views for a trader\'s own account'
-      : ' and research for an options trader'
-  const rules = tier === 'member'
-    ? `- Account tools need a broker credential supplied per request from the user's own machine.
+      : ', research, and guarded order placement for a trader\'s own account'
+  const access = tier === 'anonymous'
+    ? `- Public read-only tier (4 read-only tools, no login required): quotes are the website's
+  cached snapshot, priced as of its last refresh. Independent market data and research only;
+  not financial advice. This endpoint never modifies user data or executes orders.`
+    : tier === 'tastytrade-read'
+      ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
+      : tier === 'member' || tier === 'member-free'
+        ? `- Account tools need a broker credential supplied per request from the user's own machine.
   Without it they say so: a setup step, not an error to retry. If you can run commands on that
   machine, do the setup yourself (${CONNECT_GUIDE_URL}) rather than hand it back.
 ${PLACEMENT_EXECUTION_RULES}`
-    : tier === 'member-free'
-      ? `- Account tools need a broker credential supplied per request from the user's own machine
-  (${CONNECT_GUIDE_URL}). Free covers 1 brokerage and 1 account in read-only mode. If the user
-  asks to preview, place, or cancel an order, read a second account, or attach another brokerage,
-  tell them SpicyTrade Pro (${PRICING_URL}, $10/mo or $99/yr, 14-day free trial) unlocks those.`
-      : tier === 'tastytrade-trade'
-        ? `- Your tastytrade account is connected directly via OAuth for account reads and guarded order placement.
+        : `- Your tastytrade account is connected directly via OAuth for account reads and guarded order placement.
 ${PLACEMENT_EXECUTION_RULES}`
-        : tier === 'tastytrade-free'
-          ? `- Your tastytrade account is connected directly via OAuth on Free (1 account, read-only:
-  balances, positions, history, live quotes, chains, and Greeks). If the user asks to preview,
-  place, or cancel an order, read a second account, or connect another brokerage, tell them to
-  upgrade to SpicyTrade Pro at ${PRICING_URL} ($10/mo or $99/yr, 14-day free trial) and reconnect
-  while signed in on spicy.trade to unlock Pro on this connector.`
-          : tier === 'tastytrade-read'
-            ? '- Your tastytrade account is connected read-only via OAuth (balances, positions, history, live quotes, chains, and Greeks; no order placement tools on this grant).'
-            : `- Public read-only tier (4 read-only tools, no login required): quotes are the website's
-  cached snapshot, priced as of its last refresh. Independent market data and research only;
-  not financial advice. This endpoint never modifies user data or executes orders.`
+  const rules = free
+    ? `${access}
+- Free covers 1 brokerage and 1 account. SpicyTrade Pro (${PRICING_URL}) adds the rest.`
+    : access
   return `
 ${SITE_NAME} is market data${summary}. Not financial advice. Read the
 \`spicytrade://guide\` resource for what it can answer that you would not guess.
@@ -166,7 +159,7 @@ Independent market data and options research. Not financial advice.
 
 Two MCP versions:
 - Public read-only Free (/mcp, 4 tools, no login): \`read_market\`, \`research_symbol\`, \`read_brief\`, and \`search_symbols\`.
-- Brokerage and guarded trading (/mcp/tastytrade or local CLI): adds \`read_options\` and \`read_account\` (Free for 1 broker / 1 account read-only), plus \`preview_order\`, \`place_order\`, and \`manage_order\` on Pro (${PRICING_URL}).
+- Brokerage and guarded trading (/mcp/tastytrade or local CLI): adds \`read_options\` and \`read_account\`, plus \`preview_order\`, \`place_order\`, and \`manage_order\`. Free covers 1 broker and 1 account; Pro (${PRICING_URL}) adds more.
 
 What is not obvious from the tool list:
 
@@ -175,7 +168,7 @@ What is not obvious from the tool list:
 - \`read_brief\` reads the daily options DD brief (view: "daily"), durable DD theses with chronological monitoring updates and setups on watch (view: "theses"), or the tracked symbol universe (view: "watchlist"). Prior model-written research only; not paid by issuers and not financial advice.
 - \`search_symbols\` is a read-only ticker or company-name lookup across every tier. On member tiers, \`remember_symbols\` is how a symbol is explicitly saved.
 - \`read_options\`: ${FIND_OPTION_CONTRACTS_MODES} Contract rows carry open interest and volume, ranked by those unless a strike target is given. Pass contracts to read live broker IV and Greeks.
-- \`read_account\` reads connected brokerage accounts as opaque handles (include: ["accounts"]), current balances, positions, and working orders (default), or order/transaction history (include: ["history"]). Free covers 1 brokerage and 1 account in read-only mode; Pro (${PRICING_URL}) adds multi-broker, multi-account, and guarded trading.
+- \`read_account\` reads connected brokerage accounts as opaque handles (include: ["accounts"]), current balances, positions, and working orders (default), or order/transaction history (include: ["history"]). Free covers 1 brokerage and 1 account; Pro (${PRICING_URL}) adds multi-broker and multi-account access.
 - \`preview_order\` runs the full guard chain and broker dry-run without submitting; \`place_order\` runs the same guards server-side and its refusal is authoritative; \`manage_order\` cancels one working order or reconciles a quarantined submission.
 - \`record_catalysts\` and \`record_evidence\` write research back on member tiers: a dated event for the calendar or a verified page passage under a symbol.
 

@@ -12,7 +12,6 @@ import { GoogleSignInButton } from './auth-gate'
 type BillingInterval = 'month' | 'year'
 
 const BillingStatusSchema = z.object({
-  canTrade: z.boolean(),
   currentPeriodEnd: z.string().optional(),
   interval: z.enum(['month', 'year']).optional(),
   maxAccounts: z.number(),
@@ -189,7 +188,7 @@ export function PricingScreen({
           <AlertTitle>Subscription started</AlertTitle>
           <AlertDescription>
             {isPro
-              ? 'SpicyTrade Pro is active on your account. Using Claude or Gemini mobile (/mcp/tastytrade)? Reconnect once while signed in here to unlock order execution on that connector.'
+              ? 'SpicyTrade Pro is active on your account. Using Claude or Gemini mobile (/mcp/tastytrade)? Reconnect once while signed in here to unlock every account on that connector.'
               : 'Confirming with Stripe. Reload in a moment if your plan has not updated.'}
           </AlertDescription>
         </Alert>
@@ -236,7 +235,8 @@ export function PricingScreen({
           </div>
           <ul className="pricing-list">
             <li>Public Watch table and Living DD briefs</li>
-            <li>1 brokerage and 1 account in read-only MCP mode</li>
+            <li>1 brokerage and 1 account over MCP</li>
+            <li>Guarded trade execution: preview, place, cancel, reconcile</li>
             <li>Live quotes, option chains, Greeks, and research writes</li>
           </ul>
         </section>
@@ -257,7 +257,6 @@ export function PricingScreen({
           <ul className="pricing-list">
             <li>Everything in Free</li>
             <li>Multi-broker &amp; multi-account MCP (tastytrade, Alpaca)</li>
-            <li>Guarded trade execution: preview, place, cancel, reconcile</li>
             <li>Living DD and kill-switch alerts</li>
           </ul>
           {standingLine && <p className="pricing-status-meta">{standingLine}</p>}
