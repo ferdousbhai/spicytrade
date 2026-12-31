@@ -9,7 +9,12 @@ import { connectCodeCheck } from '../src/domain/agent-login'
 import { type JsonValue } from '../src/domain/json-payload'
 import { approveAgentLogin } from '../src/server/agent-logins'
 import {
+  ALPACA_CALLBACK_PATH,
+  alpacaAccessToken,
+  alpacaCallback,
+  exchangeAlpaca,
   exchangeTastytrade,
+  openAlpacaConsent,
   openTastytradeConsent,
   sweepExpiredBrokerConsents,
   tastytradeAccessToken,
@@ -469,5 +474,94 @@ describe('tastytrade connect: sweep', () => {
     await expect(sweepExpiredBrokerConsents(env, NOW)).resolves.toBe(1)
     expect(pendingRows()).toEqual([expect.objectContaining({ user_id: 'member-b' })])
     await expect(sweepExpiredBrokerConsents({}, NOW)).rejects.toMatchObject({ name: 'BindingMissing' })
+  })
+})
+
+describe('alpaca connect: consent, callback, exchange, and token validation', () => {
+  it('opens an Alpaca OAuth consent via /api/agent-logins, records the callback, redeems the code once, and validates /token', async () => {
+    const alpacaEnv: AppEnv = {
+      ...env,
+      ALPACA_API_BASE: 'https://paper-api.alpaca.markets',
+      ALPACA_OAUTH_CLIENT_ID: '2e502b99ffb83a22fe484b8e962ed150',
+      ALPACA_OAUTH_CLIENT_SECRET: { get: async () => APP_SECRET },
+      BROKER_GATE: {
+        getByName: () => ({
+          acquire: async () => undefined,
+          acquireMutation: async () => 'lease',
+          releaseMutation: async () => undefined,
+          renewMutation: async () => true,
+        }),
+      },
+    }
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === 'https://api.alpaca.markets/oauth/token') {
+        const params = Object.fromEntries(new URLSearchParams(String(init?.body)))
+        tokenCalls.push({ body: params, url })
+        return Response.json({
+          access_token: 'alpaca-oauth-bearer-token',
+          scope: 'account:write trading data',
+          token_type: 'bearer',
+        })
+      }
+      if (url === 'https://paper-api.alpaca.markets/v2/account') {
+        return Response.json({ account_number: 'PA3OA3TUW', id: 'alpaca-acct-uuid' })
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    }))
+
+    const { codeChallenge, codeVerifier } = await pkce()
+    const approvalReq = new Request(`${BASE_URL}/api/agent-logins`, {
+      body: JSON.stringify({
+        broker: 'alpaca',
+        code: LINK_CODE,
+        codeChallenge,
+        codeCheck: await connectCodeCheck(codeChallenge, LINK_CODE),
+        label: 'laptop',
+      }),
+      headers: { 'content-type': 'application/json', Origin: BASE_URL },
+      method: 'POST',
+    })
+    const approvedResp = await approveAgentLogin(approvalReq, alpacaEnv, NOW, async () => ({
+      email: 'a@example.com',
+      id: 'member-a',
+      name: 'Member',
+    }))
+    expect(approvedResp.status).toBe(200)
+    const { authorizationUrl } = z.object({ authorizationUrl: z.string() }).parse(await approvedResp.json())
+    const consentUrl = new URL(authorizationUrl)
+    expect(`${consentUrl.origin}${consentUrl.pathname}`).toBe('https://app.alpaca.markets/oauth/authorize')
+    expect(consentUrl.searchParams.get('client_id')).toBe('2e502b99ffb83a22fe484b8e962ed150')
+    expect(consentUrl.searchParams.get('redirect_uri')).toBe(`${BASE_URL}${ALPACA_CALLBACK_PATH}`)
+    expect(consentUrl.searchParams.get('scope')).toBe('account:write trading data')
+    const state = consentUrl.searchParams.get('state')!
+
+    const cbUrl = new URL(`${BASE_URL}${ALPACA_CALLBACK_PATH}`)
+    cbUrl.searchParams.set('code', CODE)
+    cbUrl.searchParams.set('state', state)
+    const cbResp = await alpacaCallback(new Request(cbUrl), alpacaEnv, NOW, async () => ({
+      email: 'a@example.com',
+      id: 'member-a',
+      name: 'Member',
+    }))
+    expect(cbResp.status).toBe(200)
+    expect(await cbResp.text()).toContain('Alpaca approved')
+
+    const exResp = await exchangeAlpaca(post('/api/brokers/alpaca/exchange', { codeVerifier }, memberToken), alpacaEnv, NOW)
+    expect(exResp.status).toBe(200)
+    expect(await exResp.json()).toEqual({ refreshToken: 'alpaca-oauth-bearer-token' })
+    expect(pendingRows()).toEqual([])
+
+    const tokResp = await alpacaAccessToken(
+      post('/api/brokers/alpaca/token', { refreshToken: 'alpaca-oauth-bearer-token' }, memberToken),
+      alpacaEnv,
+    )
+    expect(tokResp.status).toBe(200)
+    expect(await tokResp.json()).toEqual({ accessToken: 'alpaca-oauth-bearer-token', expiresIn: 900 })
+
+    // Fails closed when ALPACA_OAUTH_CLIENT_ID is missing.
+    const unconfiguredOpen = await openAlpacaConsent({ ...alpacaEnv, ALPACA_OAUTH_CLIENT_ID: '' }, 'member-a', codeChallenge, NOW)
+    expect(unconfiguredOpen).toBeInstanceOf(Response)
+    if (unconfiguredOpen instanceof Response) expect(unconfiguredOpen.status).toBe(503)
   })
 })

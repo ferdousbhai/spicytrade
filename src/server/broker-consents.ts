@@ -1,4 +1,4 @@
-import { type z } from 'zod'
+import { z } from 'zod'
 
 import {
   BROKER_CONSENT_STATE_BYTES,
@@ -11,6 +11,14 @@ import {
 } from '../domain/broker-consent'
 import { type BrokerId } from '../domain/broker'
 import { errorName, toError } from '../domain/failure'
+import {
+  AlpacaApiAmbiguousError,
+  AlpacaApiError,
+  AlpacaOAuthError,
+  alpacaRequest,
+  buildAlpacaAuthorizeUrl,
+  exchangeAlpacaAuthorizationCode,
+} from './alpaca-oauth'
 import { getAuthenticatedIdentity, requireProductionOrigin } from './auth'
 import { extractJwtSubjectUnverified, linkBrokerSubject } from './broker-subject-links'
 import { randomBase64Url, sha256Base64Url } from './digest'
@@ -53,6 +61,11 @@ const TASTYTRADE_AUTHORIZATION_URL = 'https://my.tastytrade.com/auth.html'
 const TASTYTRADE_SCOPES = 'read trade'
 /** Registered with tastytrade as the app's redirect URI, so it must match the route exactly. */
 export const TASTYTRADE_CALLBACK_PATH = '/api/brokers/tastytrade/callback'
+const ALPACA_BROKER: BrokerId = 'alpaca'
+const ALPACA_SCOPES = 'account:write trading data'
+const ALPACA_TOKEN_TTL_SECONDS = 900
+/** Registered with Alpaca Connect as the app's redirect URI, so it must match the route exactly. */
+export const ALPACA_CALLBACK_PATH = '/api/brokers/alpaca/callback'
 type ConnectConfig = {
   clientId: string
   clientSecret: SecretsStoreSecret
@@ -87,6 +100,30 @@ function connectConfig(env: AppEnv): ConnectConfig | undefined {
 
 function unconfigured(missing: string): undefined {
   console.error('TastytradeConnectUnconfigured', missing)
+  return undefined
+}
+
+function alpacaConnectConfig(env: AppEnv): ConnectConfig | undefined {
+  if (!env.DB) return alpacaUnconfigured('DB')
+  if (!env.ALPACA_OAUTH_CLIENT_SECRET) return alpacaUnconfigured('ALPACA_OAUTH_CLIENT_SECRET')
+  let clientId: string
+  let origin: string
+  try {
+    clientId = readBoundSecret(env.ALPACA_OAUTH_CLIENT_ID, 'ALPACA_OAUTH_CLIENT_ID')
+    origin = requireProductionOrigin(env.AUTH_BASE_URL)
+  } catch (error) {
+    return alpacaUnconfigured(errorName(toError(error)))
+  }
+  return {
+    clientId,
+    clientSecret: env.ALPACA_OAUTH_CLIENT_SECRET,
+    database: env.DB,
+    redirectUri: `${origin}${ALPACA_CALLBACK_PATH}`,
+  }
+}
+
+function alpacaUnconfigured(missing: string): undefined {
+  console.error('AlpacaConnectUnconfigured', missing)
   return undefined
 }
 
@@ -352,4 +389,181 @@ export async function sweepExpiredBrokerConsents(env: AppEnv, now = new Date()):
     'DELETE FROM broker_consents WHERE expires_at <= ?',
   ).bind(now.toISOString()).run()
   return result.meta.changes ?? 0
+}
+
+const ALPACA_CALLBACK_UNAVAILABLE = 'Connecting Alpaca is unavailable right now. Go back to the terminal and press Ctrl-C to skip it, then run spicytrade connect alpaca later.'
+const ALPACA_CALLBACK_APPROVED = 'Alpaca approved. Return to your terminal or agent; you can close this tab.'
+const ALPACA_CALLBACK_OTHER_BROWSER = 'This browser is not signed in to spicytrade, so nothing was connected. Run spicytrade connect alpaca again, and approve Alpaca in the same browser you approve the link in.'
+const alpacaUnavailable = () => jsonNoStore({ error: 'Connecting Alpaca is unavailable' }, { status: 503 })
+
+function alpacaGrantFailure(error: AlpacaOAuthError): Response {
+  const message = error.reason === 'refused'
+    ? 'Alpaca refused the grant'
+    : error.reason === 'unreachable'
+      ? 'Alpaca could not be reached'
+      : 'Alpaca answered with an unreadable token response'
+  return jsonNoStore(
+    error.status === undefined ? { error: message } : { error: message, alpacaStatus: error.status },
+    { status: 502 },
+  )
+}
+
+export async function openAlpacaConsent(
+  env: AppEnv,
+  userId: string,
+  challenge: string,
+  now = new Date(),
+): Promise<string | Response> {
+  const config = alpacaConnectConfig(env)
+  if (!config) return alpacaUnavailable()
+  const state = randomBase64Url(BROKER_CONSENT_STATE_BYTES)
+  const nowIso = now.toISOString()
+  const [, , inserted] = await config.database.batch([
+    config.database.prepare(
+      'DELETE FROM broker_consents WHERE user_id = ? AND expires_at <= ?',
+    ).bind(userId, nowIso),
+    config.database.prepare(
+      'DELETE FROM broker_consents WHERE challenge = ? AND user_id = ? AND broker = ?',
+    ).bind(challenge, userId, ALPACA_BROKER),
+    config.database.prepare(
+      `INSERT INTO broker_consents (state_digest, challenge, user_id, broker, created_at, expires_at)
+       SELECT ?, ?, ?, ?, ?, ?
+       WHERE (SELECT COUNT(*) FROM broker_consents WHERE user_id = ?) < ?`,
+    ).bind(
+      await sha256Base64Url(state),
+      challenge,
+      userId,
+      ALPACA_BROKER,
+      nowIso,
+      new Date(now.getTime() + BROKER_CONSENT_TTL_MS).toISOString(),
+      userId,
+      MAX_PENDING_BROKER_CONSENTS_PER_USER,
+    ),
+  ])
+  if (!inserted?.meta.changes) {
+    return jsonNoStore({
+      error: `At most ${MAX_PENDING_BROKER_CONSENTS_PER_USER} brokerage connections may be pending at once. Finish one or wait for it to expire.`,
+    }, { status: 409 })
+  }
+  return buildAlpacaAuthorizeUrl(env, {
+    clientId: config.clientId,
+    redirectUri: config.redirectUri,
+    scope: ALPACA_SCOPES,
+    state,
+  })
+}
+
+export async function alpacaCallback(
+  request: Request,
+  env: AppEnv,
+  now = new Date(),
+  readIdentity: typeof getAuthenticatedIdentity = getAuthenticatedIdentity,
+): Promise<Response> {
+  const config = alpacaConnectConfig(env)
+  if (!config) return plainNoStore(ALPACA_CALLBACK_UNAVAILABLE, 503)
+  const params = new URL(request.url).searchParams
+  const state = BrokerConsentStateSchema.safeParse(params.get('state'))
+  const error = params.get('error')
+  const code = error ? null : params.get('code')
+  const expired = 'This Alpaca connection has expired or is unknown. Run spicytrade connect alpaca again.'
+  if (!state.success) return plainNoStore(expired, 400)
+  if (!code && !error) return plainNoStore('Alpaca returned neither an approval nor a refusal. Go back to the terminal, press Ctrl-C to skip, then run spicytrade connect alpaca again.', 400)
+  const refusal = error ? BrokerConsentRefusalSchema.catch('unrecognized').parse(error) : null
+
+  try {
+    const identity = await readIdentity(request, env)
+    if (!identity) return plainNoStore(ALPACA_CALLBACK_OTHER_BROWSER, 403)
+    const recorded = await config.database.prepare(
+      `UPDATE broker_consents SET code = ?, refusal = ?
+        WHERE state_digest = ? AND user_id = ? AND broker = ? AND expires_at > ? AND code IS NULL AND refusal IS NULL`,
+    ).bind(code, refusal, await sha256Base64Url(state.data), identity.id, ALPACA_BROKER, now.toISOString()).run()
+    if (!recorded.meta.changes) return plainNoStore(expired, 400)
+  } catch (cause) {
+    console.error('AlpacaCallbackFailed', errorName(toError(cause)))
+    return plainNoStore(ALPACA_CALLBACK_UNAVAILABLE, 503)
+  }
+  return plainNoStore(refusal ? CALLBACK_REFUSED : ALPACA_CALLBACK_APPROVED, 200)
+}
+
+export async function exchangeAlpaca(request: Request, env: AppEnv, now = new Date()): Promise<Response> {
+  const config = alpacaConnectConfig(env)
+  if (!config) return alpacaUnavailable()
+  try {
+    const parsed = await agentRequest(request, config.database, BrokerExchangeRequestSchema, 'Invalid authorization')
+    if (parsed instanceof Response) return parsed
+    const { userId } = parsed
+    const consent = [await sha256Base64Url(parsed.data.codeVerifier), userId, ALPACA_BROKER, now.toISOString()]
+    const pending = await config.database.prepare(
+      `SELECT code IS NULL AND refusal IS NULL AS waiting FROM broker_consents
+        WHERE challenge = ? AND user_id = ? AND broker = ? AND expires_at > ?`,
+    ).bind(...consent).first<{ waiting: number }>()
+    if (!pending) {
+      return jsonNoStore({ error: 'No pending Alpaca connection matches this authorization' }, { status: 404 })
+    }
+    if (pending.waiting) return jsonNoStore({ pending: true }, { status: 202 })
+    const clientSecret = await readStoredSecret(config.clientSecret, 'ALPACA_OAUTH_CLIENT_SECRET')
+
+    const consumed = await config.database.prepare(
+      `DELETE FROM broker_consents
+        WHERE challenge = ? AND user_id = ? AND broker = ? AND expires_at > ?
+        RETURNING code, refusal`,
+    ).bind(...consent).first<{ code: string | null; refusal: string | null }>()
+    if (!consumed) {
+      return jsonNoStore({ error: 'No pending Alpaca connection matches this authorization' }, { status: 404 })
+    }
+    if (!consumed.code) {
+      return jsonNoStore({ refusal: BrokerConsentRefusalSchema.catch('unrecognized').parse(consumed.refusal) }, { status: 403 })
+    }
+
+    const grant = await exchangeAlpacaAuthorizationCode(env, {
+      clientId: config.clientId,
+      clientSecret,
+      code: consumed.code,
+      redirectUri: config.redirectUri,
+    })
+    return jsonNoStore({ refreshToken: grant.refreshToken ?? grant.accessToken })
+  } catch (error) {
+    console.error('AlpacaExchangeFailed', errorName(toError(error)))
+    if (error instanceof AlpacaOAuthError) return alpacaGrantFailure(error)
+    return alpacaUnavailable()
+  }
+}
+
+const AlpacaAccountSubjectSchema = z.object({
+  account_number: z.string().trim().min(1).optional(),
+  id: z.string().trim().min(1).optional(),
+})
+
+export async function alpacaAccessToken(request: Request, env: AppEnv): Promise<Response> {
+  const config = alpacaConnectConfig(env)
+  if (!config) return alpacaUnavailable()
+  try {
+    const parsed = await agentRequest(request, config.database, BrokerTokenRequestSchema, 'Invalid refresh token')
+    if (parsed instanceof Response) return parsed
+    await readStoredSecret(config.clientSecret, 'ALPACA_OAUTH_CLIENT_SECRET')
+    const accountPayload = await alpacaRequest(
+      env,
+      '/v2/account',
+      {},
+      { accessToken: parsed.data.refreshToken, broker: ALPACA_BROKER },
+    )
+    const account = AlpacaAccountSubjectSchema.safeParse(accountPayload).data
+    const subject = account?.id ?? account?.account_number
+    if (subject) await linkBrokerSubject(env, ALPACA_BROKER, subject, parsed.userId)
+    return jsonNoStore({ accessToken: parsed.data.refreshToken, expiresIn: ALPACA_TOKEN_TTL_SECONDS })
+  } catch (error) {
+    console.error('AlpacaMemberTokenFailed', errorName(toError(error)))
+    if (error instanceof AlpacaApiError) {
+      return jsonNoStore({ alpacaStatus: error.status, error: 'Alpaca refused the grant' }, { status: 502 })
+    }
+    if (error instanceof AlpacaApiAmbiguousError) {
+      return jsonNoStore(
+        error.status === undefined
+          ? { error: 'Alpaca could not be reached' }
+          : { alpacaStatus: error.status, error: 'Alpaca could not be reached' },
+        { status: 502 },
+      )
+    }
+    return alpacaUnavailable()
+  }
 }

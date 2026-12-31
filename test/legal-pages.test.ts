@@ -36,7 +36,7 @@ describe('legal pages', () => {
     const text = container.textContent ?? ''
 
     expect(container.querySelector('h1')?.textContent).toBe('Privacy policy')
-    expect(container.querySelector('time[datetime="2026-12-30"]')?.textContent).toBe('December 30, 2026')
+    expect(container.querySelector('time[datetime="2026-12-31"]')?.textContent).toBe('December 31, 2026')
 
     // Stripe billing fields, payment processing, billing portal, and deletion behavior.
     expect(text).toContain('Stripe customer ID')
@@ -47,9 +47,9 @@ describe('legal pages', () => {
     expect(text).toContain('stored Stripe billing rows')
     expect(hrefs(container)).toEqual(expect.arrayContaining(['/connect', '/pricing', 'mailto:privacy@spicy.trade']))
 
-    // Broker-agnostic credential custody covering tastytrade and Alpaca, plus AEAD-sealed web cookie.
-    expect(text).toContain('tastytrade')
-    expect(text).toContain('Alpaca')
+    // Broker-neutral credential custody (zero Alpaca brand mentions inside Privacy Policy per OAuth DDQ).
+    expect(text).toContain('linked brokerage accounts')
+    expect(text).not.toContain('Alpaca')
     expect(text).toContain('short-lived access token')
     expect(text).toContain('AEAD-sealed')
     expect(text).not.toContain('kept with its brokerage account number')
@@ -64,7 +64,7 @@ describe('legal pages', () => {
     const text = container.textContent ?? ''
 
     expect(container.querySelector('h1')?.textContent).toBe('Terms of use')
-    expect(container.querySelector('time[datetime="2026-12-30"]')?.textContent).toBe('December 30, 2026')
+    expect(container.querySelector('time[datetime="2026-12-31"]')?.textContent).toBe('December 31, 2026')
 
     expect(text).toContain('$10/mo')
     expect(text).toContain('$99/yr')
@@ -72,8 +72,8 @@ describe('legal pages', () => {
     expect(text).toContain('renews automatically')
     expect(text).toContain('Stripe Billing Portal')
     expect(text).toContain('reading and deleting your saved watched positions stays open')
-    expect(text).toContain('tastytrade')
-    expect(text).toContain('Alpaca')
+    expect(text).toContain('your own linked brokerage account')
+    expect(text).not.toContain('Alpaca')
     expect(hrefs(container)).toEqual(expect.arrayContaining(['/privacy', '/disclosures', '/pricing', 'mailto:legal@spicy.trade']))
   })
 
@@ -83,13 +83,14 @@ describe('legal pages', () => {
 
     expect(container.querySelector('h1')?.textContent).toBe('Risk disclosures')
     expect(text).not.toContain('only through your own tastytrade connection')
-    expect(text).toContain('your own connected brokerage account (such as tastytrade or Alpaca)')
+    expect(text).toContain('your own linked brokerage account')
     expect(text).toContain('Not investment advice')
     expect(text).toContain('Options are risky')
     expect(text).toContain('Data and AI can be wrong')
     expect(text).toContain('Order placement')
-    expect(text).toContain('No affiliation')
-    expect(text).toContain('not affiliated with or endorsed by tastytrade, Alpaca')
+    expect(text).toContain('Brokerage integrations and no affiliation')
+    expect(text).toContain('supports brokerage integrations with tastytrade and Alpaca')
+    expect(text).toContain('not affiliated with or endorsed by any brokerage')
     expect(text).toContain('MCP connector')
     expect(hrefs(container)).toEqual(expect.arrayContaining([
       'https://www.theocc.com/company-information/documents-and-archives/options-disclosure-document',

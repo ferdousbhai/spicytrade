@@ -15,7 +15,7 @@ export const Route = createFileRoute('/terms')({
 function TermsPage() {
   return (
     <SitePage title="Terms of use">
-      <p className="site-effective">Effective <time dateTime="2026-12-30">December 30, 2026</time></p>
+      <p className="site-effective">Effective <time dateTime="2026-12-31">December 31, 2026</time></p>
       <section>
         <h2>1. Agreement</h2>
         <p>By using spicytrade, you agree to these terms, the <Link to="/privacy">Privacy Policy</Link>, and the <Link to="/disclosures">Risk Disclosures</Link>, which are part of these terms. If you do not agree, do not use spicytrade.</p>
@@ -26,7 +26,7 @@ function TermsPage() {
       </section>
       <section>
         <h2>3. No advice; your trades are yours</h2>
-        <p>spicytrade is software. It does not give personalized investment, legal, tax, or accounting advice and is not a fiduciary. When your agent asks it to, spicytrade places orders only through your own connected brokerage credentials (such as tastytrade, Alpaca, or another supported brokerage); you make every decision, bear every loss, and should verify orders, fills, and prices with your broker. Your broker and other providers control their own services, data, executions, fees, and terms.</p>
+        <p>spicytrade is software. It does not give personalized investment, legal, tax, or accounting advice and is not a fiduciary. When your agent asks it to, spicytrade places orders only through your own linked brokerage account; you make every decision, bear every loss, and should verify orders, fills, and prices with your broker. Your broker and other providers control their own services, data, executions, fees, and terms.</p>
       </section>
       <section>
         <h2>4. Pro subscriptions and billing</h2>

@@ -6,7 +6,7 @@ import { CliFailure, pollUntil, unexpectedTail } from './cli.mjs'
 import { cliCommand } from './config.mjs'
 import { keyringEnvironment } from './keyring-environment.mjs'
 import {
-  ACCESS_TOKEN_KEY, APP_REFRESH_TOKEN_KEY, CLIENT_SECRET_KEY, keyringClear, keyringPrompt, keyringSecret, keyringStore, KeyringUnavailable, REFRESH_TOKEN_KEY, TASTYTRADE,
+  ACCESS_TOKEN_KEY, ALPACA, APP_REFRESH_TOKEN_KEY, CLIENT_SECRET_KEY, keyringClear, keyringPrompt, keyringSecret, keyringStore, KeyringUnavailable, REFRESH_TOKEN_KEY, storeBrokerRefreshToken, TASTYTRADE,
   tastytradeCredentialKind,
 } from './keyring.mjs'
 import { login } from './login.mjs'
@@ -122,6 +122,44 @@ export async function collectTastytrade(out, { agentBearer, codeVerifier }) {
  */
 export async function connectTastytrade(out = process.stdout) {
   await collectTastytrade(out, await login(out, { tastytrade: true }))
+}
+
+export async function collectAlpaca(out, { agentBearer, codeVerifier }) {
+  out.write('Waiting for Alpaca. To skip for now, press Ctrl-C.\n')
+  const again = cliCommand('connect alpaca')
+  const outcome = await pollUntil(
+    async () => {
+      const response = await postWorker('/api/brokers/alpaca/exchange', { codeVerifier }, TOKEN_REQUEST_TIMEOUT_MS, agentBearer)
+      const { payload } = response
+      if (response.status === 202) return undefined
+      const refusal = response.status === 403 ? RefusalResponseSchema.safeParse(payload) : undefined
+      if (refusal?.success) return { refusal: refusal.data.refusal }
+      if (response.status === 404) return { lapsed: true }
+      if (!response.ok) {
+        if (response.status === 401) {
+          throw new CliFailure(`this computer was signed out of spicytrade (revoked under Signed-in computers). Sign in again with: ${again}`)
+        }
+        if (response.status === 503) throw new CliFailure(`connecting Alpaca is unavailable right now. Try again later with: ${again}`)
+        throw new CliFailure(`spicytrade could not connect Alpaca (HTTP ${response.status}). To try again, run: ${again}`)
+      }
+      return payload
+    },
+    PENDING_WAIT_MINUTES * 60_000,
+    { skippable: true },
+  )
+  if (outcome.skipped) throw new NotConnected('skipped for now, so Alpaca is not connected')
+  if (outcome.lapsed) throw new NotConnected('the Alpaca approval expired, so it is not connected')
+  if (outcome.refusal === 'access_denied') throw new NotConnected('you declined on Alpaca, so it is not connected')
+  if (outcome.refusal) throw new CliFailure(`Alpaca did not grant access (${outcome.refusal}). Try again with: ${again}`)
+
+  const exchanged = ExchangeResponseSchema.safeParse(outcome)
+  if (!exchanged.success) throw new CliFailure(`spicytrade answered the exchange with an unreadable response. ${unexpectedTail()}`)
+  await storeBrokerRefreshToken(ALPACA, exchanged.data.refreshToken)
+  out.write('✓ Alpaca connected.\n')
+}
+
+export async function connectAlpaca(out = process.stdout) {
+  await collectAlpaca(out, await login(out, { broker: ALPACA }))
 }
 
 /**

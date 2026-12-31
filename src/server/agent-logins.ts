@@ -6,7 +6,7 @@ import {
   MAX_PENDING_AGENT_LOGINS_PER_USER,
 } from '../domain/agent-login'
 import { getAuthenticatedIdentity } from './auth'
-import { openTastytradeConsent } from './broker-consents'
+import { openAlpacaConsent, openTastytradeConsent } from './broker-consents'
 import { sha256Base64Url } from './digest'
 import { type AppEnv } from './env'
 import { authenticateRequest, jsonNoStore } from './http'
@@ -62,8 +62,8 @@ export async function approveAgentLogin(
   try {
     const authorizationUrl = broker === 'tastytrade'
       ? await openTastytradeConsent(env, userId, codeChallenge, now)
-      : broker
-        ? jsonNoStore({ error: `Browser sign-in consent for ${broker} is not available yet.` }, { status: 400 })
+      : broker === 'alpaca'
+        ? await openAlpacaConsent(env, userId, codeChallenge, now)
         : undefined
     if (authorizationUrl instanceof Response) return authorizationUrl
     const nowIso = now.toISOString()

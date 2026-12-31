@@ -59,6 +59,9 @@ import { Route as ApiBillingCheckoutRouteImport } from './routes/api.billing.che
 import { Route as ApiBillingPortalRouteImport } from './routes/api.billing.portal'
 import { Route as ApiBillingStatusRouteImport } from './routes/api.billing.status'
 import { Route as ApiStripeWebhookRouteImport } from './routes/api.stripe.webhook'
+import { Route as ApiBrokersAlpacaCallbackRouteImport } from './routes/api.brokers.alpaca.callback'
+import { Route as ApiBrokersAlpacaExchangeRouteImport } from './routes/api.brokers.alpaca.exchange'
+import { Route as ApiBrokersAlpacaTokenRouteImport } from './routes/api.brokers.alpaca.token'
 import { Route as ApiBrokersTastytradeCallbackRouteImport } from './routes/api.brokers.tastytrade.callback'
 import { Route as ApiBrokersTastytradeExchangeRouteImport } from './routes/api.brokers.tastytrade.exchange'
 import { Route as ApiBrokersTastytradeTokenRouteImport } from './routes/api.brokers.tastytrade.token'
@@ -315,6 +318,23 @@ const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
   path: '/api/stripe/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiBrokersAlpacaCallbackRoute =
+  ApiBrokersAlpacaCallbackRouteImport.update({
+    id: '/api/brokers/alpaca/callback',
+    path: '/api/brokers/alpaca/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiBrokersAlpacaExchangeRoute =
+  ApiBrokersAlpacaExchangeRouteImport.update({
+    id: '/api/brokers/alpaca/exchange',
+    path: '/api/brokers/alpaca/exchange',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiBrokersAlpacaTokenRoute = ApiBrokersAlpacaTokenRouteImport.update({
+  id: '/api/brokers/alpaca/token',
+  path: '/api/brokers/alpaca/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiBrokersTastytradeCallbackRoute =
   ApiBrokersTastytradeCallbackRouteImport.update({
     id: '/api/brokers/tastytrade/callback',
@@ -389,6 +409,9 @@ export interface FileRoutesByFullPath {
   '/api/billing/portal': typeof ApiBillingPortalRoute
   '/api/billing/status': typeof ApiBillingStatusRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/api/brokers/alpaca/callback': typeof ApiBrokersAlpacaCallbackRoute
+  '/api/brokers/alpaca/exchange': typeof ApiBrokersAlpacaExchangeRoute
+  '/api/brokers/alpaca/token': typeof ApiBrokersAlpacaTokenRoute
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
@@ -443,6 +466,9 @@ export interface FileRoutesByTo {
   '/api/billing/portal': typeof ApiBillingPortalRoute
   '/api/billing/status': typeof ApiBillingStatusRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/api/brokers/alpaca/callback': typeof ApiBrokersAlpacaCallbackRoute
+  '/api/brokers/alpaca/exchange': typeof ApiBrokersAlpacaExchangeRoute
+  '/api/brokers/alpaca/token': typeof ApiBrokersAlpacaTokenRoute
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
@@ -500,6 +526,9 @@ export interface FileRoutesById {
   '/api/billing/portal': typeof ApiBillingPortalRoute
   '/api/billing/status': typeof ApiBillingStatusRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/api/brokers/alpaca/callback': typeof ApiBrokersAlpacaCallbackRoute
+  '/api/brokers/alpaca/exchange': typeof ApiBrokersAlpacaExchangeRoute
+  '/api/brokers/alpaca/token': typeof ApiBrokersAlpacaTokenRoute
   '/api/brokers/tastytrade/callback': typeof ApiBrokersTastytradeCallbackRoute
   '/api/brokers/tastytrade/exchange': typeof ApiBrokersTastytradeExchangeRoute
   '/api/brokers/tastytrade/token': typeof ApiBrokersTastytradeTokenRoute
@@ -557,6 +586,9 @@ export interface FileRouteTypes {
     | '/api/billing/portal'
     | '/api/billing/status'
     | '/api/stripe/webhook'
+    | '/api/brokers/alpaca/callback'
+    | '/api/brokers/alpaca/exchange'
+    | '/api/brokers/alpaca/token'
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
@@ -611,6 +643,9 @@ export interface FileRouteTypes {
     | '/api/billing/portal'
     | '/api/billing/status'
     | '/api/stripe/webhook'
+    | '/api/brokers/alpaca/callback'
+    | '/api/brokers/alpaca/exchange'
+    | '/api/brokers/alpaca/token'
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
@@ -667,6 +702,9 @@ export interface FileRouteTypes {
     | '/api/billing/portal'
     | '/api/billing/status'
     | '/api/stripe/webhook'
+    | '/api/brokers/alpaca/callback'
+    | '/api/brokers/alpaca/exchange'
+    | '/api/brokers/alpaca/token'
     | '/api/brokers/tastytrade/callback'
     | '/api/brokers/tastytrade/exchange'
     | '/api/brokers/tastytrade/token'
@@ -717,6 +755,9 @@ export interface RootRouteChildren {
   ApiBillingPortalRoute: typeof ApiBillingPortalRoute
   ApiBillingStatusRoute: typeof ApiBillingStatusRoute
   ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
+  ApiBrokersAlpacaCallbackRoute: typeof ApiBrokersAlpacaCallbackRoute
+  ApiBrokersAlpacaExchangeRoute: typeof ApiBrokersAlpacaExchangeRoute
+  ApiBrokersAlpacaTokenRoute: typeof ApiBrokersAlpacaTokenRoute
   ApiBrokersTastytradeCallbackRoute: typeof ApiBrokersTastytradeCallbackRoute
   ApiBrokersTastytradeExchangeRoute: typeof ApiBrokersTastytradeExchangeRoute
   ApiBrokersTastytradeTokenRoute: typeof ApiBrokersTastytradeTokenRoute
@@ -1075,6 +1116,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiStripeWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/brokers/alpaca/callback': {
+      id: '/api/brokers/alpaca/callback'
+      path: '/api/brokers/alpaca/callback'
+      fullPath: '/api/brokers/alpaca/callback'
+      preLoaderRoute: typeof ApiBrokersAlpacaCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/brokers/alpaca/exchange': {
+      id: '/api/brokers/alpaca/exchange'
+      path: '/api/brokers/alpaca/exchange'
+      fullPath: '/api/brokers/alpaca/exchange'
+      preLoaderRoute: typeof ApiBrokersAlpacaExchangeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/brokers/alpaca/token': {
+      id: '/api/brokers/alpaca/token'
+      path: '/api/brokers/alpaca/token'
+      fullPath: '/api/brokers/alpaca/token'
+      preLoaderRoute: typeof ApiBrokersAlpacaTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/brokers/tastytrade/callback': {
       id: '/api/brokers/tastytrade/callback'
       path: '/api/brokers/tastytrade/callback'
@@ -1192,6 +1254,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBillingPortalRoute: ApiBillingPortalRoute,
   ApiBillingStatusRoute: ApiBillingStatusRoute,
   ApiStripeWebhookRoute: ApiStripeWebhookRoute,
+  ApiBrokersAlpacaCallbackRoute: ApiBrokersAlpacaCallbackRoute,
+  ApiBrokersAlpacaExchangeRoute: ApiBrokersAlpacaExchangeRoute,
+  ApiBrokersAlpacaTokenRoute: ApiBrokersAlpacaTokenRoute,
   ApiBrokersTastytradeCallbackRoute: ApiBrokersTastytradeCallbackRoute,
   ApiBrokersTastytradeExchangeRoute: ApiBrokersTastytradeExchangeRoute,
   ApiBrokersTastytradeTokenRoute: ApiBrokersTastytradeTokenRoute,

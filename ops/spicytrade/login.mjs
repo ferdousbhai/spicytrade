@@ -93,7 +93,7 @@ async function collect(codeVerifier, previousToken) {
  * Sign in and store the token; resolves the session `collectTastytrade` needs when `tastytrade`
  * was asked for. Progress goes to `out`.
  */
-export async function login(out = process.stdout, { tastytrade = false } = {}) {
+export async function login(out = process.stdout, { broker, tastytrade = false } = {}) {
   // The token this machine held before, if any, goes with the exchange so the Worker can retire
   // it: signing in again replaces this machine's token instead of adding a second one.
   const previousToken = await agentToken()
@@ -101,12 +101,13 @@ export async function login(out = process.stdout, { tastytrade = false } = {}) {
   const challenge = createHash('sha256').update(codeVerifier).digest('base64url')
   // Printed here and typed into the page; it is never part of the link.
   const code = randomBytes(CODE_BYTES).toString('hex').toUpperCase()
+  const targetBroker = broker ?? (tastytrade ? TASTYTRADE_BROKER_ID : undefined)
 
   const approval = new URL('/connect/agent', ORIGIN)
   approval.searchParams.set('challenge', challenge)
   approval.searchParams.set('check', connectCodeCheck(challenge, code))
   approval.searchParams.set('label', machineLabel())
-  if (tastytrade) approval.searchParams.set('broker', TASTYTRADE_BROKER_ID)
+  if (targetBroker) approval.searchParams.set('broker', targetBroker)
 
   out.write(`Open this link in any browser, on this computer or another device, and enter code ${code.slice(0, CODE_BYTES)}-${code.slice(CODE_BYTES)} there:\n  ${approval}\n\n`)
   openBrowser(approval.toString())

@@ -256,7 +256,7 @@ export function PricingScreen({
             <li>Public watchlist, catalysts, Living DD briefs, and payoff calculator</li>
             <li>1 brokerage and 1 account over MCP</li>
             <li>Guarded trade execution: preview, place, cancel, reconcile</li>
-            <li>Live quotes, option chains, and Greeks from your own broker login (tastytrade, Alpaca)</li>
+            <li>Live quotes, option chains, and Greeks from your own linked brokerage account</li>
             <li>Research writes</li>
           </ul>
         </section>
@@ -279,7 +279,7 @@ export function PricingScreen({
             <li>Alerts on positions held at any broker: new SEC filings, catalysts, lock-ups, expiry, and EOD price or move thresholds</li>
             <li>Each alert comes with your reason for the trade and what would prove it wrong</li>
             <li>By email, and in your agent</li>
-            <li>Multi-broker &amp; multi-account MCP (tastytrade, Alpaca)</li>
+            <li>Multi-broker &amp; multi-account MCP across your linked brokerage accounts</li>
           </ul>
           {standingLine && <p className="pricing-status-meta">{standingLine}</p>}
           <div className="pricing-actions">

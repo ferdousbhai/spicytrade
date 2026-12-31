@@ -2099,6 +2099,19 @@ body::after {
 .evidence-feedback { margin: 0; font-size: 12px; }
 .evidence-feedback[data-kind="ok"] { color: var(--up); }
 .evidence-feedback[data-kind="error"] { color: var(--down); }
+.alpaca-disclosure {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 178, 74, .35);
+  border-radius: 8px;
+  background: rgba(255, 178, 74, .08);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.alpaca-disclosure h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--brand); }
+.alpaca-disclosure p { margin: 0 0 8px; }
+.alpaca-disclosure p:last-child { margin-bottom: 0; }
+.alpaca-disclosure a { text-decoration: underline; }
 .authorize-actions { margin-top: 8px; display: flex; gap: 10px; }
 .authorize-actions button { flex: 1; min-height: var(--touch-target); }
 

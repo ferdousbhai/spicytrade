@@ -29,11 +29,11 @@ function DisclosuresPage() {
       </section>
       <section>
         <h2>Order placement</h2>
-        <p>spicytrade places an order only through your own connected brokerage account (such as tastytrade or Alpaca), when your agent asks it to. spicytrade has no confirmation step of its own; any confirmation prompt comes from the agent you run. Before submitting, it resolves the exact contract, admits only defined-risk orders (a debit opening trade or a close of a verified position), checks the limit price against the current bid and ask, and requires a clean broker dry-run or preflight check. These checks limit mistakes; they do not make a trade sound. A submitted order, or an order status or balance spicytrade reports, is not proof the order was accepted, filled, cancelled, or priced as shown; verify with your broker. If a submission's outcome is uncertain, spicytrade does not retry it and blocks further orders on that account until it is reconciled; check your broker before placing it again.</p>
+        <p>spicytrade places an order only through your own linked brokerage account, when your agent asks it to. spicytrade has no confirmation step of its own; any confirmation prompt comes from the agent you run. Before submitting, it resolves the exact contract, admits only defined-risk orders (a debit opening trade or a close of a verified position), checks the limit price against the current bid and ask, and requires a clean broker dry-run or preflight check. These checks limit mistakes; they do not make a trade sound. A submitted order, or an order status or balance spicytrade reports, is not proof the order was accepted, filled, cancelled, or priced as shown; verify with your broker. If a submission's outcome is uncertain, spicytrade does not retry it and blocks further orders on that account until it is reconciled; check your broker before placing it again.</p>
       </section>
       <section>
-        <h2>No affiliation</h2>
-        <p>spicytrade connects to supported brokerages (including tastytrade and Alpaca) through their OAuth interfaces. It is not affiliated with or endorsed by tastytrade, Alpaca, or any other broker or data provider, and your broker alone executes, clears, and reports your trades.</p>
+        <h2>Brokerage integrations and no affiliation</h2>
+        <p>spicytrade supports brokerage integrations with tastytrade and Alpaca through their OAuth interfaces. It is not affiliated with or endorsed by any brokerage or data provider, and your broker alone executes, clears, and reports your trades.</p>
       </section>
       <section>
         <h2>MCP connector</h2>

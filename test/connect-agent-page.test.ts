@@ -106,3 +106,29 @@ it('treats a link with no code check, as an older CLI printed, as incomplete', a
   await screen.findByText(/This link is incomplete/)
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
 })
+
+it('shows the pre-connect Alpaca authorization disclosure with DENY and ALLOW before redirecting to Alpaca', async () => {
+  const posted = memberFetch(() => Response.json({ authorizationUrl: 'https://app.alpaca.markets/oauth/authorize?state=s' }))
+  const assign = vi.fn()
+  const search = `?${new URLSearchParams({ broker: 'alpaca', challenge: CHALLENGE, check: CHECK, label: 'laptop' }).toString()}`
+  vi.stubGlobal('location', { assign, href: `http://localhost/connect/agent${search}`, pathname: '/connect/agent', search })
+  render(createElement(ConnectAgentPage))
+  await screen.findByText('Authorize SpicyTrade')
+  expect(screen.getByText(/By allowing SpicyTrade to access your Alpaca account/)).toBeTruthy()
+  expect(screen.getByText(/Alpaca does not warrant or guarantee that SpicyTrade will work as advertised or expected/)).toBeTruthy()
+  const allow = screen.getByRole('button', { name: 'ALLOW' })
+  expect(allow).toHaveProperty('disabled', true)
+  await typeCode('6A26-A884')
+  expect(allow).toHaveProperty('disabled', false)
+  fireEvent.click(allow)
+  await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://app.alpaca.markets/oauth/authorize?state=s'))
+  expect(posted()).toEqual({ broker: 'alpaca', code: '6A26A884', codeChallenge: CHALLENGE, codeCheck: CHECK, label: 'laptop' })
+})
+
+it('cancels locally without calling /api/agent-logins when DENY is clicked on an Alpaca connection', async () => {
+  const posted = memberFetch(() => Response.json({}))
+  open({ broker: 'alpaca', challenge: CHALLENGE, check: CHECK, label: 'laptop' })
+  fireEvent.click(await screen.findByRole('button', { name: 'DENY' }))
+  await screen.findByText('Not connected. You can close this tab.')
+  expect(posted()).toBeUndefined()
+})

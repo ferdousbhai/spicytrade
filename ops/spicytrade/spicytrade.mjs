@@ -21,8 +21,8 @@ const SUPPORT_EMAIL = 'support@spicy.trade'
 
 const USAGE = `Usage: spicytrade <command>
 
-  connect  Connect this computer and your tastytrade account.
-           Prints one link; approve it in any browser, on any device.
+  connect [broker]  Connect this computer and your brokerage account (tastytrade default, or alpaca).
+                    Prints one link; approve it in any browser, on any device.
 
 For your agent:
   tools [name]                         List what spicytrade can do, or one tool's arguments.
@@ -44,7 +44,7 @@ Advanced:
 const COMMANDS = {
   brokers: listBrokers,
   call,
-  connect: () => connect(),
+  connect: (args) => connect(args),
   disconnect: disconnectBroker,
   'disconnect-tastytrade': async () => { await disconnectTastytrade() },
   guide,
@@ -55,7 +55,7 @@ const COMMANDS = {
   tools,
   uninstall: () => uninstall(),
 }
-const TAKES_ARGUMENTS = new Set(['call', 'disconnect', 'store-broker-grant', 'tools'])
+const TAKES_ARGUMENTS = new Set(['call', 'connect', 'disconnect', 'store-broker-grant', 'tools'])
 
 const [command, ...rest] = process.argv.slice(2)
 if (command === undefined || command === '-h' || command === '--help' || command === 'help') {

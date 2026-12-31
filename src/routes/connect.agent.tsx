@@ -46,6 +46,7 @@ function ConnectAgentPage() {
   const query = parseQuery(rawSearch)
   const [submitting, setSubmitting] = useState(false)
   const [approved, setApproved] = useState(false)
+  const [denied, setDenied] = useState(false)
   const [failure, setFailure] = useState<string>()
   const [typed, setTyped] = useState('')
   const code = ConnectCodeSchema.safeParse(typed)
@@ -93,7 +94,10 @@ function ConnectAgentPage() {
       {viewer.phase === 'ready' && query.success && viewer.user !== null && approved && (
         <p>Approved. Return to your terminal or agent; you can close this tab.</p>
       )}
-      {viewer.phase === 'ready' && query.success && viewer.user !== null && !approved && (
+      {viewer.phase === 'ready' && query.success && viewer.user !== null && denied && (
+        <p>Not connected. You can close this tab.</p>
+      )}
+      {viewer.phase === 'ready' && query.success && viewer.user !== null && !approved && !denied && (
         <>
           <p>
             Connect <strong>{query.data.label}</strong> to spicytrade as <strong>{viewer.user.name}</strong>?
@@ -101,9 +105,9 @@ function ConnectAgentPage() {
           <Alert variant="destructive">
             <AlertTitle>Only continue if you started this yourself</AlertTitle>
             <AlertDescription>
-              Nobody from spicytrade or tastytrade will send you this link or a code to type. If
+              Nobody from spicytrade or {query.data.broker === 'alpaca' ? 'Alpaca' : 'tastytrade'} will send you this link or a code to type. If
               someone did, stop here: approving would let them {query.data.broker
-                ? 'see your tastytrade account and place trades in it'
+                ? `see your ${query.data.broker === 'alpaca' ? 'Alpaca' : 'tastytrade'} account and place trades in it`
                 : 'use spicytrade as you'}.
             </AlertDescription>
           </Alert>
@@ -120,12 +124,41 @@ function ConnectAgentPage() {
               value={typed}
             />
           </p>
+          {query.data.broker === 'alpaca' && (
+            <section aria-labelledby="alpaca-auth-disclosure-heading" className="alpaca-disclosure">
+              <h2 id="alpaca-auth-disclosure-heading">Authorize SpicyTrade</h2>
+              <p>
+                By allowing SpicyTrade to access your Alpaca account, you are granting SpicyTrade
+                access to your account information and authorization to place transactions at your
+                direction.
+              </p>
+              <p>
+                Alpaca does not warrant or guarantee that SpicyTrade will work as advertised or
+                expected. Before authorizing,{' '}
+                <a href="/disclosures" rel="noreferrer" target="_blank">learn more about SpicyTrade</a>.
+              </p>
+            </section>
+          )}
           {failure && <p className="authorize-error">{failure}</p>}
           <div className="authorize-actions">
-            <Button disabled={submitting || !code.success} onClick={() => { if (code.success) void approve(query.data, code.data) }} type="button">
-              {submitting ? <Spinner data-icon="inline-start" /> : null}
-              <span>{query.data.broker ? 'Approve and continue to tastytrade' : 'Approve'}</span>
-            </Button>
+            {query.data.broker === 'alpaca'
+              ? (
+                  <>
+                    <Button disabled={submitting} onClick={() => setDenied(true)} type="button" variant="outline">
+                      <span>DENY</span>
+                    </Button>
+                    <Button disabled={submitting || !code.success} onClick={() => { if (code.success) void approve(query.data, code.data) }} type="button">
+                      {submitting ? <Spinner data-icon="inline-start" /> : null}
+                      <span>ALLOW</span>
+                    </Button>
+                  </>
+                )
+              : (
+                  <Button disabled={submitting || !code.success} onClick={() => { if (code.success) void approve(query.data, code.data) }} type="button">
+                    {submitting ? <Spinner data-icon="inline-start" /> : null}
+                    <span>{query.data.broker ? 'Approve and continue to tastytrade' : 'Approve'}</span>
+                  </Button>
+                )}
           </div>
         </>
       )}

@@ -369,12 +369,22 @@ describe('spicytrade doctor', () => {
     expect(await absent(machine.workspace)).toBe(true)
   }, 30_000)
 
-  it.each(['connect', 'doctor', 'guide', 'setup', 'uninstall'])('refuses arguments to %s, which takes none, before doing anything', async (command) => {
+  it.each(['doctor', 'guide', 'setup', 'uninstall'])('refuses arguments to %s, which takes none, before doing anything', async (command) => {
     const machine = await fakeMachine(CONNECTED, ['claude'])
     const worker = await fakeWorker([OLD_TOKEN])
     const cli = run(machine, worker.port, [command, 'extra'])
     expect(await cli.exited).toBe(2)
     expect(cli.output().stderr).toMatch(new RegExp(`^spicytrade ${command}: takes no arguments\n\nUsage: spicytrade <command>`))
+    expect(worker.calls).toEqual([])
+    expect(await readFile(join(machine.bin, 'store', 'spicytrade_mcp-token'), 'utf8')).toBe(OLD_TOKEN)
+  }, 30_000)
+
+  it('refuses an unknown broker argument to connect before touching the keyring or Worker', async () => {
+    const machine = await fakeMachine(CONNECTED, ['claude'])
+    const worker = await fakeWorker([OLD_TOKEN])
+    const cli = run(machine, worker.port, ['connect', 'extra'])
+    expect(await cli.exited).toBe(1)
+    expect(cli.output().stderr).toBe('spicytrade connect: unsupported broker "extra". Supported brokers: tastytrade, alpaca.\n')
     expect(worker.calls).toEqual([])
     expect(await readFile(join(machine.bin, 'store', 'spicytrade_mcp-token'), 'utf8')).toBe(OLD_TOKEN)
   }, 30_000)
