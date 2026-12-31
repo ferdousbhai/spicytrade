@@ -53,39 +53,27 @@ const PRUNABLE_ORIGINS_SQL = `(${PRUNABLE_ORIGINS.map((origin) => `'${origin}'`)
  * Ties break by options-volume rank, then most recently touched, then symbol. The text binds no
  * parameter, so a statement built on it binds only its own.
  */
-export const RANKED_ITEMS_CTE = `WITH private_symbols AS (
-       SELECT DISTINCT upper(e.broker_symbol) AS symbol
-       FROM internal_watchlist_seed_entries e
-       JOIN internal_watchlist_seed_sources s ON s.id = e.source_id
-       WHERE e.instrument_type = 'Equity' AND s.source_kind = 'private'
-     ),
-     volume_symbols AS (
-       SELECT upper(e.broker_symbol) AS symbol, min(e.entry_index) AS volume_rank
-       FROM internal_watchlist_seed_entries e
-       JOIN internal_watchlist_seed_sources s ON s.id = e.source_id
-       JOIN instrument_catalog c ON c.symbol = upper(e.broker_symbol)
-       WHERE e.instrument_type = 'Equity'
-         AND s.source_kind = 'public' AND s.name = 'High Options Volume'
+const VOLUME_ELIGIBLE_CATALOG_SQL = `r.volume_rank IS NOT NULL
          AND c.resolution_status = 'resolved' AND c.active = 1
          AND coalesce(c.is_etf, 0) = 0 AND coalesce(c.is_index, 0) = 0
          AND coalesce(c.is_illiquid, 0) = 0 AND coalesce(c.is_closing_only, 0) = 0
-         AND coalesce(c.is_options_closing_only, 0) = 0
-       GROUP BY upper(e.broker_symbol)
-     ),
-     ranked AS (
-       SELECT i.symbol, i.updated_at, v.volume_rank,
+         AND coalesce(c.is_options_closing_only, 0) = 0`
+
+export const RANKED_ITEMS_CTE = `WITH ranked AS (
+       SELECT i.symbol, i.updated_at,
+         CASE WHEN ${VOLUME_ELIGIBLE_CATALOG_SQL} THEN r.volume_rank END AS volume_rank,
          CASE
            WHEN i.origin = 'owner' THEN 0
            WHEN i.origin NOT IN ${PRUNABLE_ORIGINS_SQL} THEN 1
-           WHEN p.symbol IS NOT NULL THEN 2
-           WHEN v.volume_rank IS NOT NULL THEN 3
+           WHEN coalesce(r.in_private, 0) = 1 THEN 2
+           WHEN ${VOLUME_ELIGIBLE_CATALOG_SQL} THEN 3
            WHEN i.origin = 'agent-discussion' THEN 4
            WHEN i.origin = 'visitor-search' THEN 5
            ELSE 6
          END AS tier
        FROM internal_watchlist_items i
-       LEFT JOIN private_symbols p ON p.symbol = i.symbol
-       LEFT JOIN volume_symbols v ON v.symbol = i.symbol
+       LEFT JOIN internal_watchlist_seed_ranks r ON r.symbol = i.symbol
+       LEFT JOIN instrument_catalog c ON c.symbol = i.symbol
      )`
 export const RANK_ORDER = 'tier ASC, coalesce(volume_rank, 9223372036854775807) ASC, updated_at DESC, symbol ASC'
 const MAX_CATALOG_CANDIDATES = MAX_INSTRUMENT_CATALOG_ITEMS

@@ -5,7 +5,6 @@ import { z } from 'zod'
 // clear of whatever it enforces, while a placement's few sequential round trips still finish in
 // seconds. The mutation lease is a crash-recovery backstop; normal callers renew/release it explicitly.
 const PERMIT_INTERVAL_MS = 500
-const NEXT_PERMIT_KEY = 'next-permit-at'
 const MUTATION_LEASE_KEY = 'active-mutation-lease'
 // This outlives normal broker request timeouts but eventually releases an evicted caller's lock.
 const MUTATION_LEASE_MS = 2 * 60_000
@@ -19,7 +18,7 @@ const StoredMutationLeaseSchema = z.object({
 })
 
 type StoredMutationLease = z.infer<typeof StoredMutationLeaseSchema>
-export type BrokerGateStoredValue = StoredMutationLease | number
+export type BrokerGateStoredValue = StoredMutationLease
 
 export type BrokerGateStorage = {
   delete(key: string): Promise<boolean>
@@ -52,16 +51,12 @@ export class BrokerGateCore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async initialize(): Promise<void> {
-    const stored = await this.ctx.storage.get(NEXT_PERMIT_KEY)
-    this.nextPermitAt = stored === undefined ? 0 : z.number().finite().nonnegative().parse(stored)
-  }
-
+  // Short 500ms permit spacing stays in DO memory to avoid a synchronous storage write on every
+  // REST request; an object is never evicted mid-burst, while mutation leases remain durable below.
   async acquire(): Promise<void> {
     const now = this.now()
     const permitAt = Math.max(now, this.nextPermitAt)
     this.nextPermitAt = permitAt + PERMIT_INTERVAL_MS
-    await this.ctx.storage.put(NEXT_PERMIT_KEY, this.nextPermitAt)
     const delay = permitAt - now
     if (delay > 0) await this.permits.wait(delay)
   }

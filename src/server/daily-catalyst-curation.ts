@@ -11,7 +11,7 @@ import { MAX_CITED_SOURCE_URL_LENGTH } from '../domain/https-url'
 import { EquitySymbolSchema } from '../domain/instrument'
 import { CallerVisibleError } from './caller-visible-error'
 import { CATALYST_REFRESH_INTERVAL_DAYS } from './catalyst-refresh'
-import { CURRENT_CATALYSTS, persistResearchCatalysts } from './catalysts'
+import { currentCatalystsForSymbols, persistResearchCatalysts } from './catalysts'
 import { type AppEnv } from './env'
 import {
   bindCatalystCandidates,
@@ -130,8 +130,8 @@ const CurationReadRowSchema = z.object({
 const CURATION_READ_QUERY =
   `SELECT id, symbol, kind, title, description, event_date AS date, timing,
           confidence, source_url AS "sourceUrl", updated_at AS "updatedAt"
-     FROM ${CURRENT_CATALYSTS}
-     WHERE event_date >= ? AND symbol IN (SELECT value FROM json_each(?))
+     FROM ${currentCatalystsForSymbols()}
+     WHERE event_date >= ?
      ORDER BY symbol ASC, date ASC, id ASC`
 
 function database(env: AppEnv): D1Database {
@@ -158,7 +158,7 @@ export async function readCatalystsForCuration(
   const symbols = [...new Set(z.array(EquitySymbolSchema).parse(untrustedSymbols))]
   if (!symbols.length) return []
   const result = await db.prepare(CURATION_READ_QUERY)
-    .bind(marketDate(now), JSON.stringify(symbols)).all()
+    .bind(JSON.stringify(symbols), marketDate(now)).all()
   return CurationReadRowSchema.array().parse(result.results ?? []).map((row) => CatalystCurationItemSchema.parse({
     confidence: row.confidence,
     date: row.date,

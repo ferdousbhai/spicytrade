@@ -10,7 +10,7 @@ import { THESIS_STATUSES, ThesisSlugSchema } from '../domain/thesis'
 import { type AppEnv } from './env'
 import { textResult } from './agent-tool-result'
 import { CATALYST_PROVIDER, CATALYST_RUN_BUDGET_MS } from './catalyst-refresh'
-import { CALENDAR_EVENT_RANK, CATALYST_COLUMNS, CURRENT_CATALYSTS } from './catalysts'
+import { CALENDAR_EVENT_RANK, CATALYST_COLUMNS, currentCatalystsForSymbols } from './catalysts'
 import { readDailyBriefBefore, readLatestDailyBrief } from './daily-brief-store'
 import { CallerVisibleError } from './caller-visible-error'
 import { queryTheses } from './thesis-store'
@@ -166,9 +166,8 @@ export async function readCatalysts(
      FROM (
        SELECT ${CATALYST_COLUMNS},
            ${CALENDAR_EVENT_RANK} AS nearest
-         FROM ${CURRENT_CATALYSTS}
-         WHERE symbol IN (SELECT value FROM json_each(?))
-           AND event_date BETWEEN ? AND ?
+         FROM ${currentCatalystsForSymbols()}
+         WHERE event_date BETWEEN ? AND ?
      )
      WHERE nearest <= ?
      ORDER BY date ASC, symbol ASC, id ASC`,

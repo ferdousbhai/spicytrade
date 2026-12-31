@@ -652,4 +652,45 @@ describe('D1 migrations', () => {
     expect(db.prepare('SELECT count(*) AS count FROM broker_subject_links').get()).toEqual({ count: 0 })
     db.close()
   })
+
+  it('materializes immutable watchlist seed ranks and keeps trigger-inserted seed rows in sync', async () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    db.exec(await read('0006_internal_watchlist.sql'))
+    db.exec(`
+      INSERT INTO internal_watchlist_seed_sources (id, source_kind, source_index, name, metadata_json) VALUES
+        ('tastytrade-private-0', 'private', 0, 'Core', '{}'),
+        ('tastytrade-public-0', 'public', 0, 'High Options Volume', '{}'),
+        ('tastytrade-public-1', 'public', 1, 'Other Public', '{}');
+      INSERT INTO internal_watchlist_seed_entries (source_id, entry_index, broker_symbol, instrument_type, metadata_json) VALUES
+        ('tastytrade-private-0', 0, 'nvda', 'Equity', '{}'),
+        ('tastytrade-private-0', 1, 'NVDA  260918C00200000', 'Equity Option', '{}'),
+        ('tastytrade-public-0', 5, 'NVDA', 'Equity', '{}'),
+        ('tastytrade-public-0', 2, 'TSLA', 'Equity', '{}'),
+        ('tastytrade-public-0', 9, 'TSLA', 'Equity', '{}'),
+        ('tastytrade-public-1', 0, 'PLTR', 'Equity', '{}');
+    `)
+
+    db.exec(await read('0071_watchlist_seed_ranks.sql'))
+
+    expect(db.prepare('SELECT symbol, in_private, volume_rank FROM internal_watchlist_seed_ranks ORDER BY symbol').all())
+      .toEqual([
+        { in_private: 1, symbol: 'NVDA', volume_rank: 5 },
+        { in_private: 0, symbol: 'TSLA', volume_rank: 2 },
+      ])
+
+    // Post-migration inserts (used by test fixtures) keep the materialized ranks synced via trigger.
+    db.exec(`
+      INSERT INTO internal_watchlist_seed_entries (source_id, entry_index, broker_symbol, instrument_type, metadata_json) VALUES
+        ('tastytrade-public-0', 1, 'TSLA', 'Equity', '{}'),
+        ('tastytrade-private-0', 2, 'AMD', 'Equity', '{}');
+    `)
+    expect(db.prepare('SELECT symbol, in_private, volume_rank FROM internal_watchlist_seed_ranks ORDER BY symbol').all())
+      .toEqual([
+        { in_private: 1, symbol: 'AMD', volume_rank: null },
+        { in_private: 1, symbol: 'NVDA', volume_rank: 5 },
+        { in_private: 0, symbol: 'TSLA', volume_rank: 1 },
+      ])
+    db.close()
+  })
 })

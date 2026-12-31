@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { EquitySymbolSchema, searchFold } from '../domain/instrument'
+import { EquitySymbolSchema, MAX_EQUITY_SYMBOL_LENGTH, searchFold } from '../domain/instrument'
 import { type AppEnv } from './env'
 import { CallerVisibleError } from './caller-visible-error'
 
@@ -21,6 +21,8 @@ type SymbolSearchMatch = {
 /** Long enough for a company name, short enough that no reader typed it by accident. */
 export const MAX_QUERY_LENGTH = 48
 const MAX_MATCHES = 5
+
+const SYMBOL_PREFIX_REGEX = /^[A-Z0-9/]+$/
 
 const MatchRowSchema = z.object({
   description: z.string().nullable(),
@@ -50,11 +52,26 @@ function likePatternText(query: string): string {
   return text.trimEnd()
 }
 
+/** Exclusive BINARY upper bound for an ASCII symbol prefix so SQLite uses the PRIMARY KEY index. */
+function nextPrefixBound(prefix: string): string {
+  return `${prefix.slice(0, -1)}${String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)}`
+}
+
+function toMatches(result: D1Result): SymbolSearchMatch[] {
+  return z.array(MatchRowSchema).parse(result.results).map((row) => ({
+    name: row.description ?? row.short_description ?? row.symbol,
+    symbol: row.symbol,
+  }))
+}
+
 /**
  * Symbol first, then company name: an exact ticker outranks a ticker that starts with
  * the query, which outranks a name that starts with it, which outranks a name that
  * merely contains it. Ties break toward the shorter symbol, which is the more likely
  * subject of a bare search.
+ *
+ * Exact and prefix ticker lookups run directly against the `symbol` primary key first,
+ * falling back to the `%LIKE%` company-name scan only when more rows are still needed.
  */
 export async function searchInstrumentCatalog(
   env: AppEnv,
@@ -64,30 +81,55 @@ export async function searchInstrumentCatalog(
   if (!env.DB) throw new CallerVisibleError('SymbolSearch:store-unavailable')
   const query = searchableQuery(rawQuery)
   if (!query) return []
+  const boundedLimit = Math.max(1, Math.min(MAX_MATCHES, limit))
+  const matches: SymbolSearchMatch[] = []
+
+  if (query.length <= MAX_EQUITY_SYMBOL_LENGTH && SYMBOL_PREFIX_REGEX.test(query)) {
+    if (boundedLimit === 1) {
+      const exact = await env.DB.prepare(
+        `SELECT symbol, description, short_description
+         FROM instrument_catalog
+         WHERE symbol = ?1
+           AND resolution_status = 'resolved'
+           AND coalesce(active, 1) = 1`,
+      ).bind(query).all()
+      const exactMatches = toMatches(exact)
+      if (exactMatches.length) return exactMatches
+    }
+
+    const prefixResult = await env.DB.prepare(
+      `SELECT symbol, description, short_description
+       FROM instrument_catalog
+       WHERE symbol >= ?1 AND symbol < ?2
+         AND +resolution_status = 'resolved'
+         AND coalesce(active, 1) = 1
+       ORDER BY CASE WHEN symbol = ?1 THEN 0 ELSE 1 END,
+         length(symbol), symbol
+       LIMIT ?3`,
+    ).bind(query, nextPrefixBound(query), boundedLimit).all()
+    matches.push(...toMatches(prefixResult))
+    if (matches.length >= boundedLimit) return matches
+  }
+
+  const remaining = boundedLimit - matches.length
   const pattern = likePatternText(query)
   const prefix = `${pattern}%`
   const contains = `%${pattern}%`
-  const result = await env.DB.prepare(
+  const matchedSymbols = JSON.stringify(matches.map((match) => match.symbol))
+  const fallback = await env.DB.prepare(
     `SELECT symbol, description, short_description
      FROM instrument_catalog
      WHERE resolution_status = 'resolved'
        AND coalesce(active, 1) = 1
-       AND (
-         symbol = ?1
-         OR symbol LIKE ?2
-         OR coalesce(search_name, upper(coalesce(description, '') || ' ' || coalesce(short_description, ''))) LIKE ?3
-       )
+       AND coalesce(search_name, upper(coalesce(description, '') || ' ' || coalesce(short_description, ''))) LIKE ?1
+       AND symbol NOT IN (SELECT value FROM json_each(?2))
      ORDER BY CASE
-         WHEN symbol = ?1 THEN 0
-         WHEN symbol LIKE ?2 THEN 1
-         WHEN coalesce(search_name, upper(coalesce(description, ''))) LIKE ?2 THEN 2
-         ELSE 3
+         WHEN coalesce(search_name, upper(coalesce(description, ''))) LIKE ?3 THEN 0
+         ELSE 1
        END,
        length(symbol), symbol
      LIMIT ?4`,
-  ).bind(query, prefix, contains, Math.max(1, Math.min(MAX_MATCHES, limit))).all()
-  return z.array(MatchRowSchema).parse(result.results).map((row) => ({
-    name: row.description ?? row.short_description ?? row.symbol,
-    symbol: row.symbol,
-  }))
+  ).bind(contains, matchedSymbols, prefix, remaining).all()
+  matches.push(...toMatches(fallback))
+  return matches
 }

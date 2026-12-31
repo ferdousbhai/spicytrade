@@ -21,7 +21,6 @@ import {
   DEFAULT_SEARCH_RESULTS,
   DEFAULT_TRANSACTION_HISTORY_DAYS,
   InstrumentQuoteReadParameters,
-  MAX_CHAIN_ROWS,
   MAX_HISTORY_ITEMS,
   MAX_OPTION_CONTRACTS,
   MarketMetricsReadParameters,
@@ -63,7 +62,7 @@ import {
   requiredText,
   requiredTimestamp,
 } from './brokerage-read-normalization'
-import { resolveEquityOptionTuples } from './option-contract'
+import { loadTastytradeOptionChain, resolveEquityOptionTuples } from './option-contract'
 import { findAlpacaOptionContracts, readAlpacaInstrumentQuotes } from './alpaca-market'
 import { textResult } from './agent-tool-result'
 import { BROKER_SYMBOL_CHUNK_SIZE, brokerApi } from './tastytrade'
@@ -475,38 +474,6 @@ type OptionActivity = {
   volume?: number
 }
 
-function parseActiveStandardOption(row: JsonObject, underlying: string): ParsedOption | undefined {
-  const label = 'Tastytrade option chain'
-  const instrumentType = requiredText(row, ['instrument-type'], label, MAX_PROVIDER_LABEL_LENGTH)
-  const rowUnderlying = requiredText(row, ['underlying-symbol'], label, BROKER_SYMBOL_MAX_LENGTH).toUpperCase()
-  const chainType = requiredText(row, ['option-chain-type'], label, MAX_PROVIDER_LABEL_LENGTH)
-  const active = optionalBoolean(row, ['active'], label)
-  if (active === undefined) return invalidResponse(label)
-  if (instrumentType !== 'Equity Option'
-    || rowUnderlying !== underlying
-    || chainType !== 'Standard'
-    || !active) {
-    return undefined
-  }
-  const optionType = requiredText(row, ['option-type'], label, 1)
-  if (optionType !== 'C' && optionType !== 'P') return invalidResponse(label)
-  const expirationDate = optionalDate(row, ['expiration-date'], label) ?? invalidResponse(label)
-  const strikePrice = optionalNumber(row, ['strike-price'], label)
-  const sharesPerContract = optionalNumber(row, ['shares-per-contract'], label)
-  if (strikePrice === undefined || strikePrice <= 0
-    || sharesPerContract === undefined || !Number.isSafeInteger(sharesPerContract) || sharesPerContract <= 0) {
-    return invalidResponse(label)
-  }
-  return {
-    brokerSymbol: requiredText(row, ['symbol'], label, BROKER_SYMBOL_MAX_LENGTH),
-    expirationDate,
-    isClosingOnly: optionalBoolean(row, ['is-closing-only'], label),
-    optionType,
-    sharesPerContract,
-    strikePrice,
-  }
-}
-
 function optionalCount(row: JsonObject, keys: readonly string[], label: string): number | undefined {
   const value = optionalNumber(row, keys, label)
   if (value === undefined) return undefined
@@ -588,15 +555,23 @@ export async function findOptionContracts(
   if (credential.broker === 'alpaca') {
     return findAlpacaOptionContracts(env, { ...input, underlying }, credential, now)
   }
-  const envelope = itemEnvelope(
-    await brokerApi().tastyRequest(env, `/option-chains/${encodeURIComponent(underlying)}`, {}, credential),
-    'Tastytrade option chain',
-    MAX_CHAIN_ROWS,
-  )
-  const activeStandard = envelope.rows.flatMap((row) => {
-    const option = parseActiveStandardOption(row, underlying)
-    return option ? [option] : []
-  })
+  const chain = await loadTastytradeOptionChain(env, underlying, credential)
+  if (!chain.strictValid) return invalidResponse('Tastytrade option chain')
+  const activeStandard: ParsedOption[] = []
+  for (const row of chain.standardRows) {
+    if (!row.active || (row.optionType !== 'C' && row.optionType !== 'P')
+      || row.strikePrice === undefined || row.sharesPerContract === undefined) {
+      continue
+    }
+    activeStandard.push({
+      brokerSymbol: row.symbol,
+      expirationDate: row.expirationDate,
+      isClosingOnly: row.isClosingOnly,
+      optionType: row.optionType,
+      sharesPerContract: row.sharesPerContract,
+      strikePrice: row.strikePrice,
+    })
+  }
   const discoverable = activeStandard.filter((contract) => (
     (input.optionType === undefined || contract.optionType === input.optionType)
     && (input.strike === undefined || contract.strikePrice === input.strike)

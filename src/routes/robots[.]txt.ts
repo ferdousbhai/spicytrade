@@ -10,7 +10,7 @@ export const Route = createFileRoute('/robots.txt')({
         `User-agent: *\nDisallow: /api/\nDisallow: /authorize\nDisallow: /connect/agent\nDisallow: /oauth/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`,
         {
           headers: {
-            'Cache-Control': 'no-cache',
+            'Cache-Control': 'public, max-age=3600',
             'Content-Type': 'text/plain; charset=utf-8',
             'X-Content-Type-Options': 'nosniff',
           },

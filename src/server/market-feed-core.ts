@@ -79,6 +79,12 @@ const RECONNECT_BASE_DELAY_SECONDS = 1
 const RECONNECT_MAX_DELAY_SECONDS = 60
 
 const TRUNCATED_DETAIL = 'Live feed is at capacity; some symbols are not streaming'
+const EMPTY_SYMBOLS: ReadonlySet<string> = new Set()
+
+type CachedSocketState = {
+  seenAt: number
+  symbols: Set<string>
+}
 
 class FeedProtocolError extends Error {}
 
@@ -272,6 +278,10 @@ export class MarketFeedCore {
   private keepalive?: ReturnType<typeof setInterval>
   private setupTimeout?: ReturnType<typeof setTimeout>
   private readonly greekRequests = new OptionGreeksRequestRegistry()
+  // Per-socket subscription state cached in DO memory so hot ticks do not deserialize and
+  // Zod-parse attachments on every event x socket; warmed lazily from `deserializeAttachment()`
+  // only after a hibernation wake.
+  private readonly socketState = new WeakMap<FeedClientSocket, CachedSocketState>()
   private feedState: MarketFeedStatus['state'] = 'connecting'
   private droppedSymbolCount = 0
 
@@ -296,7 +306,7 @@ export class MarketFeedCore {
     const pair = new WebSocketPair()
     const [client, server] = Object.values(pair)
     this.ctx.acceptWebSocket(server)
-    server.serializeAttachment({ seenAt: Date.now(), symbols } satisfies SocketAttachment)
+    this.setSocketState(server, Date.now(), symbols)
     this.sendStatus(server, this.feedState)
     await this.reconcile()
     return new Response(null, { status: 101, webSocket: client })
@@ -332,16 +342,24 @@ export class MarketFeedCore {
       const subscription = SubscriptionFrameSchema.parse(payload)
       symbols = [...new Set(subscription.symbols)]
     } catch {
+      this.socketState.delete(socket)
       this.sendStatus(socket, 'degraded', 'Invalid subscription request')
       try { socket.close(1008, 'Invalid subscription request') } catch { /* Already closed. */ }
       return
     }
-    socket.serializeAttachment({ seenAt: Date.now(), symbols } satisfies SocketAttachment)
+    this.setSocketState(socket, Date.now(), symbols)
     await this.reconcile()
   }
 
-  async webSocketClose(): Promise<void> { await this.reconcile() }
-  async webSocketError(): Promise<void> { await this.reconcile() }
+  async webSocketClose(socket?: FeedClientSocket): Promise<void> {
+    if (socket) this.socketState.delete(socket)
+    await this.reconcile()
+  }
+
+  async webSocketError(socket?: FeedClientSocket): Promise<void> {
+    if (socket) this.socketState.delete(socket)
+    await this.reconcile()
+  }
 
   async alarm(): Promise<void> {
     await this.reconcile()
@@ -378,7 +396,10 @@ export class MarketFeedCore {
 
   /** Whether any symbol this reader asked for was cut from the relayed union. */
   private isTruncated(socket: FeedClientSocket, relayed: ReadonlySet<string>): boolean {
-    return this.socketSymbols(socket).some((symbol) => !relayed.has(symbol))
+    for (const symbol of this.socketSymbols(socket)) {
+      if (!relayed.has(symbol)) return true
+    }
+    return false
   }
 
   /**
@@ -693,11 +714,16 @@ export class MarketFeedCore {
       throw new FeedFrameError(`Malformed upstream ${type} row.`)
     }
     const events = mapped.filter((event) => event !== null && event !== undefined)
+    if (!events.length) return
+    const sockets = this.ctx.getWebSockets()
     for (const event of events) {
       const serialized = JSON.stringify(event)
-      for (const socket of this.ctx.getWebSockets()) {
-        if (this.socketSymbols(socket).includes(event.symbol)) {
-          try { socket.send(serialized) } catch { socket.close(1011, 'Delivery failed') }
+      for (const socket of sockets) {
+        if (this.socketSymbols(socket).has(event.symbol)) {
+          try { socket.send(serialized) } catch {
+            this.socketState.delete(socket)
+            socket.close(1011, 'Delivery failed')
+          }
         }
       }
     }
@@ -758,14 +784,33 @@ export class MarketFeedCore {
     if (this.hasDemand()) this.broadcastStatus('degraded', detail)
   }
 
+  private setSocketState(socket: FeedControlSocket, seenAt: number, symbols: readonly string[]): void {
+    const unique = [...new Set(symbols)]
+    socket.serializeAttachment({ seenAt, symbols: unique } satisfies SocketAttachment)
+    this.socketState.set(socket, { seenAt, symbols: new Set(unique) })
+  }
+
+  private cachedAttachment(socket: FeedClientSocket): CachedSocketState | undefined {
+    const cached = this.socketState.get(socket)
+    if (cached) return cached
+    const attachment = SocketAttachmentSchema.safeParse(socket.deserializeAttachment())
+    if (!attachment.success) return undefined
+    const hydrated: CachedSocketState = {
+      seenAt: attachment.data.seenAt,
+      symbols: new Set(attachment.data.symbols),
+    }
+    this.socketState.set(socket, hydrated)
+    return hydrated
+  }
+
   /**
    * Restamp a reader's heartbeat. A socket whose hibernation attachment does not parse is left
    * as it is -- not closed, and not rewritten with an attachment invented here.
    */
   private markSeen(socket: FeedControlSocket): void {
-    const attachment = SocketAttachmentSchema.safeParse(socket.deserializeAttachment())
-    if (!attachment.success) return
-    socket.serializeAttachment({ ...attachment.data, seenAt: Date.now() } satisfies SocketAttachment)
+    const state = this.cachedAttachment(socket)
+    if (!state) return
+    this.setSocketState(socket, Date.now(), [...state.symbols])
   }
 
   /**
@@ -777,21 +822,23 @@ export class MarketFeedCore {
     const now = Date.now()
     let reaped = false
     for (const socket of this.ctx.getWebSockets()) {
-      const attachment = SocketAttachmentSchema.safeParse(socket.deserializeAttachment())
-      if (!attachment.success) continue
-      if (now - attachment.data.seenAt <= CLIENT_IDLE_TIMEOUT_MS) continue
+      const state = this.cachedAttachment(socket)
+      if (!state) continue
+      if (now - state.seenAt <= CLIENT_IDLE_TIMEOUT_MS) continue
+      this.socketState.delete(socket)
       try { socket.close(1000, 'Idle reader') } catch { /* Already closed. */ }
       reaped = true
     }
     if (reaped) await this.reconcile()
   }
 
-  private socketSymbols(socket: FeedClientSocket): string[] {
-    const attachment = SocketAttachmentSchema.safeParse(socket.deserializeAttachment())
-    if (attachment.success) return [...new Set(attachment.data.symbols)]
+  private socketSymbols(socket: FeedClientSocket): ReadonlySet<string> {
+    const state = this.cachedAttachment(socket)
+    if (state) return state.symbols
+    this.socketState.delete(socket)
     this.logError('MarketFeedAttachmentInvalid', 'Invalid socket subscription state')
     try { socket.close(1011, 'Invalid subscription state') } catch { /* Already closed. */ }
-    return []
+    return EMPTY_SYMBOLS
   }
 
   private broadcastStatus(state: MarketFeedStatus['state'], detail?: string): void {

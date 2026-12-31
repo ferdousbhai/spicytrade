@@ -357,7 +357,8 @@ export async function exchangeTastytrade(request: Request, env: AppEnv, now = ne
 /**
  * Mint an access token from the member's refresh token under the app's client secret. The
  * caller must hold a live agent token, so the app secret cannot be spent by anyone who merely
- * holds some tastytrade refresh token. Nothing is cached or stored.
+ * holds some tastytrade refresh token. Nothing is stored in D1; short-lived access tokens are
+ * reused in isolate memory strictly per refresh-token SHA-256 digest until 60s before expiry.
  */
 export async function tastytradeAccessToken(request: Request, env: AppEnv): Promise<Response> {
   const config = connectConfig(env)

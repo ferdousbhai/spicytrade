@@ -4,8 +4,8 @@ import { type AppEnv } from './env'
 import { BrokerGateCore, type BrokerGateStoredValue } from './broker-gate-core'
 
 /**
- * A single-account REST permit queue. Persisting the next slot avoids a cold-start burst after the
- * object is evicted; mutations still never retry automatically.
+ * A single-account REST permit queue. Short 500ms permit spacing stays in memory; durable
+ * mutation leases persist in storage so eviction cannot break read-modify-write serialization.
  */
 export class BrokerGate extends DurableObject<AppEnv> {
   private readonly core: BrokerGateCore
@@ -20,7 +20,6 @@ export class BrokerGate extends DurableObject<AppEnv> {
       },
       waitUntil: (task) => ctx.waitUntil(task),
     }, scheduler)
-    ctx.blockConcurrencyWhile(() => this.core.initialize())
   }
 
   async acquire(): Promise<void> {

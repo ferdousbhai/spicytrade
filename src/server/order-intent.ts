@@ -52,13 +52,15 @@ async function resolveFreshOrder(
   if (action.kind === 'place_option_order') {
     const [contract] = await resolveEquityOptionTuples(env, [
       { underlying: action.underlying, expiry: action.expiry, optionType: action.optionType, strike: action.strike },
-    ], credential, mode === 'execution' ? { opening: action.action.endsWith('to Open') } : { identityOnly: true })
+    ], credential, mode === 'execution'
+      ? { bypassCache: true, opening: action.action.endsWith('to Open') }
+      : { identityOnly: true })
     return { optionContracts: [contract!], payload: buildOrderPayload(action, [contract!.symbol]) }
   }
   const contracts = await resolveEquityOptionTuples(env, [
     { underlying: action.underlying, expiry: action.expiry, optionType: action.optionType, strike: action.longStrike },
     { underlying: action.underlying, expiry: action.expiry, optionType: action.optionType, strike: action.shortStrike },
-  ], credential, mode === 'execution' ? { opening: true } : { identityOnly: true })
+  ], credential, mode === 'execution' ? { bypassCache: true, opening: true } : { identityOnly: true })
   if (contracts[0]!.sharesPerContract !== contracts[1]!.sharesPerContract) {
     throw new CallerVisibleError('OrderIntent:spread-multiplier-mismatch')
   }

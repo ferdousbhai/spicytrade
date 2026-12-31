@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { sha256Base64Url } from './digest'
 import { type AppEnv } from './env'
 import { readBoundedJson } from './bounded-response'
 import { apiBase, TASTYTRADE_REQUEST_TIMEOUT_MS, USER_AGENT } from './tastytrade'
@@ -9,18 +10,57 @@ import { apiBase, TASTYTRADE_REQUEST_TIMEOUT_MS, USER_AGENT } from './tastytrade
 // token never trips it, while a runaway or hostile body is still refused before it is buffered.
 const MAX_TASTYTRADE_AUTH_RESPONSE_BYTES = 256_000
 
+/** Leave a 60s safety margin before tastytrade's 15-minute access token expiry when caching. */
+export const MEMBER_ACCESS_TOKEN_CACHE_MARGIN_MS = 60_000
+/** Bounds isolate memory for per-refresh-token access token caching across active callers. */
+export const MAX_MEMBER_ACCESS_TOKEN_CACHE_ENTRIES = 64
+
 /*
  * Token requests on a member's behalf, under spicytrade's tastytrade OAuth app.
  *
  * Deliberately apart from the market lane in `tastytrade.ts` (`laneClient`, `marketTokens`), which spends
  * the Worker's own market-data grant (`TASTYTRADE_CLIENT_SECRET` / `TASTYTRADE_REFRESH_TOKEN`),
  * which is reachable from exactly one line behind a non-account-path check. This module never
- * reads either binding and keeps no state: the member's refresh token arrives in the request,
- * the minted access token leaves in the response, and nothing is cached across requests,
- * because module state is shared by every member an isolate serves. The only thing it holds
- * that the member does not is the app's client secret, which is why the member's keyring no
- * longer needs one.
+ * reads either binding and never writes credentials to durable storage. Minted short-lived access
+ * tokens may be reused in isolate memory strictly under the SHA-256 digest of
+ * `(apiBase, clientSecret, refreshToken)` (bounded LRU, evicted on revocation and 60s before expiry)
+ * so repeated refreshes from one caller avoid hammering `/oauth/token` while remaining completely
+ * isolated per credential.
  */
+
+type CachedMemberAccess = {
+  accessToken: string
+  expiresAt: number
+}
+
+const accessTokenCache = new Map<string, CachedMemberAccess>()
+const inFlightRefreshes = new Map<string, Promise<CachedMemberAccess>>()
+
+export function clearMemberAccessTokenCache(): void {
+  accessTokenCache.clear()
+  inFlightRefreshes.clear()
+}
+
+function refreshCacheKey(env: AppEnv, clientSecret: string, refreshToken: string): Promise<string> {
+  return sha256Base64Url(`${apiBase(env)}\0${clientSecret}\0${refreshToken}`)
+}
+
+function storeCachedAccess(key: string, entry: CachedMemberAccess, nowMs: number): void {
+  accessTokenCache.delete(key)
+  if (accessTokenCache.size >= MAX_MEMBER_ACCESS_TOKEN_CACHE_ENTRIES) {
+    for (const [candidateKey, candidate] of accessTokenCache) {
+      if (candidate.expiresAt - nowMs <= MEMBER_ACCESS_TOKEN_CACHE_MARGIN_MS) {
+        accessTokenCache.delete(candidateKey)
+      }
+    }
+  }
+  while (accessTokenCache.size >= MAX_MEMBER_ACCESS_TOKEN_CACHE_ENTRIES) {
+    const oldest = accessTokenCache.keys().next().value
+    if (oldest === undefined) break
+    accessTokenCache.delete(oldest)
+  }
+  accessTokenCache.set(key, entry)
+}
 
 const GRANT_FAILURE_NAMES = {
   'invalid-response': 'TastytradeMemberGrantInvalidResponse',
@@ -116,7 +156,7 @@ export type TastytradeCodeGrant = {
 /**
  * Redeem an authorization code for both the initial 15-minute access token and the long-lived
  * refresh token, used by the stateless `/oauth/tastytrade/token` bridge so the caller receives
- * its first `at+jwt` immediately without a second round-trip. Nothing is cached or stored here.
+ * its first `at+jwt` immediately without a second round-trip. Nothing is persisted here.
  */
 export async function exchangeTastytradeAuthorizationCodeGrant(
   env: AppEnv,
@@ -140,12 +180,15 @@ export async function exchangeTastytradeAuthorizationCodeGrant(
 
 /**
  * Best-effort RFC 7009 revocation forwarded to tastytrade when a remote MCP client revokes its
- * encrypted refresh token. Never echoes provider bodies or credential material.
+ * encrypted refresh token. Evicts any isolate-cached access token for that refresh token and
+ * never echoes provider bodies or credential material.
  */
 export async function revokeTastytradeRefreshToken(
   env: AppEnv,
   grant: { clientId: string; clientSecret: string; refreshToken: string },
 ): Promise<void> {
+  const key = await refreshCacheKey(env, grant.clientSecret, grant.refreshToken)
+  accessTokenCache.delete(key)
   try {
     const response = await fetch(`${apiBase(env)}/oauth/revoke`, {
       body: JSON.stringify({
@@ -171,17 +214,63 @@ export async function revokeTastytradeRefreshToken(
 
 /**
  * Mint a 15-minute access token from a member's refresh token and the app's client secret.
- * tastytrade does not rotate the refresh token on this grant, so nothing comes back for the
- * keyring and nothing here has to be written anywhere.
+ * Reuses a valid isolate-cached access token keyed by the SHA-256 digest of `(apiBase,
+ * clientSecret, refreshToken)` until 60 seconds before expiry, keeping remaining `expiresIn`
+ * honest while avoiding redundant `/oauth/token` calls and preserving downstream chain cache hits.
  */
 export async function refreshTastytradeMemberAccess(
   env: AppEnv,
   grant: { clientSecret: string; refreshToken: string },
 ): Promise<{ accessToken: string; expiresIn: number }> {
-  const issued = await tokenRequest(env, {
-    client_secret: grant.clientSecret,
-    grant_type: 'refresh_token',
-    refresh_token: grant.refreshToken,
-  }, AccessGrantSchema)
-  return { accessToken: issued.access_token, expiresIn: issued.expires_in }
+  const key = await refreshCacheKey(env, grant.clientSecret, grant.refreshToken)
+  const nowMs = Date.now()
+  const cached = accessTokenCache.get(key)
+  if (cached) {
+    const remainingMs = cached.expiresAt - nowMs
+    if (remainingMs > MEMBER_ACCESS_TOKEN_CACHE_MARGIN_MS) {
+      accessTokenCache.delete(key)
+      accessTokenCache.set(key, cached)
+      return {
+        accessToken: cached.accessToken,
+        expiresIn: Math.max(1, Math.floor(remainingMs / 1_000)),
+      }
+    }
+    accessTokenCache.delete(key)
+  }
+
+  const pending = inFlightRefreshes.get(key)
+  if (pending) {
+    const resolved = await pending
+    return {
+      accessToken: resolved.accessToken,
+      expiresIn: Math.max(1, Math.floor((resolved.expiresAt - Date.now()) / 1_000)),
+    }
+  }
+
+  const loading = (async (): Promise<CachedMemberAccess> => {
+    const issued = await tokenRequest(env, {
+      client_secret: grant.clientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: grant.refreshToken,
+    }, AccessGrantSchema)
+    const mintedAt = Date.now()
+    const entry: CachedMemberAccess = {
+      accessToken: issued.access_token,
+      expiresAt: mintedAt + issued.expires_in * 1_000,
+    }
+    if (issued.expires_in * 1_000 > MEMBER_ACCESS_TOKEN_CACHE_MARGIN_MS) {
+      storeCachedAccess(key, entry, mintedAt)
+    }
+    return entry
+  })()
+  inFlightRefreshes.set(key, loading)
+  try {
+    const entry = await loading
+    return {
+      accessToken: entry.accessToken,
+      expiresIn: Math.max(1, Math.round((entry.expiresAt - Date.now()) / 1_000)),
+    }
+  } finally {
+    if (inFlightRefreshes.get(key) === loading) inFlightRefreshes.delete(key)
+  }
 }

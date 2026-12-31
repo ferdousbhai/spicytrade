@@ -10,6 +10,7 @@ import {
 } from '../src/domain/catalyst'
 import {
   catalystUpsertStatements,
+  currentCatalystsForSymbols,
   persistResearchCatalysts,
   readUpcomingCatalysts,
   readUpcomingCatalystsForSymbol,
@@ -531,6 +532,20 @@ describe('a producer that looked again', () => {
 
       expect((await readUpcomingCatalystsForSymbol(env, 'INTC', NOW)).map((row) => row.date))
         .toEqual(['2026-11-05', '2026-11-06'])
+    } finally {
+      store.close()
+    }
+  })
+
+  it('pushes symbol filtering inside the window query so SQLite searches catalysts by index', async () => {
+    const store = await migrationStore()
+    try {
+      const plan = store.sqlite.prepare(
+        `EXPLAIN QUERY PLAN SELECT id FROM ${currentCatalystsForSymbols()} WHERE event_date >= ?`,
+      ).all(JSON.stringify(['NVDA']), '2026-09-21')
+      const details = plan.map((row) => String(row.detail))
+      expect(details.some((detail) => detail.includes('USING INDEX catalysts_symbol_event_date'))).toBe(true)
+      expect(details.some((detail) => detail === 'SCAN catalysts')).toBe(false)
     } finally {
       store.close()
     }

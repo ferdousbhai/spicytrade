@@ -147,12 +147,18 @@ export function catalystUpsertStatements(
  * browser, so the agent's calendar, the public read and the per-symbol cap all see one event
  * rather than spending a place on a date nobody holds.
  */
-export const CURRENT_CATALYSTS =
-  `(SELECT c.id, c.source_provider, c.symbol, c.kind, c.title, c.description, c.event_date,
+/**
+ * Filter `upcoming_catalysts` to the requested symbols inside the window subquery so SQLite uses
+ * `catalysts_symbol_event_date` instead of window-scanning the entire table. Because `symbol` is
+ * part of `PARTITION BY`, pushing the symbol filter inside preserves `latest_sighting` identically.
+ */
+export function currentCatalystsForSymbols(symbolParam = '?'): string {
+  return `(SELECT c.id, c.source_provider, c.symbol, c.kind, c.title, c.description, c.event_date,
         c.timing, c.confidence, c.source_label, c.source_url, c.updated_at
       FROM (
         SELECT *, max(last_seen_at) OVER (PARTITION BY source_provider, symbol, kind) AS latest_sighting
           FROM upcoming_catalysts
+         WHERE symbol IN (SELECT value FROM json_each(${symbolParam}))
       ) c
      WHERE (c.last_seen_at = c.latest_sighting
         OR NOT EXISTS (
@@ -165,6 +171,7 @@ export const CURRENT_CATALYSTS =
              AND confirmed.confidence = 'confirmed'
              AND abs(julianday(confirmed.event_date) - julianday(c.event_date)) <= ${EARNINGS_SAME_REPORT_DAYS}
         )))`
+}
 
 /*
  * Every producer's upcoming rows, nearest first, for at most `MAX_CATALYSTS_PER_SYMBOL` events
@@ -193,8 +200,8 @@ const UPCOMING_CATALYSTS_QUERY =
      FROM (
        SELECT ${CATALYST_COLUMNS},
            ${EVENT_RANK} AS nearest
-         FROM ${CURRENT_CATALYSTS}
-         WHERE event_date >= ? AND symbol IN (SELECT value FROM json_each(?))
+         FROM ${currentCatalystsForSymbols()}
+         WHERE event_date >= ?
      )
      WHERE nearest <= ?
      ORDER BY date ASC, symbol ASC, id ASC`
@@ -215,7 +222,7 @@ export async function readUpcomingCatalysts(
   const normalized = [...new Set(symbols.map((symbol) => EquitySymbolSchema.parse(symbol)))]
   if (!normalized.length) return []
   const result = await env.DB.prepare(UPCOMING_CATALYSTS_QUERY)
-    .bind(marketDate(now), JSON.stringify(normalized), MAX_CATALYSTS_PER_SYMBOL).all()
+    .bind(JSON.stringify(normalized), marketDate(now), MAX_CATALYSTS_PER_SYMBOL).all()
   return CatalystSchema.array().parse(result.results ?? [])
 }
 

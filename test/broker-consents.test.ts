@@ -24,6 +24,11 @@ import {
 import { base64Url, sha256Base64Url } from '../src/server/digest'
 import { type AppEnv } from '../src/server/env'
 import { issueMcpToken } from '../src/server/mcp-tokens'
+import {
+  clearMemberAccessTokenCache,
+  MEMBER_ACCESS_TOKEN_CACHE_MARGIN_MS,
+  revokeTastytradeRefreshToken,
+} from '../src/server/tastytrade-member-grant'
 import { migrationStore, seedMember, type SqliteD1Store } from './sqlite-d1'
 
 const BASE_URL = 'https://spicy.trade'
@@ -44,6 +49,7 @@ let tastytradeAnswer: () => Response
 let logged: unknown[][]
 
 beforeEach(async () => {
+  clearMemberAccessTokenCache()
   store = await migrationStore()
   seedMember(store, 'member-a')
   seedMember(store, 'member-b')
@@ -76,6 +82,8 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
+  clearMemberAccessTokenCache()
   store.close()
 })
 
@@ -392,10 +400,48 @@ describe('tastytrade connect: token', () => {
       url: `${TASTYTRADE}/oauth/token`,
     }])
     expect(marketSecret.get).not.toHaveBeenCalled()
-    // Not cached: a second call is a second mint.
+    // Reused in isolate memory per SHA-256(refreshToken) until 60s before expiry, isolated across refresh tokens.
     await mint({ refreshToken: MEMBER_REFRESH_TOKEN })
+    expect(tokenCalls).toHaveLength(1)
+    await mint({ refreshToken: 'other-member-refresh-token' })
     expect(tokenCalls).toHaveLength(2)
     expect(pendingRows()).toEqual([])
+  })
+
+  it('expires cached member access tokens 60s before expiry and evicts immediately on revoke', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    let mints = 0
+    tastytradeAnswer = () => {
+      if (tokenCalls.at(-1)?.url.endsWith('/oauth/revoke')) return new Response(null, { status: 200 })
+      mints += 1
+      return Response.json({ access_token: `token-${mints}`, expires_in: 900 })
+    }
+
+    const first = await mint({ refreshToken: MEMBER_REFRESH_TOKEN })
+    expect(await first.json()).toEqual({ accessToken: 'token-1', expiresIn: 900 })
+    expect(tokenCalls).toHaveLength(1)
+
+    vi.advanceTimersByTime(120_000)
+    const cached = await mint({ refreshToken: MEMBER_REFRESH_TOKEN })
+    expect(await cached.json()).toEqual({ accessToken: 'token-1', expiresIn: 780 })
+    expect(tokenCalls).toHaveLength(1)
+
+    // Reaching the 60s expiry safety margin triggers a fresh mint.
+    vi.advanceTimersByTime(900_000 - 120_000 - MEMBER_ACCESS_TOKEN_CACHE_MARGIN_MS)
+    const renewed = await mint({ refreshToken: MEMBER_REFRESH_TOKEN })
+    expect(await renewed.json()).toEqual({ accessToken: 'token-2', expiresIn: 900 })
+    expect(tokenCalls).toHaveLength(2)
+
+    // Revoking the refresh token evicts the isolate cache entry immediately.
+    await revokeTastytradeRefreshToken(env, {
+      clientId: 'spice-app-client-id',
+      clientSecret: APP_SECRET,
+      refreshToken: MEMBER_REFRESH_TOKEN,
+    })
+    const afterRevoke = await mint({ refreshToken: MEMBER_REFRESH_TOKEN })
+    expect(await afterRevoke.json()).toEqual({ accessToken: 'token-3', expiresIn: 900 })
+    expect(tokenCalls.filter((call) => call.url.endsWith('/oauth/token'))).toHaveLength(3)
   })
 
   it('refuses an absent or non-minted bearer before spending the app secret', async () => {

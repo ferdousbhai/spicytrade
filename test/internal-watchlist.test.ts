@@ -423,4 +423,13 @@ describe('delisted names', () => {
     // Still on the maintained list -- excluded from readers, not deleted from the record.
     expect((await readInternalWatchlist(env)).map((item) => item.symbol)).toContain('ATVI')
   })
+
+  it('ranks watchlist items via primary-key lookups without scanning internal_watchlist_seed_entries', () => {
+    const plan = store.sqlite
+      .prepare(`EXPLAIN QUERY PLAN ${RANKED_ITEMS_CTE} SELECT symbol FROM ranked ORDER BY ${RANK_ORDER} LIMIT ?`)
+      .all(MAX_WATCHLIST_SYMBOLS)
+    const details = plan.map((row) => String(row.detail))
+    expect(details.some((detail) => detail.includes('internal_watchlist_seed_entries'))).toBe(false)
+    expect(details.some((detail) => detail.includes('internal_watchlist_seed_ranks'))).toBe(true)
+  })
 })

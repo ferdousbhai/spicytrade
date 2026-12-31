@@ -29,12 +29,12 @@ export class MarketFeed extends DurableObject<AppEnv> {
     return this.core.webSocketMessage(socket, message)
   }
 
-  override webSocketClose(): Promise<void> {
-    return this.core.webSocketClose()
+  override webSocketClose(socket: WebSocket): Promise<void> {
+    return this.core.webSocketClose(socket)
   }
 
-  override webSocketError(): Promise<void> {
-    return this.core.webSocketError()
+  override webSocketError(socket: WebSocket): Promise<void> {
+    return this.core.webSocketError(socket)
   }
 
   override alarm(): Promise<void> {

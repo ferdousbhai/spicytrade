@@ -50,6 +50,7 @@ import {
   tastytradeRowsByRequestedSymbol,
 } from './tastytrade-market-normalization'
 import { defineSeam, type SeamValue } from './seam'
+import { clearOptionChainCache } from './option-chain-cache'
 import { searchInstrumentCatalog } from './symbol-search'
 import { loadStoredPublicMarketUniverse } from './public-market-universe'
 import { readLatestDailyBrief } from './daily-brief-store'
@@ -686,6 +687,12 @@ export type BrokerApi = SeamValue<typeof brokerApiSeam>
 
 export const brokerApi = brokerApiSeam.current
 
-export const setBrokerApi = brokerApiSeam.set
+export function setBrokerApi(next: BrokerApi): void {
+  clearOptionChainCache()
+  brokerApiSeam.set(next)
+}
 
-export const resetBrokerApi = brokerApiSeam.reset
+export function resetBrokerApi(): void {
+  clearOptionChainCache()
+  brokerApiSeam.reset()
+}

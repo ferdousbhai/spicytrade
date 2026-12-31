@@ -13,24 +13,30 @@ const TestMutationLeaseSchema = z.object({ expiresAt: z.number(), token: z.strin
 
 class MemoryStorage implements BrokerGateStorage {
   readonly values = new Map<string, BrokerGateStoredValue>()
+  readonly getCalls: string[] = []
+  readonly putCalls: string[] = []
 
   async delete(key: string): Promise<boolean> {
     return this.values.delete(key)
   }
 
   async get(key: string): Promise<BrokerGateStoredValue | undefined> {
+    this.getCalls.push(key)
     return this.values.get(key)
   }
 
   async put(key: string, value: BrokerGateStoredValue): Promise<void> {
+    this.putCalls.push(key)
     this.values.set(key, value)
   }
 }
 
 class ControlledScheduler implements BrokerGateScheduler {
+  readonly delays: number[] = []
   readonly waits: Array<() => void> = []
 
-  wait(): Promise<void> {
+  wait(delay: number): Promise<void> {
+    this.delays.push(delay)
     return new Promise((resolve) => this.waits.push(resolve))
   }
 
@@ -43,16 +49,36 @@ function context(storage: BrokerGateStorage): BrokerGateContext {
   return { storage, waitUntil: vi.fn() }
 }
 
-describe('BrokerGate durable mutation lease', () => {
+describe('BrokerGate permit pacing and durable mutation lease', () => {
+  it('spaces REST permits by 500ms in memory without writing to Durable Object storage', async () => {
+    const storage = new MemoryStorage()
+    const scheduler = new ControlledScheduler()
+    const now = 10_000
+    const core = new BrokerGateCore(context(storage), scheduler, () => now)
+
+    const first = core.acquire()
+    const second = core.acquire()
+    const third = core.acquire()
+
+    await first
+    expect(scheduler.delays).toEqual([500, 1_000])
+    expect(storage.getCalls).toEqual([])
+    expect(storage.putCalls).toEqual([])
+
+    scheduler.releaseNext()
+    await second
+    scheduler.releaseNext()
+    await third
+    expect(storage.putCalls).toEqual([])
+  })
+
   it('preserves serialization when the object is evicted between acquire and release RPCs', async () => {
     const storage = new MemoryStorage()
     const scheduler = new ControlledScheduler()
     const firstInstance = new BrokerGateCore(context(storage), scheduler)
-    await firstInstance.initialize()
     const firstToken = await firstInstance.acquireMutation()
 
     const coldInstance = new BrokerGateCore(context(storage), scheduler)
-    await coldInstance.initialize()
     let secondToken: string | undefined
     const secondAcquire = coldInstance.acquireMutation().then((token) => { secondToken = token })
     await vi.waitFor(() => expect(scheduler.waits).toHaveLength(1))
@@ -71,7 +97,6 @@ describe('BrokerGate durable mutation lease', () => {
     const storage = new MemoryStorage()
     let now = 1_000
     const core = new BrokerGateCore(context(storage), new ControlledScheduler(), () => now)
-    await core.initialize()
     const token = await core.acquireMutation()
     const original = TestMutationLeaseSchema.parse(storage.values.get('active-mutation-lease'))
 

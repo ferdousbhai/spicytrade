@@ -12,6 +12,7 @@ import {
   serveMemberStream,
   startWebConnection,
 } from '../src/server/tastytrade-web-connection'
+import { clearMemberAccessTokenCache } from '../src/server/tastytrade-member-grant'
 import { resetBrokerApi, setBrokerApi } from '../src/server/tastytrade'
 import { stubBroker } from './broker-stub'
 import { memberQuotesFixture } from './fixtures/market'
@@ -58,6 +59,7 @@ let answer: (path: string, body: Record<string, string>) => Response
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clearMemberAccessTokenCache()
   resetBrokerApi()
   setBrokerApi(broker)
   broker.loadMemberQuotes.mockResolvedValue(memberQuotesFixture().slice(0, 1))

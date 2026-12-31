@@ -101,7 +101,7 @@ function downstream(symbols: string[], seenAt = Date.now()): FeedControlSocket {
   let attachment: JsonValue = { seenAt, symbols }
   return {
     close: vi.fn(),
-    deserializeAttachment: () => attachment,
+    deserializeAttachment: vi.fn(() => attachment),
     send: vi.fn(),
     serializeAttachment: vi.fn((next: JsonValue) => { attachment = next }),
   }
@@ -792,6 +792,55 @@ describe('MarketFeedCore', () => {
     expect(vi.mocked(client.send).mock.calls.every(([frame]) => (
       JsonObjectSchema.parse(JSON.parse(frame)).type !== 'market'
     ))).toBe(true)
+    expect(socket.readyState).toBe(FakeUpstreamWebSocket.CLOSED)
+  })
+
+  it('caches per-socket subscribed symbols in memory after hibernation wake and updates on resubscribe and close', async () => {
+    const client = downstream(['SPY'])
+    const context = new FakeContext([client])
+    const feed = new MarketFeedCore(context, quoteToken)
+    const socket = await openConfiguredUpstream(context)
+
+    // Hydrated once from the hibernated attachment; broadcasting repeated ticks does not re-deserialize.
+    expect(client.deserializeAttachment).toHaveBeenCalledTimes(1)
+    for (let seq = 1; seq <= 3; seq += 1) {
+      socket.message({
+        type: 'FEED_DATA',
+        channel: 3,
+        data: ['Trade', ['SPY', 1_786_629_600_000 + seq, 1_786_629_600_000 + seq, null, seq, 'Q',
+          1, 'Up', false, 700 + seq, 1, 10, 1_000, 700_000]],
+      })
+      await context.drain()
+    }
+    expect(client.deserializeAttachment).toHaveBeenCalledTimes(1)
+    const spyTicks = vi.mocked(client.send).mock.calls
+      .map(([frame]) => JsonObjectSchema.parse(JSON.parse(frame)))
+      .filter((frame) => frame.type === 'market' && frame.symbol === 'SPY')
+    expect(spyTicks).toHaveLength(3)
+
+    // Resubscribing to NVDA updates the cached symbol set immediately without deserializing again.
+    await feed.webSocketMessage(client, JSON.stringify({ type: 'subscribe', symbols: ['NVDA'] }))
+    expect(client.deserializeAttachment).toHaveBeenCalledTimes(1)
+    socket.message({
+      type: 'FEED_DATA',
+      channel: 3,
+      data: ['Trade', [
+        'SPY', 1_786_629_600_100, 1_786_629_600_100, null, 4, 'Q', 1, 'Up', false, 705, 1, 10, 1_000, 700_000,
+        'NVDA', 1_786_629_600_100, 1_786_629_600_100, null, 5, 'Q', 1, 'Up', false, 150, 2, 10, 1_000, 150_000,
+      ]],
+    })
+    await context.drain()
+    expect(client.deserializeAttachment).toHaveBeenCalledTimes(1)
+    const afterResubscribe = vi.mocked(client.send).mock.calls
+      .map(([frame]) => JsonObjectSchema.parse(JSON.parse(frame)))
+      .filter((frame) => frame.type === 'market')
+    expect(afterResubscribe.filter((frame) => frame.symbol === 'SPY')).toHaveLength(3)
+    expect(afterResubscribe.filter((frame) => frame.symbol === 'NVDA')).toHaveLength(1)
+
+    // Closing clears cached socket state and stops upstream once no subscribers remain.
+    context.clients.length = 0
+    await feed.webSocketClose(client)
+    await context.drain()
     expect(socket.readyState).toBe(FakeUpstreamWebSocket.CLOSED)
   })
 })

@@ -110,6 +110,63 @@ describe('instrument catalog fallback search', () => {
     await expect(searchInstrumentCatalog(env, 'HUH')).resolves.toEqual([])
     store.close()
   })
+
+  it('answers exact and full prefix matches from the symbol primary key without running a %LIKE% scan', async () => {
+    const store = await migrationStore()
+    try {
+      await seedCatalog({ DB: store.database }, [
+        { description: 'Bloom Energy Corporation', symbol: 'BE' },
+        { description: 'Beam Therapeutics', symbol: 'BEAM' },
+        { description: 'Beacon Roofing Supply', symbol: 'BECN' },
+        { description: 'KE Holdings Inc.', symbol: 'BEKE' },
+        { description: 'Bel Fuse Inc.', symbol: 'BELFA' },
+        { description: 'Berkeley Lights Inc.', symbol: 'BLI' },
+      ])
+
+      const executedSql: string[] = []
+      const prepare = store.database.prepare.bind(store.database)
+      const database = Object.assign(store.database, {
+        prepare: (query: string) => {
+          executedSql.push(query)
+          return prepare(query)
+        },
+      })
+
+      // limit = 1 exact match stops on a single primary-key lookup (no %LIKE% scan).
+      await expect(searchInstrumentCatalog({ DB: database }, 'be', 1)).resolves.toEqual([
+        { name: 'Bloom Energy Corporation', symbol: 'BE' },
+      ])
+      expect(executedSql).toHaveLength(1)
+      expect(executedSql[0]).not.toContain('LIKE')
+
+      // Five prefix matches fill limit = 5 directly from the symbol primary-key range scan.
+      executedSql.length = 0
+      await expect(searchInstrumentCatalog({ DB: database }, 'be', 5)).resolves.toEqual([
+        { name: 'Bloom Energy Corporation', symbol: 'BE' },
+        { name: 'Beam Therapeutics', symbol: 'BEAM' },
+        { name: 'Beacon Roofing Supply', symbol: 'BECN' },
+        { name: 'KE Holdings Inc.', symbol: 'BEKE' },
+        { name: 'Bel Fuse Inc.', symbol: 'BELFA' },
+      ])
+      expect(executedSql).toHaveLength(1)
+      expect(executedSql[0]).not.toContain('LIKE')
+
+      // Fewer prefix matches than limit still appends non-duplicate company-name matches after them.
+      await expect(searchInstrumentCatalog({ DB: database }, 'berk', 5)).resolves.toEqual([
+        { name: 'Berkeley Lights Inc.', symbol: 'BLI' },
+      ])
+
+      // Verify SQLite uses the symbol PRIMARY KEY index (not the full resolved_description index) for prefix range lookups.
+      const plan = store.sqlite.prepare(
+        `EXPLAIN QUERY PLAN SELECT symbol, description, short_description
+         FROM instrument_catalog
+         WHERE symbol >= ?1 AND symbol < ?2 AND +resolution_status = 'resolved' AND coalesce(active, 1) = 1`,
+      ).all('BE', 'BF')
+      expect(plan.map((row) => String(row.detail)).join(' ')).toContain('USING INDEX sqlite_autoindex_instrument_catalog_1')
+    } finally {
+      store.close()
+    }
+  })
 })
 
 describe('public symbol lookup', () => {

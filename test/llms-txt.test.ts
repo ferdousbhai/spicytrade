@@ -42,4 +42,19 @@ describe('llms.txt', () => {
     expect(full).toContain('read_market')
     expect(full.match(/^# /gm)).toHaveLength(1)
   })
+
+  it('serves /llms.txt, /llms-full.txt, and /connect/guide with 1-hour public cache headers', async () => {
+    const [llmsRoute, llmsFullRoute, guideRoute] = await Promise.all([
+      import('../src/routes/llms[.]txt'),
+      import('../src/routes/llms-full[.]txt'),
+      import('../src/routes/connect.guide'),
+    ])
+    for (const mod of [llmsRoute, llmsFullRoute, guideRoute]) {
+      // SAFETY: Route.options.server.handlers.GET is declared on each static markdown file route.
+      const handlers = mod.Route.options.server?.handlers as { GET: () => Response }
+      const response = handlers.GET()
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Cache-Control')).toBe('public, max-age=3600')
+    }
+  })
 })

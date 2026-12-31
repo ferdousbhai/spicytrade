@@ -232,6 +232,7 @@ describe('robots.txt', () => {
     const handlers = Route.options.server?.handlers as { GET: () => Response }
     const response = handlers.GET()
     expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=3600')
     const body = await response.text()
     expect(body).toContain('Disallow: /api/')
     expect(body).toContain('Disallow: /authorize')

@@ -6,7 +6,7 @@ export const Route = createFileRoute('/connect/guide')({
   server: {
     handlers: {
       GET: () => new Response(connectGuide(), {
-        headers: { 'Cache-Control': 'no-cache', 'Content-Type': 'text/markdown; charset=utf-8' },
+        headers: { 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/markdown; charset=utf-8' },
       }),
     },
   },
