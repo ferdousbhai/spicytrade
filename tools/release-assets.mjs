@@ -99,7 +99,6 @@ async function downloadAsset(name) {
 
 async function readLiveManifest(source) {
   const response = await fetch(`${SITE}/${MANIFEST}?release=${Date.now()}`)
-  if (response.status === 404) return null
   if (!response.ok) throw new Error(`${MANIFEST} answered ${response.status}.`)
   const { files } = await response.json()
   const unlisted = [...referencedAssets(source)].filter((name) => !(name in files))
@@ -166,15 +165,11 @@ async function main() {
   const live = readLiveVersion()
   const source = live.modules.map((module) => Buffer.from(module.content_base64, 'base64').toString('utf8')).join('\n')
   const liveFiles = await readLiveManifest(source)
-  const files = planAssets(liveFiles ?? {}, currentNames, new Date())
+  const files = planAssets(liveFiles, currentNames, new Date())
   const retained = Object.keys(files).filter((name) => files[name] !== null)
   await Promise.all(retained.map(async (name) => writeFileSync(join(assets, name), await downloadAsset(name))))
   writeFileSync(join(OUTPUT, 'assets', MANIFEST), JSON.stringify({ files }))
   process.stdout.write(`Assets: ${currentNames.length} current, ${retained.length} retained.\n`)
-  if (liveFiles === null) {
-    process.stdout.write(`Assets: the live version has no ${MANIFEST}; this release starts it.\n`)
-    return
-  }
   const added = currentNames.filter((name) => !(name in liveFiles))
   if (added.length === 0) return
   deployLiveCode(live)
