@@ -26,7 +26,7 @@ import { RecommendationCard } from './brief-card'
 import { BriefHeadlines } from './brief-headlines'
 import { BriefReviewed } from './brief-review'
 import { BriefWatching } from './brief-watching'
-import { Disclaimer } from './disclaimer'
+import { DdNotice, Disclaimer } from './disclaimer'
 import { formatCalendarDay, nyDateTime, nyTime } from './ny-time'
 import { ThesisMarkdown } from './thesis-markdown'
 
@@ -97,10 +97,10 @@ function ActiveThesisCard({
       </div>
 
       {(score || thesis.entryPrice != null || ticker?.price !== undefined) && (
-        <div className="thesis-score-strip" aria-label={`${thesis.symbol} scoreboard`}>
+        <div className="thesis-score-strip" aria-label={`${thesis.symbol} underlying benchmark`}>
           {thesis.entryPrice != null && (
             <span className="thesis-score-metric">
-              <em>Entry</em>
+              <em>Spot at pub</em>
               <strong>{formatMarketPrice(thesis.entryPrice)}</strong>
             </span>
           )}
@@ -112,7 +112,7 @@ function ActiveThesisCard({
           )}
           {score && (
             <span className="thesis-score-metric">
-              <em>Move to <time dateTime={score.asOf}>{formatCalendarDay(score.asOf)}</time></em>
+              <em>Spot move to <time dateTime={score.asOf}>{formatCalendarDay(score.asOf)}</time></em>
               <strong data-tone={thesisTone(thesis)}>{signedPercent(score.movePercent)}</strong>
             </span>
           )}
@@ -267,6 +267,7 @@ function TrackRecordSection({ closed }: { closed: readonly ThesisWithUpdates[] }
         <h2 id="dd-track-record-title">Track record</h2>
         <span className="brief-count-pill">{closed.length}</span>
       </div>
+      <p className="public-page-meta">Underlying spot move since publication; not option contract fills.</p>
       <ol className="track-record-list">
         {closed.map((thesis) => {
           const { score } = thesis
@@ -351,7 +352,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
 
   const decisionBySymbol = new Map<string, string>()
   if (useDurableHub) {
-    for (const thesis of activeTheses) decisionBySymbol.set(thesis.symbol, 'Play')
+    for (const thesis of activeTheses) decisionBySymbol.set(thesis.symbol, 'Thesis')
     for (const watch of persistentWatching) {
       if (!decisionBySymbol.has(watch.symbol)) decisionBySymbol.set(watch.symbol, 'Watch')
     }
@@ -359,7 +360,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
       if (!decisionBySymbol.has(rev.symbol)) decisionBySymbol.set(rev.symbol, rev.decision === 'hold' ? 'Held' : 'Pass')
     }
   } else if (latest) {
-    for (const rec of latest.recommendations) decisionBySymbol.set(rec.symbol, 'Play')
+    for (const rec of latest.recommendations) decisionBySymbol.set(rec.symbol, 'Thesis')
     for (const watch of latest.watching ?? []) {
       if (!decisionBySymbol.has(watch.symbol)) decisionBySymbol.set(watch.symbol, 'Watch')
     }
@@ -403,7 +404,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
           </h1>
           <div className="brief-status-pills">
             <span className="brief-stat-pill" data-active={playCount > 0 ? 'true' : undefined}>
-              {playCount} {useDurableHub ? 'active' : (playCount === 1 ? 'play' : 'plays')}
+              {playCount} {useDurableHub ? 'active' : (playCount === 1 ? 'thesis' : 'theses')}
             </span>
             {watchingCount > 0 && (
               <span className="brief-stat-pill" data-active="watch">
@@ -435,6 +436,7 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
           )}
           <a href={BRIEF_ARCHIVE_PATH}>Archive</a>
         </p>
+        <DdNotice />
       </header>
       <div className="brief-main">
         {useDurableHub ? (
@@ -476,10 +478,10 @@ export function BriefScreen({ latest, listed, onSymbol, theses, tickers }: {
           </>
         ) : (
           <>
-            <section aria-label="Plays" className="brief-trades" data-empty={latest!.recommendations.length === 0 ? 'true' : undefined}>
+            <section aria-label="Theses" className="brief-trades" data-empty={latest!.recommendations.length === 0 ? 'true' : undefined}>
               {latest!.recommendations.length === 0 && (
                 <div className="brief-no-trades">
-                  <h2>No active plays</h2>
+                  <h2>No active theses</h2>
                   <p>
                     {watchingCount > 0
                       ? `${watchingCount} asymmetric ${watchingCount === 1 ? 'setup' : 'setups'} on watch below.`

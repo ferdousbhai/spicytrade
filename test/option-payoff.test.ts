@@ -63,8 +63,9 @@ describe('defined-risk option payoff math', () => {
 
     const defaults = defaultStructureInputs(124.5, 'call_spread', 12)
     expect(defaults.shortStrike).toBeGreaterThan(defaults.longStrike)
-    expect(agentEvaluationPrompt('NVDA', 'call_spread', 125, 140))
-      .toContain('preview_order')
+    const evalPrompt = agentEvaluationPrompt('NVDA', 'call_spread', 125, 140)
+    expect(evalPrompt).toContain('compare breakeven, max loss, liquidity')
+    expect(evalPrompt).not.toContain('preview_order')
 
     const leaps = defaultStructureInputs(100, 'leaps_call', 10)
     expect(leaps.longStrike).toBe(110)

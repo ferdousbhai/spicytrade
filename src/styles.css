@@ -958,6 +958,7 @@ body::after {
   justify-content: space-between;
   gap: 10px 20px;
 }
+.brief-cover .dd-notice { flex-basis: 100%; margin: 0; }
 .brief-cover-main { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .brief-date { font-size: 22px; font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
 .brief-status-pills { display: flex; flex-wrap: wrap; gap: 6px; }

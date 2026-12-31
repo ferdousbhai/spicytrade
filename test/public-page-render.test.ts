@@ -94,7 +94,8 @@ describe('symbol page', () => {
     expect(text).toContain('IV percentile81')
     expect(text).toContain('Price$191.68')
     expect(text).toContain('Payoff calculator')
-    expect(text).toContain('preview_order')
+    expect(text).toContain('compare breakeven, max loss, liquidity')
+    expect(text).not.toContain('preview_order')
   })
 
   it('keeps provider and model text as text, never markup', async () => {
@@ -203,9 +204,10 @@ describe('thesis page', () => {
   it('scores the call in percentages with entry and Yahoo close prices when present', async () => {
     const container = await renderPage(createElement(ThesisPage, { page }))
     const scoreboard = container.querySelector('.thesis-scoreboard')
-    expect(scoreboard?.textContent).toBe('Move to Aug 13, 2026−4.2%vs SPY+5.1%')
+    expect(scoreboard?.textContent).toBe('Spot move to Aug 13, 2026−4.2%vs SPY+5.1%')
     // A fall is a bearish call working.
     expect(scoreboard?.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up')
+    expect(container.textContent).toContain('Impersonal market commentary for all readers')
 
     const priced = await renderPage(createElement(ThesisPage, {
       page: {
@@ -214,7 +216,7 @@ describe('thesis page', () => {
         ticker: { name: 'NVIDIA', price: 190.16, priceAsOf: '2026-08-12', priceSource: 'yahoo-eod', symbol: 'NVDA' },
       },
     }))
-    expect(priced.querySelector('.thesis-scoreboard')?.textContent).toContain('Entry$198.50')
+    expect(priced.querySelector('.thesis-scoreboard')?.textContent).toContain('Spot at pub$198.50')
     expect(priced.querySelector('.thesis-scoreboard')?.textContent).toContain('Close Aug 12, 2026$190.16')
     expect(priced.textContent).toContain('Payoff calculator')
   })

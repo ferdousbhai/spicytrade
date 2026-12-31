@@ -23,7 +23,7 @@ import {
 } from '../domain/thesis'
 import { useMemberQuote } from '../data/member-quotes'
 import { AgentDdKit } from './agent-dd-kit'
-import { Disclaimer } from './disclaimer'
+import { DdNotice, Disclaimer } from './disclaimer'
 import { EvidenceLocker } from './evidence-locker'
 import { ArrowUpRight } from './icons'
 import { formatCalendarDay } from './ny-time'
@@ -150,7 +150,7 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
     ? (ticker.price ?? latestUpdatePrice)
     : (thesis.exitPrice ?? latestUpdatePrice ?? undefined)
   const referenceLabel = thesis.status !== 'active'
-    ? 'Exit'
+    ? 'Spot at close'
     : ticker.updatedAt !== undefined
       ? 'Now'
       : ticker.priceAsOf
@@ -182,10 +182,10 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
           </span>
         )}
       </div>
-      <div className="thesis-scoreboard" aria-label="Thesis performance scoreboard">
+      <div className="thesis-scoreboard" aria-label="Underlying benchmark scoreboard">
         {thesis.entryPrice != null && (
           <div className="thesis-score-cell">
-            <span>Entry</span>
+            <span>Spot at pub</span>
             <strong>{formatMarketPrice(thesis.entryPrice)}</strong>
           </div>
         )}
@@ -197,7 +197,7 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
         )}
         {score && (
           <div className="thesis-score-cell">
-            <span>Move to <time dateTime={score.asOf}>{formatCalendarDay(score.asOf)}</time></span>
+            <span>Spot move to <time dateTime={score.asOf}>{formatCalendarDay(score.asOf)}</time></span>
             <strong data-tone={thesisTone(thesis)}>{signedPercent(score.movePercent)}</strong>
           </div>
         )}
@@ -246,6 +246,8 @@ export function ThesisPage({ page }: { page: ThesisPageData }) {
           </Link>
         )}
       </nav>
+
+      <DdNotice />
 
       <div className="symbol-studio-grid">
         <div className="symbol-studio-main">

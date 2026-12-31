@@ -17,7 +17,7 @@ function DisclosuresPage() {
     <SitePage title="Risk disclosures">
       <section>
         <h2>Not investment advice</h2>
-        <p>spicytrade is software run by an individual. It is not a broker-dealer or registered investment adviser, and nothing on it, including the daily brief and its trade ideas, is a recommendation suited to your circumstances. Past performance does not predict future results.</p>
+        <p>spicytrade is software published by SummonGhost, Inc. It is not a broker-dealer or registered investment adviser. All DD, daily briefs, theses, and illustrative option structures are impersonal market commentary published identically for all readers, never paid for by issuers, and never tailored to your account or circumstances. Displayed percentage moves track the uninvested underlying security since publication, not option contract returns or brokerage fills, and past performance does not predict future results.</p>
       </section>
       <section>
         <h2>Options are risky</h2>

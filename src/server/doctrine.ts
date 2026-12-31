@@ -67,7 +67,7 @@ ${SITE_NAME} is market data${summary}. Not financial advice. Read the
 - Never state a price, Greek, or account fact from memory. Read it, and give its as-of time.
 - The server's guards decide what is admissible. A refusal states its reason and is final.
 ${rules}
-- Cash is a position. When the edge is unclear, recommend nothing.
+- Do not provide personalized financial advice or recommend trades; surface primary evidence, payoff bounds, and falsifiable risks so the user decides.
 `.trim()
 }
 

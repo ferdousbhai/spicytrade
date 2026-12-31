@@ -22,7 +22,7 @@ function TermsPage() {
       </section>
       <section>
         <h2>2. Acceptable use</h2>
-        <p>Use spicytrade only lawfully and only through accounts you are authorized to use. You are responsible for your sign-in methods, agent tokens, brokerage credentials, and devices. Do not probe, bypass, overload, or interfere with spicytrade or another user’s data.</p>
+        <p>Use spicytrade only lawfully and only through accounts you are authorized to use. You are responsible for your sign-in methods, agent tokens, brokerage credentials, and devices. Do not submit paid issuer promotions or undisclosed touting, and do not probe, bypass, overload, or interfere with spicytrade or another user’s data.</p>
       </section>
       <section>
         <h2>3. No advice; your trades are yours</h2>

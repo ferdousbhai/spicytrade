@@ -30,7 +30,7 @@ describe('the DD screen', () => {
     expect(html).toContain('[x](javascript:alert(1))')
   })
 
-  it('puts plays before headlines, and shows a headline as its title, snippet and host', () => {
+  it('puts theses before headlines, and shows a headline as its title, snippet and host', () => {
     const html = render({
       ...dailyBriefFixture,
       links: [
@@ -38,7 +38,8 @@ describe('the DD screen', () => {
         { url: 'https://www.bloomberg.com/news/x' },
       ],
     })
-    expect(html.indexOf('aria-label="Plays"')).toBeLessThan(html.indexOf('Headlines'))
+    expect(html.indexOf('aria-label="Theses"')).toBeLessThan(html.indexOf('Headlines'))
+    expect(html).toContain('Impersonal market commentary for all readers')
     expect(html).not.toContain('Reading')
     expect(html).toContain('Capex &lt;b&gt;holds&lt;/b&gt;')
     expect(html).toContain('Hyperscalers keep spending.')
@@ -74,8 +75,8 @@ describe('the DD screen', () => {
         },
       ],
     })
-    expect(html).toContain('No active plays')
-    expect(html.indexOf('No active plays')).toBeLessThan(html.indexOf('Watching'))
+    expect(html).toContain('No active theses')
+    expect(html.indexOf('No active theses')).toBeLessThan(html.indexOf('Watching'))
     expect(html.indexOf('Watching')).toBeLessThan(html.indexOf('Held &amp; passed'))
     expect(html.indexOf('Held &amp; passed')).toBeLessThan(html.indexOf('Headlines'))
     expect(html).toContain('Enter 2027 calls under $22 &lt;script&gt;x&lt;/script&gt;.')
@@ -224,7 +225,7 @@ describe('the DD screen', () => {
     }))
     expect(html).toContain('$150.34')
     expect(html).toContain('−2.5%')
-    expect(html).toContain('<span class="brief-ticker-muted">Play</span>')
+    expect(html).toContain('<span class="brief-ticker-muted">Thesis</span>')
     expect(html).not.toContain('<span class="brief-ticker-iv unavailable">—</span>')
   })
 })
