@@ -18,14 +18,15 @@ describe('PricingScreen', () => {
 
     const { container } = render(createElement(PricingScreen, { signedIn: false }))
     expect(container.textContent).toContain('$0')
-    expect(container.textContent).toContain('$10')
+    expect(container.textContent).toContain('$99')
+    expect(container.textContent).toContain('/ year')
     expect(container.textContent).toContain('14-day free trial')
     expect(screen.getByRole('button', { name: /Continue with Google/ })).toBeTruthy()
     expect(fetchSpy).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('radio', { name: /Yearly/ }))
-    expect(container.textContent).toContain('$99')
-    expect(container.textContent).toContain('/ year')
+    fireEvent.click(screen.getByRole('radio', { name: /Monthly/ }))
+    expect(container.textContent).toContain('$10')
+    expect(container.textContent).toContain('/ month')
   })
 
   it('starts a 14-day free trial checkout for an eligible Free member', async () => {
@@ -52,7 +53,6 @@ describe('PricingScreen', () => {
 
     render(createElement(PricingScreen, { onNavigate: navigate, signedIn: true }))
     const cta = await screen.findByRole('button', { name: 'Start 14-day free trial' })
-    fireEvent.click(screen.getByRole('radio', { name: /Yearly/ }))
     fireEvent.click(cta)
 
     await waitFor(() => {

@@ -112,7 +112,7 @@ export function PricingScreen({
   onNavigate?: (url: string) => void
   signedIn: boolean
 }) {
-  const [interval, setInterval] = useState<BillingInterval>('month')
+  const [interval, setInterval] = useState<BillingInterval>('year')
   const [pending, setPending] = useState<'checkout' | 'portal'>()
   const [actionError, setActionError] = useState<string>()
   const { loadError, loading, status } = useBillingStatus(signedIn)

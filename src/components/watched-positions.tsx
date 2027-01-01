@@ -122,9 +122,10 @@ function AddPosition({ onSaved }: { onSaved: (watched: Watched) => void }) {
   )
 }
 
-/** What the member saved here or through their agent. Hidden from a member who can add nothing and saved nothing. */
+/** What the member saved here or through their agent, or a single upgrade prompt on Free. */
 export function WatchedPositions() {
   const [{ canWatch, positions }, setWatched] = useState<Watched>({ canWatch: false, positions: [] })
+  const [loaded, setLoaded] = useState(false)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string>()
   const [removing, setRemoving] = useState<string>()
@@ -133,8 +134,16 @@ export function WatchedPositions() {
     const controller = new AbortController()
     void fetch('/api/watched-positions', { credentials: 'same-origin', signal: controller.signal })
       .then(readPositions)
-      .then(setWatched)
-      .catch(() => { if (!controller.signal.aborted) setError(LOAD_FAILED) })
+      .then((next) => {
+        setWatched(next)
+        setLoaded(true)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError(LOAD_FAILED)
+          setLoaded(true)
+        }
+      })
     return () => controller.abort()
   }, [])
 
@@ -155,7 +164,19 @@ export function WatchedPositions() {
     }
   }
 
-  if (!positions.length && !canWatch && !error) return null
+  if (!loaded) return null
+  if (!positions.length && !canWatch && !error) {
+    return (
+      <section className="connect-card connect-watched">
+        <h2>Watched positions</h2>
+        <p>
+          Pro monitors open positions at any broker for SEC filings, catalysts, expiry, and EOD moves,
+          emailed beside your own reason for holding.{' '}
+          <a href="/pricing">Start 14-day free trial</a>
+        </p>
+      </section>
+    )
+  }
   return (
     <section className="connect-card connect-watched">
       <h2>Watched positions</h2>
