@@ -138,6 +138,46 @@ describe('watchlist market data', () => {
     const undated = renderMarket(snapshot, { symbol: 'SPY' })
     expect(undated.match(/<p class="focus-freshness">(.*?)<\/p>/s)?.[1]).toContain('age not reported')
   })
+
+  it('drops Market cap, IV rank, and Liquidity columns when connected without metrics readings', () => {
+    const snapshot = marketSnapshotFixture()
+    const eodTickers: Ticker[] = [
+      {
+        assetType: 'stock',
+        change: 3.1,
+        changePercent: 1.64,
+        name: 'NVIDIA',
+        price: 191.68,
+        priceAsOf: '2026-12-31',
+        priceSource: 'yahoo-eod',
+        symbol: 'NVDA',
+        volume: 128_400_000,
+        yearAgoClose: 134.2,
+        yearHigh: 195.95,
+        yearLow: 86.62,
+      },
+      {
+        assetType: 'etf',
+        change: 1.8,
+        changePercent: 0.26,
+        name: 'SPDR S&P 500 ETF',
+        price: 691.24,
+        priceAsOf: '2026-12-31',
+        priceSource: 'yahoo-eod',
+        symbol: 'SPY',
+        volume: 42_000_000,
+      },
+    ]
+
+    const html = renderMarket(snapshot, { connected: true, symbol: 'NVDA', tickers: eodTickers })
+
+    expect(html).toContain('<table')
+    expect(html).toContain('>Close<')
+    expect(html).toContain('>Volume<')
+    for (const absent of ['Market cap', 'IV rank', 'Liquidity', 'Unavailable', 'Cheap vol', 'Crush risk', 'market-cap-cell', 'premium-cell', 'liquidity-cell']) {
+      expect(html).not.toContain(absent)
+    }
+  })
 })
 
 describe('a reader without a tastytrade connection', () => {

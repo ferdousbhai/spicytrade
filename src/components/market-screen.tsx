@@ -196,22 +196,24 @@ type MarketColumn = {
   defaultDirection: SortDirection
   key: SortKey | 'symbol' | 'price'
   label: string
-  liveOnly?: boolean
 }
 const MARKET_COLUMNS: MarketColumn[] = [
   { cellClass: 'instrument-cell', defaultDirection: 'asc', key: 'symbol', label: 'Instrument' },
-  { cellClass: 'market-cap-cell', defaultDirection: 'desc', key: 'marketCap', label: 'Market cap', liveOnly: true },
+  { cellClass: 'market-cap-cell', defaultDirection: 'desc', key: 'marketCap', label: 'Market cap' },
   { cellClass: 'price-cell', defaultDirection: 'desc', key: 'price', label: 'Price' },
   { cellClass: 'year-cell', defaultDirection: 'desc', key: 'year', label: '1Y' },
   { cellClass: 'volume-cell', defaultDirection: 'desc', key: 'volume', label: 'Volume' },
-  { cellClass: 'premium-cell', defaultDirection: 'desc', key: 'premium', label: 'IV rank', liveOnly: true },
-  { cellClass: 'liquidity-cell', defaultDirection: 'desc', key: 'liquidity', label: 'Liquidity', liveOnly: true },
+  { cellClass: 'premium-cell', defaultDirection: 'desc', key: 'premium', label: 'IV rank' },
+  { cellClass: 'liquidity-cell', defaultDirection: 'desc', key: 'liquidity', label: 'Liquidity' },
 ]
 
 // Symbols and nominal share prices identify instruments; neither ranks opportunities.
 type SortColumn = MarketColumn & { key: SortKey }
 const isSortColumn = (column: MarketColumn): column is SortColumn => column.key !== 'price' && column.key !== 'symbol'
-const LIVE_ONLY_SORTS: ReadonlySet<SortKey> = new Set(['marketCap', 'premium', 'liquidity'])
+
+function hasPremiumReading(ticker: Pick<Ticker, 'ivIndex' | 'ivRank'>): boolean {
+  return ticker.ivIndex !== undefined || ticker.ivRank !== undefined
+}
 
 /**
  * Percent move across the cached year. The anchor rides the snapshot and the current price is
@@ -828,9 +830,11 @@ function InstrumentButton({
   ticker: Ticker
 }) {
   const type = assetLabel(ticker)
-  const premium = ticker.price === undefined
+  const verdict = volatilityVerdict(ticker)
+  const rank = formatIfReported(ticker.ivRank, formatMarketMetric)
+  const premium = verdict === 'unavailable' && rank === undefined
     ? ''
-    : `, ${verdictCopy[volatilityVerdict(ticker)]} option premium, IV rank ${formatIfReported(ticker.ivRank, formatMarketMetric) ?? '—'}`
+    : `, ${verdictCopy[verdict]} option premium, IV rank ${rank ?? '—'}`
   const issuer = issuerName(ticker.name)
 
   return (
@@ -858,24 +862,28 @@ function InstrumentButton({
 const MarketTickerRow = memo(function MarketTickerRow({
   catalyst,
   commonMetricsAge,
-  connected,
   isPinned,
   isSelected,
   now,
   onSelectTicker,
   onTogglePinned,
+  showLiquidity,
+  showMarketCap,
+  showPremium,
   ticker,
   yearCloses,
   yearCandlesAsOf,
 }: {
   catalyst: Catalyst | undefined
   commonMetricsAge?: string
-  connected: boolean
   isPinned: boolean
   isSelected: boolean
   now: Date
   onSelectTicker: (symbol: string) => void
   onTogglePinned: (symbol: string) => void
+  showLiquidity: boolean
+  showMarketCap: boolean
+  showPremium: boolean
   ticker: Ticker
   yearCloses: readonly number[] | undefined
   yearCandlesAsOf: string | undefined
@@ -903,7 +911,7 @@ const MarketTickerRow = memo(function MarketTickerRow({
           ticker={ticker}
         />
       </TableCell>
-      {connected && (
+      {showMarketCap && (
         <TableCell className="market-cap-cell">
           <strong>{compactMetric(ticker.marketCap, '$')}</strong>
         </TableCell>
@@ -929,42 +937,42 @@ const MarketTickerRow = memo(function MarketTickerRow({
       <TableCell className="volume-cell">
         <strong>{compactMetric(ticker.volume)}</strong>
       </TableCell>
-      {connected && (
-        <>
-          {/* The IV level rides on the verdict's line and IV rank on the next, rather than columns
-              of their own, so the verdict keeps the readings that produced it beside it. */}
-          <TableCell className={`premium-cell ${verdict}`}>
-            <span className="premium-reading">
-              <small>{formatIfReported(ticker.ivIndex, (iv) => `${formatMarketMetric(iv)}% IV`) ?? '—'}</small>
-              <strong className="verdict-badge">{verdictCopy[verdict]}</strong>
-            </span>
-            <span className="premium-rank-row">
-              {ticker.ivRank !== undefined && (
-                <SegmentMeter
-                  filled={segmentsFromPercent(ticker.ivRank)}
-                  tone={verdict === 'unavailable' ? 'neutral' : verdict}
-                />
-              )}
-              <small>
-                {[formatIfReported(ticker.ivRank, (rank) => `${formatMarketMetric(rank)} rank`) ?? '—', distinctMetricsAge]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </small>
-            </span>
-          </TableCell>
-          <TableCell className="liquidity-cell">
-            <span className="liquidity-reading">
-              {ticker.liquidity !== undefined && (
-                <SegmentMeter
-                  filled={segmentsFromLiquidity(ticker.liquidity)}
-                  tone={ticker.liquidity >= 4 ? 'cheap' : ticker.liquidity >= 3 ? 'fair' : 'rich'}
-                  variant="dots"
-                />
-              )}
-              <strong>{liquidityLabel(ticker) ?? '—'}</strong>
-            </span>
-          </TableCell>
-        </>
+      {showPremium && (
+        /* The IV level rides on the verdict's line and IV rank on the next, rather than columns
+           of their own, so the verdict keeps the readings that produced it beside it. */
+        <TableCell className={`premium-cell ${verdict}`}>
+          <span className="premium-reading">
+            <small>{formatIfReported(ticker.ivIndex, (iv) => `${formatMarketMetric(iv)}% IV`) ?? '—'}</small>
+            <strong className="verdict-badge">{verdictCopy[verdict]}</strong>
+          </span>
+          <span className="premium-rank-row">
+            {ticker.ivRank !== undefined && (
+              <SegmentMeter
+                filled={segmentsFromPercent(ticker.ivRank)}
+                tone={verdict === 'unavailable' ? 'neutral' : verdict}
+              />
+            )}
+            <small>
+              {[formatIfReported(ticker.ivRank, (rank) => `${formatMarketMetric(rank)} rank`) ?? '—', distinctMetricsAge]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          </span>
+        </TableCell>
+      )}
+      {showLiquidity && (
+        <TableCell className="liquidity-cell">
+          <span className="liquidity-reading">
+            {ticker.liquidity !== undefined && (
+              <SegmentMeter
+                filled={segmentsFromLiquidity(ticker.liquidity)}
+                tone={ticker.liquidity >= 4 ? 'cheap' : ticker.liquidity >= 3 ? 'fair' : 'rich'}
+                variant="dots"
+              />
+            )}
+            <strong>{liquidityLabel(ticker) ?? '—'}</strong>
+          </span>
+        </TableCell>
       )}
     </TableRow>
   )
@@ -1139,13 +1147,7 @@ export function MarketScreen({
   // anchor reads back as `marketDay`.
   const now = useMemo(() => new Date(`${marketDay}T12:00:00Z`), [marketDay])
   const [chosenSort, setSort] = useState<Sort>({ direction: 'desc', key: 'volume' })
-  const sort = useMemo<Sort>(
-    () => (!connected && LIVE_ONLY_SORTS.has(chosenSort.key) ? { direction: 'desc', key: 'volume' } : chosenSort),
-    [chosenSort, connected],
-  )
   const [chosenFilter, setFilter] = useState<WatchFilter>('all')
-  // A disconnect takes a filter's chip away, and must not leave the list filtered by it.
-  const filter = !connected && QUOTE_FILTERS.has(chosenFilter) ? 'all' : chosenFilter
   const [query, setQuery] = useState('')
   const [searchSort, setSearchSort] = useState(false)
   // On a phone the focus card lives in a sheet over the list, so the list is the screen.
@@ -1158,13 +1160,54 @@ export function MarketScreen({
   )
   const yearCandles = useYearCandles(expectedYearCandles)
   const hasAnyPrice = useMemo(() => tickers.some((ticker) => ticker.price !== undefined), [tickers])
-  const listed = narrow || (!connected && !hasAnyPrice)
+  // Columns and filters that depend on tastytrade metrics appear only while at least one row
+  // carries a reading for them, so an upstream metrics outage or initial load drops empty
+  // columns instead of filling the table with placeholders, and brings them back on refresh.
+  const { hasLiquidity, hasLiveQuotes, hasMarketCap, hasPremium, hasVolFilters } = useMemo(() => {
+    if (!connected) {
+      return { hasLiquidity: false, hasLiveQuotes: false, hasMarketCap: false, hasPremium: false, hasVolFilters: false }
+    }
+    let liveQuotes = false
+    let marketCap = false
+    let premium = false
+    let liquidity = false
+    let crush = false
+    for (const ticker of tickers) {
+      if (!liveQuotes && ticker.updatedAt !== undefined) liveQuotes = true
+      if (!marketCap && ticker.marketCap !== undefined) marketCap = true
+      if (!premium && hasPremiumReading(ticker)) premium = true
+      if (!liquidity && ticker.liquidity !== undefined) liquidity = true
+      if (!crush && isCrushRisk(ticker)) crush = true
+      if (liveQuotes && marketCap && premium && liquidity) break
+    }
+    return {
+      hasLiquidity: liquidity,
+      hasLiveQuotes: liveQuotes,
+      hasMarketCap: marketCap,
+      hasPremium: premium,
+      hasVolFilters: premium || crush,
+    }
+  }, [connected, tickers])
+  const listed = narrow || !hasAnyPrice
   const visibleColumns = useMemo(() => (
     MARKET_COLUMNS
-      .filter((column) => connected || !column.liveOnly)
-      .map((column) => (!connected && column.key === 'price' ? { ...column, label: 'Close' } : column))
-  ), [connected])
+      .filter((column) => {
+        if (column.key === 'marketCap') return hasMarketCap
+        if (column.key === 'premium') return hasPremium
+        if (column.key === 'liquidity') return hasLiquidity
+        return true
+      })
+      .map((column) => (!hasLiveQuotes && column.key === 'price' ? { ...column, label: 'Close' } : column))
+  ), [hasLiquidity, hasLiveQuotes, hasMarketCap, hasPremium])
   const visibleSortColumns = useMemo(() => visibleColumns.filter(isSortColumn), [visibleColumns])
+  const sort = useMemo<Sort>(
+    () => (visibleSortColumns.some((column) => column.key === chosenSort.key)
+      ? chosenSort
+      : { direction: 'desc', key: 'volume' }),
+    [chosenSort, visibleSortColumns],
+  )
+  // A disconnect or metrics outage takes a filter's chip away, and must not leave the list filtered by it.
+  const filter = !hasVolFilters && QUOTE_FILTERS.has(chosenFilter) ? 'all' : chosenFilter
   const pinned = useMemo(() => new Set(pinnedSymbols), [pinnedSymbols])
   const briefSymbols = useMemo(() => new Set([
     ...(theses?.active.map((entry) => entry.symbol) ?? []),
@@ -1394,12 +1437,14 @@ export function MarketScreen({
               {selected.updatedAt !== undefined ? (
                 <>
                   <span>Quote <time dateTime={selected.updatedAt}>{quoteAge}</time></span>
-                  <span>
-                    {'IV & liquidity '}
-                    {selected.metricsUpdatedAt
-                      ? <time dateTime={selected.metricsUpdatedAt}>{metricsAge}</time>
-                      : 'age not reported'}
-                  </span>
+                  {(hasPremiumReading(selected) || selected.liquidity !== undefined || selected.metricsUpdatedAt !== undefined) && (
+                    <span>
+                      {'IV & liquidity '}
+                      {selected.metricsUpdatedAt
+                        ? <time dateTime={selected.metricsUpdatedAt}>{metricsAge}</time>
+                        : 'age not reported'}
+                    </span>
+                  )}
                 </>
               ) : (
                 <span>
@@ -1429,7 +1474,7 @@ export function MarketScreen({
     ...(briefSymbols.size > 0 ? [{ count: filterCounts.brief, id: 'brief' as const, label: "Today's DD" }] : []),
     ...(hasAnyPrice ? [{ count: filterCounts.drawdown, id: 'drawdown' as const, label: 'Drawdown 30%+' }] : []),
     { count: filterCounts.earnings, id: 'earnings', label: `Earnings < ${EARNINGS_WINDOW_DAYS}d` },
-    ...(connected ? [
+    ...(hasVolFilters ? [
       { count: filterCounts.cheap, id: 'cheap' as const, label: 'Cheap vol' },
       { count: filterCounts.crush, id: 'crush' as const, label: 'Crush risk' },
     ] : []),
@@ -1565,13 +1610,15 @@ export function MarketScreen({
               <MarketTickerRow
                 catalyst={nextCatalysts.get(ticker.symbol)}
                 commonMetricsAge={commonMetricsAge}
-                connected={connected}
                 isPinned={pinned.has(ticker.symbol)}
                 isSelected={ticker.symbol === selected.symbol}
                 key={ticker.symbol}
                 now={now}
                 onSelectTicker={selectResult}
                 onTogglePinned={toggleResultPinned}
+                showLiquidity={hasLiquidity}
+                showMarketCap={hasMarketCap}
+                showPremium={hasPremium}
                 ticker={ticker}
                 yearCandlesAsOf={yearCandles.asOf}
                 yearCloses={yearCandles.series.get(ticker.symbol)}
