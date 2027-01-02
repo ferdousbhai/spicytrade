@@ -173,7 +173,7 @@ it('shows saved positions with their alerts, and deletes one', async () => {
   render(createElement(ConnectScreen, { owner: false, signedIn: true }))
   expect((await screen.findByRole('link', { name: 'NVDA filed 8-K' })).getAttribute('href')).toBe('https://www.sec.gov/8k')
   fireEvent.click(screen.getByRole('button', { name: 'Delete NVDA' }))
-  await waitFor(() => expect(screen.getByRole('link', { name: 'Start 14-day free trial' }).getAttribute('href')).toBe('/pricing'))
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Start 30-day free trial' }).getAttribute('href')).toBe('/pricing'))
 })
 
 it('lets a Pro member add a position without an agent, and shows why one was refused', async () => {

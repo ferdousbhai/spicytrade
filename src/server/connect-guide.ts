@@ -4,6 +4,7 @@ import {
   MCP_ENDPOINT,
   MCP_MEMBER_ENDPOINT,
   MCP_TASTYTRADE_ENDPOINT,
+  PRICING_URL,
 } from '../domain/site'
 
 /** Installation instructions are repository-owned constants, never provider or model content. */
@@ -71,9 +72,9 @@ OAuth 2.1 immediately. For anonymous public reads, use ${MCP_ENDPOINT}. Neither 
 accounts or places orders. Unattended jobs use research-only credentials and never receive a broker
 token.
 
-For 1-click tastytrade account reads and guarded orders in Claude or Gemini web/mobile without the
-local CLI, use ${MCP_TASTYTRADE_ENDPOINT}. It runs standard OAuth 2.1 + Dynamic Client Registration
-backed by spicytrade's trusted tastytrade app: the user approves the destination host and signs into
+For 1-click tastytrade account reads and guarded orders in Claude, ChatGPT, or Gemini web/mobile without the
+local CLI (Pro: $10/mo or $99/yr, 30-day free trial at ${PRICING_URL}), use ${MCP_TASTYTRADE_ENDPOINT}. It runs standard OAuth 2.1 + Dynamic Client Registration
+backed by spicytrade's trusted tastytrade app: the user signs into spicytrade Pro, approves the destination host, and signs into
 tastytrade in one browser flow. spicytrade stores no broker credentials in its database; tastytrade's
 refresh token is AEAD-encrypted inside the connector's refresh token.
 

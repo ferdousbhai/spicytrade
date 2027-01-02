@@ -20,7 +20,7 @@ describe('PricingScreen', () => {
     expect(container.textContent).toContain('$0')
     expect(container.textContent).toContain('$99')
     expect(container.textContent).toContain('/ year')
-    expect(container.textContent).toContain('14-day free trial')
+    expect(container.textContent).toContain('30-day free trial')
     expect(screen.getByRole('button', { name: /Continue with Google/ })).toBeTruthy()
     expect(fetchSpy).not.toHaveBeenCalled()
 
@@ -29,7 +29,7 @@ describe('PricingScreen', () => {
     expect(container.textContent).toContain('/ month')
   })
 
-  it('starts a 14-day free trial checkout for an eligible Free member', async () => {
+  it('starts a 30-day free trial checkout for an eligible Free member', async () => {
     const navigate = vi.fn()
     const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
@@ -52,7 +52,7 @@ describe('PricingScreen', () => {
     vi.stubGlobal('fetch', fetchSpy)
 
     render(createElement(PricingScreen, { onNavigate: navigate, signedIn: true }))
-    const cta = await screen.findByRole('button', { name: 'Start 14-day free trial' })
+    const cta = await screen.findByRole('button', { name: 'Start 30-day free trial' })
     fireEvent.click(cta)
 
     await waitFor(() => {
@@ -84,7 +84,7 @@ describe('PricingScreen', () => {
 
     const { container } = render(createElement(PricingScreen, { onNavigate: navigate, signedIn: true }))
     expect(await screen.findByText('Payment past due')).toBeTruthy()
-    expect(container.textContent).not.toContain('14-day free trial')
+    expect(container.textContent).not.toContain('30-day free trial')
     expect(screen.getByRole('button', { name: 'Subscribe to Pro' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Manage billing' }))
 

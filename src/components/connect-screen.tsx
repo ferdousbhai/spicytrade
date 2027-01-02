@@ -278,7 +278,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
       <header className="connect-hero-head">
         <div>
           <h1>Connect your agent</h1>
-          <p>Research and position alerts over MCP for any broker, plus live quotes and guarded orders with tastytrade.</p>
+          <p>Research over MCP for any broker, plus Pro hosted tastytrade MCP, guarded orders, and position alerts.</p>
         </div>
       </header>
 
@@ -307,8 +307,8 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
         <h2>Without installing</h2>
         {/* `/mcp` serves the public tier without a credential, `/mcp/member` challenges with 401
             for spicytrade Google OAuth (research and Pro alerts), and `/mcp/tastytrade` challenges with
-            401 for 1-click tastytrade OAuth 2.1 + DCR (account reads and guarded orders). */}
-        <p>Works with any broker for research and Pro position alerts, or direct tastytrade OAuth for account reads and guarded orders.</p>
+            401 for 1-click tastytrade OAuth 2.1 + DCR (Pro account reads and guarded orders). */}
+        <p>Research works with any broker on Free. Pro adds position alerts, hosted tastytrade OAuth, and guarded orders.</p>
         <ClientPicker client={client} onChange={chooseClient} />
         {publicCommand
           ? <CopyBlock label={AGENT_CLIENT_NAMES[client]} value={publicCommand} />
@@ -316,7 +316,7 @@ export function ConnectScreen({ authError, owner, signedIn }: { authError?: stri
             ? (
                 <>
                   <CopyBlock label="Research & Pro position alerts (any broker)" value={MCP_MEMBER_ENDPOINT} />
-                  <CopyBlock label="Account reads & orders (tastytrade)" value={MCP_TASTYTRADE_ENDPOINT} />
+                  <CopyBlock label="Hosted account reads & orders · Pro (tastytrade)" value={MCP_TASTYTRADE_ENDPOINT} />
                 </>
               )
             : <CopyBlock label="Streamable HTTP server" value={MCP_ENDPOINT} />}

@@ -16,7 +16,7 @@ import {
   type BrokerCredentialSet,
   type BrokerCredentialSource,
 } from './multi-broker-credentials'
-import { PRO_MAX_ACCOUNTS } from './stripe-billing'
+import { PRO_MAX_ACCOUNTS, PRO_TRIAL_DAYS } from './stripe-billing'
 
 /** Plan limits on which accounts a Free caller may read or trade; omitted for Pro and Owner callers. */
 export type AccountAccessLimits = {
@@ -39,7 +39,7 @@ export function enforceBrokerCountLimit(
 ): void {
   if (limits && !limits.multiBroker && bag.size > 1) {
     throw new CallerVisibleError(
-      `Multiple brokerages are attached, which requires SpicyTrade Pro. Upgrade at ${PRICING_URL} (14-day free trial) to use more than one.`,
+      `Multiple brokerages are attached, which requires SpicyTrade Pro. Upgrade at ${PRICING_URL} (${PRO_TRIAL_DAYS}-day free trial) to use more than one.`,
     )
   }
 }
@@ -72,7 +72,7 @@ export async function resolveBrokerAccountForAccess(
   if (accountHandle === undefined) {
     if (openAccounts.length > limits.maxAccounts) {
       throw new CallerVisibleError(
-        `Your brokerage has ${openAccounts.length} open accounts. SpicyTrade Free covers ${limits.maxAccounts} account — pass your primary account handle from read_account (include: ["accounts"]), or upgrade to SpicyTrade Pro at ${PRICING_URL} (14-day free trial) for the rest.`,
+        `Your brokerage has ${openAccounts.length} open accounts. SpicyTrade Free covers ${limits.maxAccounts} account — pass your primary account handle from read_account (include: ["accounts"]), or upgrade to SpicyTrade Pro at ${PRICING_URL} (${PRO_TRIAL_DAYS}-day free trial) for the rest.`,
       )
     }
     return { accountNumber: openAccounts[0]!.accountNumber, broker: openAccounts[0]!.broker }
@@ -82,7 +82,7 @@ export async function resolveBrokerAccountForAccess(
     if (await brokerAccountKey(env, item.broker, item.accountNumber) === accountHandle) {
       if (index >= limits.maxAccounts) {
         throw new CallerVisibleError(
-          `SpicyTrade Free supports ${limits.maxAccounts} brokerage account. Upgrade to SpicyTrade Pro at ${PRICING_URL} (14-day free trial) for more accounts and brokerages.`,
+          `SpicyTrade Free supports ${limits.maxAccounts} brokerage account. Upgrade to SpicyTrade Pro at ${PRICING_URL} (${PRO_TRIAL_DAYS}-day free trial) for more accounts and brokerages.`,
         )
       }
       return { accountNumber: item.accountNumber, broker: item.broker }

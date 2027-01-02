@@ -61,8 +61,8 @@ import {
   InvalidBrokerCredentialsError,
   type BrokerCredentialSet,
 } from './multi-broker-credentials'
-import { readMemberEntitlement, type MemberEntitlement } from './stripe-billing'
-import { MCP_MEMBER_PATH, MCP_PATH, MCP_TASTYTRADE_PATH } from '../domain/site'
+import { PRO_TRIAL_DAYS, readMemberEntitlement, type MemberEntitlement } from './stripe-billing'
+import { MCP_ENDPOINT, MCP_MEMBER_PATH, MCP_PATH, MCP_TASTYTRADE_PATH, PRICING_URL } from '../domain/site'
 import { errorName, toError } from '../domain/failure'
 
 /**
@@ -84,8 +84,7 @@ function instructionTier(caller: McpCaller): SpiceInstructionTier {
   if (caller.kind === 'anonymous') return 'anonymous'
   const free = caller.entitlement.tier === 'free'
   if (caller.kind === 'member') return free ? 'member-free' : 'member'
-  if (!caller.canTrade) return 'tastytrade-read'
-  return free ? 'tastytrade-free' : 'tastytrade-trade'
+  return caller.canTrade ? 'tastytrade-trade' : 'tastytrade-read'
 }
 
 function createSpiceMcpServer(
@@ -95,11 +94,12 @@ function createSpiceMcpServer(
   waitUntil: (task: Promise<unknown>) => void,
 ): McpServer {
   const isOwner = caller.kind === 'member' && caller.owner
-  const hasLiveBrokerMarket = caller.kind !== 'anonymous'
-  const canPlaceOrders = caller.kind === 'member'
-    || (caller.kind === 'tastytrade' && caller.canTrade)
-  const accountLimits: AccountAccessLimits | undefined = (caller.kind === 'member' || caller.kind === 'tastytrade')
-    && caller.entitlement.tier === 'free'
+  const isPro = caller.kind !== 'anonymous' && caller.entitlement.tier === 'pro'
+  const hasLiveBrokerMarket = caller.kind === 'member'
+    || (caller.kind === 'tastytrade' && isPro)
+  const canPlaceOrders = isPro
+    && (caller.kind === 'member' || (caller.kind === 'tastytrade' && caller.canTrade))
+  const accountLimits: AccountAccessLimits | undefined = caller.kind === 'member' && !isPro
     ? { maxAccounts: caller.entitlement.maxAccounts, multiBroker: caller.entitlement.multiBroker }
     : undefined
 
@@ -124,8 +124,8 @@ function createSpiceMcpServer(
     credentials.has('tastytrade')
       ? createSymbolSearchTool(env, credentials)
       : createPublicSymbolSearchTool(env),
-    // Authenticated brokerage reads (+2 tools = 6 tools on Free `/mcp/tastytrade`): option chains
-    // & live Greeks, and brokerage accounts/balances/positions/orders/history.
+    // Authenticated brokerage reads (+2 tools = 6 tools on Free local CLI & read-only Pro):
+    // option chains & live Greeks, and brokerage accounts/balances/positions/orders/history.
     ...(hasLiveBrokerMarket
       ? [
         createOptionsReadTool(env, credentials),
@@ -146,9 +146,8 @@ function createSpiceMcpServer(
     ...(caller.kind === 'member' && caller.entitlement.tier === 'pro'
       ? createPositionAlertTools(env, caller.userId)
       : []),
-    // Guarded order execution (+3 tools = 9 tools on `/mcp/tastytrade`): preview, place, and
-    // cancel/reconcile, on every plan. A read-only grant omits them rather than advertising tools
-    // that would refuse on call.
+    // Guarded order execution (+3 tools = 9 tools on trade-enabled Pro `/mcp/tastytrade`): preview,
+    // place, and cancel/reconcile. Offered only to Pro/owner callers with trade permission.
     ...(canPlaceOrders
       ? createOrderTools(env, credentials, waitUntil, accountLimits)
       : []),
@@ -483,6 +482,12 @@ async function handleTastytradeMcpRequest(
     return authChallenge(request, 'spicytrade could not verify this tastytrade token.')
   }
   const entitlement = await readBrokerSubjectEntitlement(env, 'tastytrade', verified.subject)
+  if (entitlement.tier !== 'pro') {
+    return jsonNoStore({
+      error: 'pro_required',
+      message: `Hosted ${MCP_TASTYTRADE_PATH} requires SpicyTrade Pro ($10/mo or $99/yr, ${PRO_TRIAL_DAYS}-day free trial) at ${PRICING_URL}. Public research is free at ${MCP_ENDPOINT}.`,
+    }, { status: 403 })
+  }
   return serveMcp(
     request,
     env,

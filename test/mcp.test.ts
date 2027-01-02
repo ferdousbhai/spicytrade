@@ -270,7 +270,7 @@ describe('MCP tool tiers', () => {
     }
   }
 
-  it('gives a Free member account and trade tools, and enforces 1-broker / 1-account caps on reads and orders', async () => {
+  it('gives a Free member read-only account access (1 broker / 1 account), withholds order execution, and links /pricing', async () => {
     const { env, store, token } = await harness('member@example.com')
     const keyedEnv = { ...env, BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-32' }
     const names = await toolNames(token, store.database)
@@ -278,11 +278,29 @@ describe('MCP tool tiers', () => {
       'read_market', 'research_symbol', 'read_brief', 'search_symbols',
       'read_options', 'read_account',
       'remember_symbols', 'record_catalysts', 'record_evidence',
-      ...TRADE_TOOLS,
     ]) {
       expect(names).toContain(expected)
     }
-    for (const withheld of [...OWNER_ONLY, 'read_alerts', 'manage_alerts']) expect(names).not.toContain(withheld)
+    for (const withheld of [...OWNER_ONLY, ...TRADE_TOOLS, 'read_alerts', 'manage_alerts']) {
+      expect(names).not.toContain(withheld)
+    }
+
+    const initialized = await mcpPayload(await handleMcpRequest(mcpRequest({
+      id: 69,
+      jsonrpc: '2.0',
+      method: 'initialize',
+      params: { capabilities: {}, clientInfo: { name: 'test', version: '1' }, protocolVersion: '2025-06-18' },
+    }, token), env, executionContext))
+    expect(initialized.result.instructions).toContain('30-day free trial')
+    expect(initialized.result.instructions).not.toContain('Place from a live quote')
+
+    const evalPrompt = await mcpPayload(await handleMcpRequest(mcpRequest({
+      id: 68,
+      jsonrpc: '2.0',
+      method: 'prompts/get',
+      params: { arguments: { symbol: 'NVDA', thesis: 'IV elevated' }, name: 'evaluate_trade_idea' },
+    }, token), env, executionContext))
+    expect(JSON.stringify(evalPrompt)).not.toContain('The server opens only a debit position')
 
     setBrokerAdapters({
       alpaca: fakeAdapter('alpaca', [{ accountNumber: 'ALP-1', broker: 'alpaca' }]),

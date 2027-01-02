@@ -203,8 +203,8 @@ export function PricingScreen({
                     </p>
                     <CopyBlock label="Prompt" value={WATCH_PROMPT} />
                     <p>
-                      Already connected through {MCP_TASTYTRADE_ENDPOINT}? Reconnect it once while signed in here to
-                      unlock every account. Alerts need the local CLI or {MCP_MEMBER_ENDPOINT}.
+                      Connect {MCP_TASTYTRADE_ENDPOINT} while signed in here for remote tastytrade reads and guarded orders, or
+                      use {MCP_MEMBER_ENDPOINT} / the local CLI for position alerts.
                     </p>
                   </>
                 )
@@ -254,9 +254,8 @@ export function PricingScreen({
           </div>
           <ul className="pricing-list">
             <li>Public watchlist, catalysts, Living DD briefs, and payoff calculator</li>
-            <li>1 brokerage and 1 account over MCP</li>
-            <li>Guarded trade execution: preview, place, cancel, reconcile</li>
-            <li>Live quotes, option chains, and Greeks from your own linked brokerage account</li>
+            <li>Public 4-tool research MCP and 1 local read-only brokerage account</li>
+            <li>Live quotes, option chains, and Greeks via local CLI</li>
             <li>Research writes</li>
           </ul>
         </section>
@@ -267,7 +266,7 @@ export function PricingScreen({
             {isPro
               ? <span className="pricing-badge">Current plan</span>
               : showTrialOffer
-                ? <span className="pricing-badge">14-day free trial</span>
+                ? <span className="pricing-badge">30-day free trial</span>
                 : null}
           </div>
           <div className="pricing-amount">
@@ -276,6 +275,8 @@ export function PricingScreen({
           </div>
           <ul className="pricing-list">
             <li>Everything in Free</li>
+            <li>Hosted remote tastytrade MCP ({MCP_TASTYTRADE_ENDPOINT}) for Claude, ChatGPT, and Gemini</li>
+            <li>Guarded order execution: preview, place, cancel, reconcile</li>
             <li>Alerts on positions held at any broker: new SEC filings, catalysts, lock-ups, expiry, and EOD price or move thresholds</li>
             <li>Each alert comes with your reason for the trade and what would prove it wrong</li>
             <li>By email, and in your agent</li>
@@ -298,7 +299,7 @@ export function PricingScreen({
             {signedIn && !loading && !isPro && (
               <Button disabled={busy} onClick={() => void startCheckout()} type="button">
                 {pending === 'checkout' ? <Spinner data-icon="inline-start" /> : null}
-                {showTrialOffer ? 'Start 14-day free trial' : 'Subscribe to Pro'}
+                {showTrialOffer ? 'Start 30-day free trial' : 'Subscribe to Pro'}
               </Button>
             )}
             {signedIn && !loading && hasPortalRecord && (

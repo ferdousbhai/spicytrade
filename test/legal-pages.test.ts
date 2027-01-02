@@ -68,7 +68,7 @@ describe('legal pages', () => {
 
     expect(text).toContain('$10/mo')
     expect(text).toContain('$99/yr')
-    expect(text).toContain('14-day free trial')
+    expect(text).toContain('30-day free trial')
     expect(text).toContain('renews automatically')
     expect(text).toContain('Stripe Billing Portal')
     expect(text).toContain('reading and deleting your saved watched positions stays open')

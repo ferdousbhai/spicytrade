@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { makeSignature } from 'better-auth/crypto'
 import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet, type JWTPayload } from 'jose'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -6,6 +7,7 @@ import { z } from 'zod'
 import { type JsonObject } from '../src/domain/json-payload'
 
 import {
+  getAuthRuntime,
   handleWellKnownDiscovery,
   mcpTastytradeResourceIdentifier,
   tastytradeOAuthDiscoveryIssuer,
@@ -112,6 +114,14 @@ let env: AppEnv
 let edKey1: SigningMaterial
 let edKey2: SigningMaterial
 let rsaKey: SigningMaterial
+
+async function signedSessionCookie(userId: string): Promise<string> {
+  const { auth } = await getAuthRuntime(env)
+  const ctx = await auth.$context
+  const session = await ctx.internalAdapter.createSession(userId)
+  const signature = await makeSignature(session.token, String(env.BETTER_AUTH_SECRET))
+  return `__Secure-better-auth.session_token=${encodeURIComponent(`${session.token}.${signature}`)}`
+}
 
 beforeAll(async () => {
   store = await migrationStore()
@@ -303,30 +313,35 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     expect(JSON.stringify(logged.mock.calls)).not.toContain(accessToken)
   })
 
-  it('gives every /mcp/tastytrade caller with trade scope the order tools, names /pricing on Free, and withholds orders from read-only grants', async () => {
+  it('enforces Pro on /mcp/tastytrade (403 for unlinked or lapsed members), gives Pro trade callers order tools, and withholds orders from read-only grants', async () => {
     setTastytradeJwksFetcher(async () => ({ keys: [edKey1.jwk] }))
-    setBrokerApi(stubBroker())
+    const broker = stubBroker()
+    setBrokerApi(broker)
 
-    // 1. Unlinked direct tastytrade caller gets the order tools on Free, with the 1-account limit named.
+    // 1. Unlinked direct tastytrade caller is rejected with 403 pro_required naming /pricing + 30-day free trial.
     const unlinkedTradeToken = await signTastytradeToken(edKey1, { scope: 'read trade accounts:5WW00001:owner', sub: 'tt-free-unlinked' })
-    const freeToolsPayload = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, unlinkedTradeToken), env, executionContext))
-    const freeNames: string[] = freeToolsPayload.result.tools.map((tool: { name: string }) => tool.name)
-    expect([...freeNames].sort()).toEqual([
-      'manage_order', 'place_order', 'preview_order',
-      'read_account', 'read_brief', 'read_market', 'read_options', 'research_symbol', 'search_symbols',
-    ])
-    for (const withheld of ['remember_symbols', 'record_catalysts', 'record_evidence', 'manage_watchlist']) {
-      expect(freeNames).not.toContain(withheld)
-    }
+    const unlinkedRes = await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, unlinkedTradeToken), env, executionContext)
+    expect(unlinkedRes.status).toBe(403)
+    expect(unlinkedRes.headers.get('Cache-Control')).toBe('no-store')
+    expect(await unlinkedRes.json()).toMatchObject({
+      error: 'pro_required',
+      message: expect.stringContaining('https://spicy.trade/pricing'),
+    })
+    expect(broker.resolveAccountNumber).not.toHaveBeenCalled()
 
-    const initFree = await mcpPayload(await handleMcpRequest(tastytradeMcpRequest({
-      id: 1,
-      jsonrpc: '2.0',
-      method: 'initialize',
-      params: { capabilities: {}, clientInfo: { name: 'claude-mobile', version: '1' }, protocolVersion: '2025-06-18' },
-    }, unlinkedTradeToken), env, executionContext))
-    expect(initFree.result.instructions).toContain('https://spicy.trade/pricing')
-    expect(initFree.result.instructions.length).toBeLessThanOrEqual(1_500)
+    // 1b. Linked Free / canceled subscriber is also refused with 403 pro_required.
+    seedMember(store, 'free-tt-member', 'free-tt@example.com')
+    await store.database.prepare(
+      `INSERT INTO member_subscriptions (user_id, plan, interval, status, trial_used, created_at, updated_at)
+       VALUES ('free-tt-member', 'pro', 'month', 'canceled', 1, '2026-12-01T00:00:00Z', '2026-12-15T00:00:00Z')`,
+    ).run()
+    expect(await linkBrokerSubject(env, 'tastytrade', 'tt-lapsed-linked', 'free-tt-member')).toBe(true)
+    const lapsedToken = await signTastytradeToken(edKey1, { scope: 'read trade accounts:5WW00001:owner', sub: 'tt-lapsed-linked' })
+    const lapsedRes = await handleMcpRequest(tastytradeMcpRequest(TOOLS_LIST, lapsedToken), env, executionContext)
+    expect(lapsedRes.status).toBe(403)
+    const lapsedBody = z.object({ error: z.string(), message: z.string() }).parse(await lapsedRes.json())
+    expect(lapsedBody.error).toBe('pro_required')
+    expect(lapsedBody.message).toContain('30-day free trial')
 
     // 2. Linked Pro member with `read trade` scope gets all 9 tools including guarded order execution.
     seedMember(store, 'pro-tt-member', 'pro-tt@example.com')
@@ -399,7 +414,7 @@ describe('/mcp/tastytrade endpoint behavior and isolation', () => {
     })
     setBrokerApi(broker)
 
-    const verifiedToken = await signTastytradeToken(edKey1)
+    const verifiedToken = await signTastytradeToken(edKey1, { sub: 'tt-pro-linked' })
     const snapshotResponse = await handleMcpRequest(tastytradeMcpRequest(
       { id: 10, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { include: ['balances'] }, name: 'read_account' } },
       verifiedToken,
@@ -458,7 +473,14 @@ function hiddenInputValue(html: string, name: string): string {
 }
 
 describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', () => {
-  it('completes DCR (Claude confidential + Gemini 6-URI + public PKCE), consent, callback, PKCE token, refresh, revoke, and MCP call with zero D1 rows', async () => {
+  it('completes DCR (Claude confidential + Gemini 6-URI + public PKCE), consent, callback, PKCE token, refresh, revoke, and Pro /mcp/tastytrade call with zero token storage', async () => {
+    seedMember(store, 'oauth-pro-tt', 'oauth-pro-tt@example.com')
+    await store.database.prepare(
+      `INSERT INTO member_subscriptions (user_id, plan, interval, status, trial_used, created_at, updated_at)
+       VALUES ('oauth-pro-tt', 'pro', 'month', 'active', 1, '2026-12-25T00:00:00Z', '2026-12-25T00:00:00Z')`,
+    ).run()
+    const proSessionCookie = await signedSessionCookie('oauth-pro-tt')
+
     // Use live wall-clock time because step 6 verifies the signed JWT inside handleMcpRequest against Date.now().
     const now = new Date()
     const nowSec = Math.floor(now.getTime() / 1_000)
@@ -545,13 +567,15 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
     geminiAuthzUrl.searchParams.set('code_challenge_method', 'S256')
     geminiAuthzUrl.searchParams.set('state', geminiState)
     geminiAuthzUrl.searchParams.set('resource', TASTYTRADE_URL)
-    const geminiConsent = await handleTastytradeOAuthRequest(new Request(geminiAuthzUrl), env, now)
+    const geminiConsent = await handleTastytradeOAuthRequest(new Request(geminiAuthzUrl, {
+      headers: { cookie: proSessionCookie },
+    }), env, now)
     expect(geminiConsent?.status).toBe(200)
     const geminiCookie = cookiePairFrom(geminiConsent!)
     expect(geminiCookie.length).toBeLessThan(3_000)
     const geminiApproved = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
       body: new URLSearchParams({ decision: 'approve', tx: hiddenInputValue(await geminiConsent!.text(), 'tx') }).toString(),
-      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: geminiCookie },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: `${proSessionCookie}; ${geminiCookie}` },
       method: 'POST',
     }), env, now)
     expect(geminiApproved?.status).toBe(302)
@@ -567,7 +591,8 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
     expect(geminiCb.status).toBe(302)
     expect(new URL(geminiCb.headers.get('location')!).searchParams.get('state')).toBe(geminiState)
 
-    // 2. GET /oauth/tastytrade/authorize shows destination-verified HTML + tight CSP + HttpOnly CSRF cookie.
+    // 2. Signed-out & Free callers are gated at /oauth/tastytrade/authorize (403, no Approve button);
+    // Pro member gets destination-verified HTML + tight CSP + HttpOnly CSRF cookie.
     const verifier = 'claude-pkce-verifier-that-is-at-least-43-characters-long'
     const authzUrl = new URL(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`)
     authzUrl.searchParams.set('client_id', claudeClient.client_id)
@@ -578,7 +603,25 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
     authzUrl.searchParams.set('state', 'claude-state-123')
     authzUrl.searchParams.set('resource', TASTYTRADE_URL)
 
-    const consentPage = await handleTastytradeOAuthRequest(new Request(authzUrl), env, now)
+    const signedOutGate = await handleTastytradeOAuthRequest(new Request(authzUrl), env, now)
+    expect(signedOutGate?.status).toBe(403)
+    const gateHtml = await signedOutGate!.text()
+    expect(gateHtml).toContain('SpicyTrade Pro required')
+    expect(gateHtml).toContain('30-day free trial')
+    expect(gateHtml).toContain('https://spicy.trade/pricing')
+    expect(gateHtml).not.toContain('value="approve"')
+    const gateCsrfCookie = cookiePairFrom(signedOutGate!)
+    const gateTx = hiddenInputValue(gateHtml, 'tx')
+    const forgedApprove = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
+      body: new URLSearchParams({ decision: 'approve', tx: gateTx }).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: gateCsrfCookie },
+      method: 'POST',
+    }), env, now)
+    expect(forgedApprove?.status).toBe(403)
+
+    const consentPage = await handleTastytradeOAuthRequest(new Request(authzUrl, {
+      headers: { cookie: proSessionCookie },
+    }), env, now)
     expect(consentPage?.status).toBe(200)
     expect(consentPage?.headers.get('X-Robots-Tag')).toBe('noindex')
     expect(consentPage?.headers.get('Cache-Control')).toBe('no-store')
@@ -596,7 +639,7 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
     // 3. POST /oauth/tastytrade/authorize with approve forwards to my.tastytrade.com with `mcp.` state.
     const approved = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
       body: new URLSearchParams({ decision: 'approve', tx }).toString(),
-      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: csrfCookie },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: `${proSessionCookie}; ${csrfCookie}` },
       method: 'POST',
     }), env, now)
     expect(approved?.status).toBe(302)
@@ -718,6 +761,7 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
   it('enforces DCR validation, CSRF binding, deny flow, client_secret/PKCE checks, and upstream error mapping', async () => {
     const now = new Date('2026-12-24T12:00:00Z')
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const proSessionCookie = await signedSessionCookie('oauth-pro-tt')
 
     // Invalid DCR inputs fail visibly.
     for (const badBody of [
@@ -788,6 +832,7 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
     const verifier = 'public-pkce-verifier-that-is-at-least-43-characters-long'
     const getConsent = await handleTastytradeOAuthRequest(new Request(
       `${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}?client_id=${encodeURIComponent(pubBody.client_id)}&redirect_uri=${encodeURIComponent(pubRedirect)}&response_type=code&code_challenge=${pkceChallenge(verifier)}&code_challenge_method=S256&scope=read&state=s3`,
+      { headers: { cookie: proSessionCookie } },
     ), env, now)
     expect(getConsent?.status).toBe(200)
     const csrfCookie = cookiePairFrom(getConsent!)
@@ -795,14 +840,14 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
 
     const missingCsrf = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
       body: new URLSearchParams({ decision: 'approve', tx }).toString(),
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: proSessionCookie },
       method: 'POST',
     }), env, now)
     expect(missingCsrf?.status).toBe(400)
 
     const denied = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
       body: new URLSearchParams({ decision: 'deny', tx }).toString(),
-      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: csrfCookie },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: `${proSessionCookie}; ${csrfCookie}` },
       method: 'POST',
     }), env, now)
     expect(denied?.status).toBe(302)
@@ -813,7 +858,7 @@ describe('Stateless 1-click tastytrade OAuth 2.1 bridge (/oauth/tastytrade/*)', 
     // Approve -> callback without CSRF cookie returns 403; callback with error=access_denied propagates.
     const approved = await handleTastytradeOAuthRequest(new Request(`${BASE_URL}${TASTYTRADE_OAUTH_AUTHORIZE_PATH}`, {
       body: new URLSearchParams({ decision: 'approve', tx }).toString(),
-      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: csrfCookie },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: `${proSessionCookie}; ${csrfCookie}` },
       method: 'POST',
     }), env, now)
     const mcpState = new URL(approved!.headers.get('location')!).searchParams.get('state')!

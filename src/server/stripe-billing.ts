@@ -9,7 +9,7 @@ import { ConfigurationError, readBoundSecret } from './secrets'
 
 /*
  * Self-contained Stripe billing and entitlement module for SpicyTrade Pro ($10/mo or $99/yr,
- * 14-day card-upfront free trial on a member's first subscription only).
+ * 30-day card-upfront free trial on a member's first subscription only).
  *
  * Zero third-party Stripe SDK: outbound calls use stdlib `fetch` with form-encoded bodies, and
  * incoming webhooks are authenticated with WebCrypto HMAC-SHA256 in constant time with a 5-minute
@@ -18,7 +18,7 @@ import { ConfigurationError, readBoundSecret } from './secrets'
  */
 
 /** SpicyTrade Pro introductory trial length, granted once on a member's first subscription. */
-export const PRO_TRIAL_DAYS = 14
+export const PRO_TRIAL_DAYS = 30
 
 /** Free tier allows connecting one brokerage account in read-only MCP mode. */
 export const FREE_MAX_ACCOUNTS = 1
@@ -525,7 +525,7 @@ function priceIdForInterval(env: StripeBillingEnv, interval: BillingInterval): s
 /**
  * Starts a Stripe Checkout Session for SpicyTrade Pro (`month` or `year`).
  *
- * Grants a 14-day card-upfront trial ONLY when the member has no prior subscription (`trial_used`
+ * Grants a 30-day card-upfront trial ONLY when the member has no prior subscription (`trial_used`
  * is 0 and no prior `stripe_subscription_id` exists). Refuses duplicate checkout while the member
  * already holds an active or trialing Pro subscription.
  */

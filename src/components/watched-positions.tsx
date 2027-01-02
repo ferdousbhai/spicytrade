@@ -172,7 +172,7 @@ export function WatchedPositions() {
         <p>
           Pro monitors open positions at any broker for SEC filings, catalysts, expiry, and EOD moves,
           emailed beside your own reason for holding.{' '}
-          <a href="/pricing">Start 14-day free trial</a>
+          <a href="/pricing">Start 30-day free trial</a>
         </p>
       </section>
     )

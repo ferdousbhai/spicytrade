@@ -10,11 +10,11 @@ Live at [spicy.trade](https://spicy.trade/dd).
 
 - **[DD](https://spicy.trade/dd)** ([archive](https://spicy.trade/briefs)): daily AI-written options theses, setups on watch with concrete triggers, and closed track record. Most days it opens nothing and logs why each name passed. Not financial advice.
 - **[Watch](https://spicy.trade/watch)**: public US equity & ETF watchlist with Yahoo Finance end-of-day closes, 1Y sparklines, 52-week ranges, catalysts, SEC EDGAR financials/filings, and a payoff calculator. Signed-in members who connect tastytrade optionally overlay live quotes and IV metrics on their own login.
-- **Position alerts (Pro: `$10/mo` or `$99/yr`, 14-day free trial at [pricing](https://spicy.trade/pricing))**: works for positions held at *any* broker. Record a contract, entry price, why you hold it, what proves it wrong, dates, and optional Yahoo EOD price/move thresholds. Checked three times daily for SEC filings, catalysts, expiry, and price triggers; emailed with your reason beside the news. No quantity, account, or balance is stored.
+- **Position alerts (Pro: `$10/mo` or `$99/yr`, 30-day free trial at [pricing](https://spicy.trade/pricing))**: works for positions held at *any* broker. Record a contract, entry price, why you hold it, what proves it wrong, dates, and optional Yahoo EOD price/move thresholds. Checked three times daily for SEC filings, catalysts, expiry, and price triggers; emailed with your reason beside the news. No quantity, account, or balance is stored.
 - **MCP endpoints:**
   - `https://spicy.trade/mcp`: Free, no login (4 tools: `read_market`, `research_symbol`, `read_brief`, `search_symbols`).
   - `https://spicy.trade/mcp/member`: Google OAuth, any broker; adds research writes and Pro `read_alerts` / `manage_alerts`.
-  - `https://spicy.trade/mcp/tastytrade`: 1-click tastytrade OAuth 2.1 (zero D1 token storage); adds `read_options`, `read_account`, `preview_order`, `place_order`, and `manage_order` (Free: 1 broker / 1 account; Pro: multi-broker & multi-account).
+  - `https://spicy.trade/mcp/tastytrade`: Pro (`30-day free trial`) 1-click tastytrade OAuth 2.1 (zero D1 token storage); adds `read_options`, `read_account`, `preview_order`, `place_order`, and `manage_order` across linked accounts (local CLI covers 1 read-only account Free).
 
 ## Order guards
 
@@ -30,7 +30,7 @@ spicytrade has no confirmation prompt of its own; your agent handles confirmatio
 
 ## Connect an agent
 
-**Remote (web & mobile, no install):** add `https://spicy.trade/mcp/member` (any broker: research & Pro alerts) or `https://spicy.trade/mcp/tastytrade` (tastytrade account & guarded orders) in [Gemini Connectors](https://gemini.google.com/customize/connectors) or [Claude Plugins](https://claude.ai/plugins/yours).
+**Remote (web & mobile, no install):** add `https://spicy.trade/mcp/member` (any broker: research & Pro alerts) or `https://spicy.trade/mcp/tastytrade` (Pro: tastytrade account & guarded orders) in [Gemini Connectors](https://gemini.google.com/customize/connectors) or [Claude Plugins](https://claude.ai/plugins/yours).
 
 **Terminal/editor MCP (research & Pro alerts):**
 

@@ -143,7 +143,7 @@ const APP_VIEWS = {
     title: 'DD',
   },
   '/pricing': {
-    description: 'Free: research and guarded orders on one brokerage account. Pro ($10/mo or $99/yr, 14-day free trial): alerts on the positions you hold and multi-broker access.',
+    description: 'Free: public Watch/DD, 4-tool research MCP, and 1 local read-only brokerage account. Pro ($10/mo or $99/yr, 30-day free trial): hosted tastytrade MCP, guarded orders, position alerts, and multi-broker access.',
     title: 'Pricing',
   },
   '/watch': {

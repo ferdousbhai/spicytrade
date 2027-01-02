@@ -197,7 +197,7 @@ describe('verifyStripeWebhookSignature', () => {
 })
 
 describe('createProCheckoutSession & createBillingPortalSession', () => {
-  it('grants a 14-day card-upfront trial on first subscription and stamps metadata', async () => {
+  it('grants a 30-day card-upfront trial on first subscription and stamps metadata', async () => {
     const result = await createProCheckoutSession(
       env,
       { email: 'member-1@example.com', interval: 'month', origin: ORIGIN, userId: 'member-1' },

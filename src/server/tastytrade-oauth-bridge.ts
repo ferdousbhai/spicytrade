@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { BROKER_CONSENT_TTL_MS } from '../domain/broker-consent'
 import { readConsentDestination, type ConsentDestination } from '../domain/consent-destination'
 import { errorName, toError } from '../domain/failure'
-import { PRICING_URL, SITE_NAME } from '../domain/site'
+import { MCP_ENDPOINT, PRICING_URL, SITE_NAME } from '../domain/site'
 import { getAuthenticatedIdentity } from './auth'
 import {
   mcpTastytradeResourceIdentifier,
@@ -29,7 +29,7 @@ import {
 } from './sealed-artifact'
 import { readBoundSecret, readStoredSecret } from './secrets'
 import { createNonce, secureDocument } from './security-headers'
-import { readMemberEntitlement } from './stripe-billing'
+import { PRO_TRIAL_DAYS, readMemberEntitlement } from './stripe-billing'
 import {
   exchangeTastytradeAuthorizationCodeGrant,
   refreshTastytradeMemberAccess,
@@ -314,7 +314,7 @@ export function htmlPage(
   strong { color: #fafafa; }
   .warn { background: #1f1712; border: 1px solid #52301a; border-radius: 8px; padding: 12px; color: #fed7aa; }
   .actions { display: flex; gap: 10px; margin-top: 20px; }
-  button { flex: 1; font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+  button, a.btn { flex: 1; font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; text-align: center; text-decoration: none; display: inline-block; box-sizing: border-box; }
   .primary { background: #ef4444; color: #fff; }
   .primary:hover { background: #dc2626; }
   .secondary { background: transparent; color: #e4e4e7; border-color: #3f3f46; }
@@ -515,6 +515,7 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
 
     let signedInUserId: string | undefined
     let signedInPro = false
+    let trialEligible = true
     if (env.DB) {
       try {
         const identity = await getAuthenticatedIdentity(request, env)
@@ -522,9 +523,10 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
           signedInUserId = identity.id
           const entitlement = await readMemberEntitlement(env, { email: identity.email, userId: identity.id })
           signedInPro = entitlement.tier === 'pro'
+          trialEligible = entitlement.trialEligible
         }
       } catch {
-        // Optional session lookup: unauthenticated 1-click connect still proceeds on Free tier.
+        // Fail closed: require an active Pro spicytrade session to authorize /mcp/tastytrade.
       }
     }
 
@@ -545,20 +547,40 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
       uid: signedInUserId,
     })
 
+    if (!signedInPro) {
+      const ctaLabel = !signedInUserId || trialEligible
+        ? `Start ${PRO_TRIAL_DAYS}-day free trial`
+        : 'Upgrade to Pro'
+      const reasonCopy = !signedInUserId
+        ? `Hosted tastytrade MCP requires spicytrade Pro ($10/mo or $99/yr, ${PRO_TRIAL_DAYS}-day free trial). Sign in and start your trial on spicytrade, then reconnect here.`
+        : `Your spicytrade account is on the Free plan. Hosted tastytrade MCP requires spicytrade Pro ($10/mo or $99/yr${trialEligible ? `, ${PRO_TRIAL_DAYS}-day free trial` : ''}).`
+      return htmlPage(
+        'Pro required',
+        `<h1>SpicyTrade Pro required</h1>
+         <p>${escapeHtml(reasonCopy)}</p>
+         <p>Public market research stays free at <a href="${escapeHtml(MCP_ENDPOINT)}">${escapeHtml(MCP_ENDPOINT)}</a>, and the local CLI supports 1 read-only brokerage account on Free.</p>
+         ${destinationNoticeHtml(destination)}
+         <form method="POST" action="${TASTYTRADE_OAUTH_AUTHORIZE_PATH}">
+           <input type="hidden" name="tx" value="${escapeHtml(tx)}" />
+           <div class="actions">
+             <a class="btn primary" href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">${escapeHtml(ctaLabel)}</a>
+             <button class="secondary" type="submit" name="decision" value="deny">Cancel</button>
+           </div>
+         </form>`,
+        403,
+        { 'Set-Cookie': setCsrfCookieHeader(sealedCookie) },
+      )
+    }
+
     const scopeCopy = scope === 'read trade'
       ? 'This grants live quotes, account balances, positions, history, and defined-risk order placement through spicytrade\'s server-side guards.'
       : 'This grants read-only live quotes, account balances, positions, and history (no order placement).'
-    const planNoticeHtml = signedInPro
-      ? '<p>Signed in to spicytrade Pro: every account on this login will be available.</p>'
-      : signedInUserId
-        ? `<p>Free plan: 1 account. <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Upgrade to Pro</a> ($10/mo, 14-day free trial) any time for position alerts and multi-account access.</p>`
-        : `<p>Free includes 1 account. Have spicytrade Pro? <a href="${escapeHtml(PRICING_URL)}" target="_blank" rel="noopener">Sign in on spicy.trade</a> first, then continue to unlock multi-account access.</p>`
 
     return htmlPage(
       'Connect tastytrade',
       `<h1>Connect tastytrade</h1>
        <p>${escapeHtml(scopeCopy)}</p>
-       ${planNoticeHtml}
+       <p>Signed in to spicytrade Pro: every account on this login will be available.</p>
        ${destinationNoticeHtml(destination)}
        <p>spicytrade never stores your tastytrade credentials. You can revoke access any time on my.tastytrade.com.</p>
        <form method="POST" action="${TASTYTRADE_OAUTH_AUTHORIZE_PATH}">
@@ -606,6 +628,27 @@ async function handleAuthorize(request: Request, env: AppEnv, now: Date): Promis
 
   if (form.get('decision') !== 'approve') {
     return redirectWithParams(tx.cr, { error: 'access_denied', state: cookieState.cs }, true)
+  }
+
+  let postPro = false
+  if (env.DB && tx.uid) {
+    try {
+      const identity = await getAuthenticatedIdentity(request, env)
+      if (identity && identity.id === tx.uid) {
+        const entitlement = await readMemberEntitlement(env, { email: identity.email, userId: identity.id })
+        postPro = entitlement.tier === 'pro'
+      }
+    } catch {
+      postPro = false
+    }
+  }
+  if (!postPro) {
+    return htmlPage(
+      'Pro required',
+      `<h1>SpicyTrade Pro required</h1><p>Hosted tastytrade MCP requires an active spicytrade Pro subscription. <a href="${escapeHtml(PRICING_URL)}">Upgrade to Pro</a>.</p>`,
+      403,
+      { 'Set-Cookie': clearCsrfCookieHeader() },
+    )
   }
 
   const tastytradeState = await sealArtifact(config.masterSecret, 'state', TASTYTRADE_MCP_STATE_PREFIX, {
