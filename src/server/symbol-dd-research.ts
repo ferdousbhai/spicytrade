@@ -79,7 +79,7 @@ export async function refreshTrackedSymbolDdResearch(
 }
 
 /**
- * Private service-binding helper for `spicy-workflow`: returns fresh SEC fundamentals, SEC filings
+ * Owner-workflow helper for `spicy-workflow`: returns fresh SEC fundamentals, SEC filings
  * (with activist/dilution risk flags) and Yahoo positioning/insiders/estimates.
  */
 export async function readSymbolResearchForWorkflow(
@@ -87,6 +87,6 @@ export async function readSymbolResearchForWorkflow(
   symbol: string,
   now = new Date(),
 ): Promise<SymbolDdResearchResponse> {
-  if (!env.DB) throw new Error('BriefPublisher:store-unavailable')
+  if (!env.DB) throw new Error('OwnerWorkflow:store-unavailable')
   return refreshSymbolDdResearch(env.DB, symbol, { now })
 }

@@ -58,6 +58,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api.auth.$'
 import { Route as ApiBillingCheckoutRouteImport } from './routes/api.billing.checkout'
 import { Route as ApiBillingPortalRouteImport } from './routes/api.billing.portal'
 import { Route as ApiBillingStatusRouteImport } from './routes/api.billing.status'
+import { Route as ApiOwnerWorkflowRouteImport } from './routes/api.owner.workflow'
 import { Route as ApiStripeWebhookRouteImport } from './routes/api.stripe.webhook'
 import { Route as ApiBrokersAlpacaCallbackRouteImport } from './routes/api.brokers.alpaca.callback'
 import { Route as ApiBrokersAlpacaExchangeRouteImport } from './routes/api.brokers.alpaca.exchange'
@@ -313,6 +314,11 @@ const ApiBillingStatusRoute = ApiBillingStatusRouteImport.update({
   path: '/api/billing/status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiOwnerWorkflowRoute = ApiOwnerWorkflowRouteImport.update({
+  id: '/api/owner/workflow',
+  path: '/api/owner/workflow',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
   id: '/api/stripe/webhook',
   path: '/api/stripe/webhook',
@@ -408,6 +414,7 @@ export interface FileRoutesByFullPath {
   '/api/billing/checkout': typeof ApiBillingCheckoutRoute
   '/api/billing/portal': typeof ApiBillingPortalRoute
   '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/owner/workflow': typeof ApiOwnerWorkflowRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/brokers/alpaca/callback': typeof ApiBrokersAlpacaCallbackRoute
   '/api/brokers/alpaca/exchange': typeof ApiBrokersAlpacaExchangeRoute
@@ -465,6 +472,7 @@ export interface FileRoutesByTo {
   '/api/billing/checkout': typeof ApiBillingCheckoutRoute
   '/api/billing/portal': typeof ApiBillingPortalRoute
   '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/owner/workflow': typeof ApiOwnerWorkflowRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/brokers/alpaca/callback': typeof ApiBrokersAlpacaCallbackRoute
   '/api/brokers/alpaca/exchange': typeof ApiBrokersAlpacaExchangeRoute
@@ -525,6 +533,7 @@ export interface FileRoutesById {
   '/api/billing/checkout': typeof ApiBillingCheckoutRoute
   '/api/billing/portal': typeof ApiBillingPortalRoute
   '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/owner/workflow': typeof ApiOwnerWorkflowRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/brokers/alpaca/callback': typeof ApiBrokersAlpacaCallbackRoute
   '/api/brokers/alpaca/exchange': typeof ApiBrokersAlpacaExchangeRoute
@@ -585,6 +594,7 @@ export interface FileRouteTypes {
     | '/api/billing/checkout'
     | '/api/billing/portal'
     | '/api/billing/status'
+    | '/api/owner/workflow'
     | '/api/stripe/webhook'
     | '/api/brokers/alpaca/callback'
     | '/api/brokers/alpaca/exchange'
@@ -642,6 +652,7 @@ export interface FileRouteTypes {
     | '/api/billing/checkout'
     | '/api/billing/portal'
     | '/api/billing/status'
+    | '/api/owner/workflow'
     | '/api/stripe/webhook'
     | '/api/brokers/alpaca/callback'
     | '/api/brokers/alpaca/exchange'
@@ -701,6 +712,7 @@ export interface FileRouteTypes {
     | '/api/billing/checkout'
     | '/api/billing/portal'
     | '/api/billing/status'
+    | '/api/owner/workflow'
     | '/api/stripe/webhook'
     | '/api/brokers/alpaca/callback'
     | '/api/brokers/alpaca/exchange'
@@ -754,6 +766,7 @@ export interface RootRouteChildren {
   ApiBillingCheckoutRoute: typeof ApiBillingCheckoutRoute
   ApiBillingPortalRoute: typeof ApiBillingPortalRoute
   ApiBillingStatusRoute: typeof ApiBillingStatusRoute
+  ApiOwnerWorkflowRoute: typeof ApiOwnerWorkflowRoute
   ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   ApiBrokersAlpacaCallbackRoute: typeof ApiBrokersAlpacaCallbackRoute
   ApiBrokersAlpacaExchangeRoute: typeof ApiBrokersAlpacaExchangeRoute
@@ -1109,6 +1122,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBillingStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/owner/workflow': {
+      id: '/api/owner/workflow'
+      path: '/api/owner/workflow'
+      fullPath: '/api/owner/workflow'
+      preLoaderRoute: typeof ApiOwnerWorkflowRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/stripe/webhook': {
       id: '/api/stripe/webhook'
       path: '/api/stripe/webhook'
@@ -1253,6 +1273,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBillingCheckoutRoute: ApiBillingCheckoutRoute,
   ApiBillingPortalRoute: ApiBillingPortalRoute,
   ApiBillingStatusRoute: ApiBillingStatusRoute,
+  ApiOwnerWorkflowRoute: ApiOwnerWorkflowRoute,
   ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   ApiBrokersAlpacaCallbackRoute: ApiBrokersAlpacaCallbackRoute,
   ApiBrokersAlpacaExchangeRoute: ApiBrokersAlpacaExchangeRoute,

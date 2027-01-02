@@ -28,7 +28,7 @@ export async function publishBrief(
   submission: DailyBriefSubmission,
   now = new Date(),
 ): Promise<Pick<DailyBrief, 'id' | 'publishedAt'>> {
-  if (!env.DB) throw new Error('BriefPublisher:store-unavailable')
+  if (!env.DB) throw new Error('OwnerWorkflow:store-unavailable')
   const brief = await publishDailyBrief(env.DB, submission, now)
   // Materialize durable theses, monitoring logs, and trigger-radar setups from the published brief
   // before returning so `/dd` and `/dd/$slug` immediately reflect the new run.

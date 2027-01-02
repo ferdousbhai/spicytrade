@@ -29,7 +29,6 @@ const tastytradeOAuthSurface = () => import('./server/tastytrade-oauth-bridge')
 // Only a `/watch` document reads the snapshot on the server, through the broker client.
 const publicSnapshotCache = () => import('./server/public-snapshot-cache')
 
-export { BriefPublisher } from './server/brief-publisher'
 export { BrokerGate } from './server/broker-gate'
 export { MarketFeed } from './server/market-feed'
 

@@ -21,7 +21,7 @@ import { type ReadPage, retainCitedPages } from './research-page-retention'
 import { citedPageKey } from './research-url'
 
 /*
- * Daily catalyst curation over the private `BriefPublisher` service binding from spicy-workflow.
+ * Daily catalyst curation through the owner-only `/api/owner/workflow` ingress from spicy-workflow.
  *
  * Every trust boundary stays intact:
  * - Model-authored additions are untrusted. This Worker re-reads each cited HTTPS page itself via

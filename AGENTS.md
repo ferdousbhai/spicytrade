@@ -65,8 +65,9 @@ bootstrap Workers, and edge rulesets · `tools/` build scripts and custom lint r
   thresholds, and the member's words; never quantity, account, or balance. Monitoring reads
   public facts and Yahoo EOD closes only, never tastytrade quotes. Reading and deleting on the
   site stays open to all members so a lapsed plan never traps saved positions.
-- **Daily brief ingress:** written solely by `spicy-workflow` over the `BriefPublisher` service
-  binding, never HTTP or MCP; parsed against this Worker's schema and stored atomically.
+- **Daily brief ingress:** written solely through the owner-only `/api/owner/workflow` endpoint
+  authenticated by a revocable minted owner agent token (never cookies or browser origins), parsed
+  against this Worker's schema and stored atomically.
 - **Logging & errors:** secrets and account numbers stay server-side, missing bindings fail
   closed, and logs carry event/error names only (never tokens, digests, account numbers, user ids,
   or provider bodies). Refusals use this repo's vocabulary, never raw frame/payload values.
